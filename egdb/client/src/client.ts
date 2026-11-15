@@ -6,12 +6,10 @@ import type {
   BranchId,
   BranchInfo,
   EntityId,
-  EventRef,
   ErrorKind,
   Filter,
   FindOptions,
   FindPage,
-  Link,
   LinkGroup,
   LinkPair,
   Log,
@@ -115,11 +113,6 @@ export class EgdbClient {
     return this.call('POST', '/values', { branch, entities })
   }
 
-  /** The event that set each value of each entity (when, by whom), shaped as `values`. */
-  valueEvents(branch: BranchId, entities: readonly EntityId[]): Promise<Record<EntityId, Record<string, EventRef>>> {
-    return this.call('POST', '/value_events', { branch, entities })
-  }
-
   /**
    * The log: every event the branch sees that the filter keeps, values and links together, the newest first. With
    * `after`, the branch's own events after that seq, oldest first: the change feed (with `wait`, held open).
@@ -146,14 +139,6 @@ export class EgdbClient {
     groups: readonly LinkPair[],
   ): Promise<Record<EntityId, LinkGroup[]>> {
     return this.call('POST', '/links_including_archived', { branch, entities, groups })
-  }
-
-  children(branch: BranchId, entity: EntityId, linkType: string): Promise<Link[]> {
-    return this.call('POST', '/children', { branch, entity, link_type: linkType })
-  }
-
-  parents(branch: BranchId, entity: EntityId, linkType: string): Promise<Link[]> {
-    return this.call('POST', '/parents', { branch, entity, link_type: linkType })
   }
 
   exists(branch: BranchId, entities: readonly EntityId[]): Promise<Record<EntityId, boolean>> {

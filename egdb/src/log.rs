@@ -1,7 +1,7 @@
 //! The log: every value and link event a branch can see, current and
 //! superseded alike, filtered by entity, author, key (or link type), kind and
-//! time. Where [`Store::value_events`] says which event set each value now,
-//! the log says everything that was done, and when. Read with `after`, it is
+//! time: everything that was done, and when (the newest event per entity and
+//! key is the one that set each value now). Read with `after`, it is
 //! the change feed: the branch's own events after a sequence ID, oldest first.
 
 use std::collections::HashMap;

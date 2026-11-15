@@ -166,17 +166,6 @@ async fn write_and_reads() {
     assert_eq!(vals["a"]["title"], "alpha");
     assert_eq!(vals["a"]["type"], "task");
 
-    // value_events: who set each value, and when
-    let events = post_ok(
-        &s.base,
-        "/value_events",
-        json!({ "branch": b, "entities": ["a", "nobody"] }),
-    )
-    .await;
-    assert!(events["a"]["title"]["timestamp"].as_i64().unwrap() > 0);
-    assert!(events["a"]["title"]["author"].is_string());
-    assert_eq!(events["nobody"], json!({}));
-
     // log: every event, the newest first, filtered
     let log = post_ok(&s.base, "/log", json!({ "branch": b, "entities": ["a"], "keys": ["title"] })).await;
     let events = log["events"].as_array().unwrap();
@@ -222,22 +211,6 @@ async fn write_and_reads() {
     assert_eq!(ls[0]["destination"], "c");
     assert_eq!(ls[0]["sort"], 2.5);
 
-    // children / parents helpers
-    let kids = post_ok(
-        &s.base,
-        "/children",
-        json!({ "branch": b, "entity": "a", "link_type": "child" }),
-    )
-    .await;
-    assert_eq!(kids.as_array().unwrap().len(), 2);
-    let ps = post_ok(
-        &s.base,
-        "/parents",
-        json!({ "branch": b, "entity": "c", "link_type": "child" }),
-    )
-    .await;
-    assert_eq!(ps[0]["source"], "a");
-
     // exists / is_archived
     let ex = post_ok(
         &s.base,
@@ -264,13 +237,13 @@ async fn write_and_reads() {
         ] }),
     )
     .await;
-    let kids = post_ok(
+    let groups = post_ok(
         &s.base,
-        "/children",
-        json!({ "branch": b, "entity": "a", "link_type": "child" }),
+        "/links",
+        json!({ "branch": b, "entities": ["a"], "groups": [["child", "outbound"]] }),
     )
     .await;
-    let dests: Vec<&str> = kids
+    let dests: Vec<&str> = groups["a"][0]["links"]
         .as_array()
         .unwrap()
         .iter()

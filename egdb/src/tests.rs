@@ -64,6 +64,17 @@ impl Fixture {
             .unwrap()
     }
 
+    /// Links with the type filter, as `links` gives them for one group.
+    fn live(&self, b: BranchId, entity: &str, d: Direction, ty: &str) -> Vec<Link> {
+        self.store
+            .links(b, &[entity], &[(ty, d)])
+            .unwrap()
+            .remove(entity)
+            .unwrap()
+            .remove(&(ty.to_owned(), d))
+            .unwrap()
+    }
+
     fn exists(&self, b: BranchId, entity: &str) -> bool {
         self.store.exists(b, &[entity]).unwrap()[entity]
     }
@@ -433,7 +444,7 @@ fn link_reads_show_only_entities_with_a_type() {
     f.store.archive_entity(f.main, "alex", "gone").unwrap();
     let ids = |links: Vec<Link>| links.into_iter().map(|l| l.destination).collect::<Vec<_>>();
     assert_eq!(
-        ids(f.store.children(f.main, "p", "child").unwrap()),
+        ids(f.live(f.main, "p", Direction::Outbound, "child")),
         ["live"]
     );
     assert_eq!(
@@ -441,24 +452,24 @@ fn link_reads_show_only_entities_with_a_type() {
         ["gone", "live", "untyped"]
     );
     // Parents: the source needs a type too.
-    assert!(f.store.parents(f.main, "live", "child").unwrap().is_empty());
+    assert!(f.live(f.main, "live", Direction::Inbound, "child").is_empty());
     f.write(f.main, "alex", vec![Op::set("p", TYPE_KEY, "list")]);
-    assert_eq!(f.store.parents(f.main, "live", "child").unwrap().len(), 1);
+    assert_eq!(f.live(f.main, "live", Direction::Inbound, "child").len(), 1);
     // A type from a parent branch counts; the winning event decides.
     let agent = f.store.fork(f.main, "agent").unwrap();
     assert_eq!(
-        ids(f.store.children(agent, "p", "child").unwrap()),
+        ids(f.live(agent, "p", Direction::Outbound, "child")),
         ["live"]
     );
     f.store
         .restore_entity(agent, "bot", "gone", "task")
         .unwrap();
     assert_eq!(
-        ids(f.store.children(agent, "p", "child").unwrap()),
+        ids(f.live(agent, "p", Direction::Outbound, "child")),
         ["gone", "live"]
     );
     assert_eq!(
-        ids(f.store.children(f.main, "p", "child").unwrap()),
+        ids(f.live(f.main, "p", Direction::Outbound, "child")),
         ["live"]
     );
 }
@@ -941,9 +952,7 @@ fn plan(f: &Fixture, sql: &str) -> String {
 fn snapshot(f: &Fixture, b: BranchId) -> impl PartialEq + std::fmt::Debug {
     (
         f.values(b, "n"),
-        f.store
-            .children(b, "n", "child")
-            .unwrap()
+        f.live(b, "n", Direction::Outbound, "child")
             .into_iter()
             .map(|l| (l.destination, l.sort, l.event.seq))
             .collect::<Vec<_>>(),

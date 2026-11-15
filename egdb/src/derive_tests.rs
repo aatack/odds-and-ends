@@ -66,10 +66,7 @@ fn a_derived_entity_takes_its_sources_values_and_its_own_win() {
     );
     assert_eq!(store.value(main, "mine", "description").unwrap(), None);
     // Links are not inherited.
-    assert!(store.children(main, "mine", "child").unwrap().is_empty());
-    // The event of an inherited value is the source's event.
-    let ev = store.value_events(main, &["mine", "snooze"]).unwrap();
-    assert_eq!(ev["mine"]["source"], ev["snooze"]["source"]);
+    assert!(store.links(main, &["mine"], &[("child", Direction::Outbound)]).unwrap()["mine"][&("child".to_owned(), Direction::Outbound)].is_empty());
     // The source reads as before.
     assert_eq!(
         values(&store, main, "snooze").get("wake_at"),

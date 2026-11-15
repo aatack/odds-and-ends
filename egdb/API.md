@@ -195,16 +195,6 @@ curl -s -X POST $URL/values -H 'content-type: application/json' \
 { "a": { "type": "task" } }
 ```
 
-### POST /value_events
-
-Request: `{branch, entities}`. Response: a map of entity ID to the event that
-set each of its values (shaped as `/values`: cleared values are left out). Use
-it to find when, and by whom, a value got its current state.
-
-```json
-{ "a": { "type": { "branch": "...", "seq": 3, "timestamp": 1700000000000, "author": "u" } } }
-```
-
 ### POST /log
 
 The log, and the change feed. Request:
@@ -282,25 +272,6 @@ entities (those with a null type).
 ```sh
 curl -s -X POST $URL/links_including_archived -H 'content-type: application/json' \
   -d '{"branch":"'$B'","entities":["a"],"groups":[["child","outbound"]]}'
-```
-
-### POST /children
-
-Request: `{branch, entity, link_type}`. Response: the outbound links of one
-type, as an array.
-
-```sh
-curl -s -X POST $URL/children -H 'content-type: application/json' \
-  -d '{"branch":"'$B'","entity":"a","link_type":"child"}'
-```
-
-### POST /parents
-
-The same as [`/children`](#post-children) but for inbound links.
-
-```sh
-curl -s -X POST $URL/parents -H 'content-type: application/json' \
-  -d '{"branch":"'$B'","entity":"b","link_type":"child"}'
 ```
 
 ### POST /exists

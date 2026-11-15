@@ -228,7 +228,7 @@ fn large_ids_round_trip() {
         Some(Value::Text("note".into()))
     );
     assert_eq!(
-        store.children(main, odd, "child").unwrap()[0].destination,
+        store.links(main, &[odd], &[("child", Direction::Outbound)]).unwrap()[odd][&("child".to_owned(), Direction::Outbound)][0].destination,
         long
     );
 

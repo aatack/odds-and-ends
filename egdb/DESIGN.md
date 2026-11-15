@@ -515,10 +515,8 @@ Results of this rule:
    - An entity that never had a `type` is hidden too. This is the literal meaning of "type is not null".
    - The filter applies to the other entity only. The entity that you ask about can have no type.
 
-Shortcuts:
+Shortcut:
 
-- `children(branch, entity, type)` is `Outbound` for one type.
-- `parents(branch, entity, type)` is `Inbound` for one type.
 - `links_including_archived(..)` is `links` without the filter. Use it for repair tools and tests.
 
 ### 8.5 Other reads
@@ -534,11 +532,10 @@ Shortcuts:
 An entity whose own `derives_from` value is the text ID of another entity is **derived** from that source.
 It is a way to reuse one entity (for example a script) with a few values changed.
 
-- `values`, `value` and `value_events` of a derived entity first take the source's values, then apply the entity's own values on top.
+- `values` and `value` of a derived entity first take the source's values, then apply the entity's own values on top.
   - The entity's own events always win. An own null clears an inherited value.
   - The source can itself be derived. The chain is followed to its end, and nearer sources win over farther ones.
   - `type` and `derives_from` are never inherited. So existence, archiving and the type filter of link reads see the entity's own type only.
-  - `value_events` gives the source's event for an inherited value.
 - **Cycles.** The chain stops at the first entity that it already saw. An entity that derives from itself inherits nothing. In a cycle `a -> b -> a`, `a` takes `b`'s own values and `b` takes `a`'s own values.
 - An unknown source, or a `derives_from` that is not text, inherits nothing. Writing null to `derives_from` ends the derivation.
 - Links are not inherited.
@@ -695,12 +692,10 @@ fn exists(&self, branch: BranchId, entities: &[&str]) -> Result<HashMap<String, 
 fn is_archived(&self, branch: BranchId, entities: &[&str]) -> Result<HashMap<String, bool>>;
 ```
 
-Thin helpers for one entity [CHOSEN]. We keep them, because callers often read one entity. They call the batch reads:
+A thin helper for one entity [CHOSEN]. It calls the batch read:
 
 ```rust
 fn value(&self, branch: BranchId, entity: &str, key: &str) -> Result<Option<Value>>;
-fn children(&self, branch: BranchId, entity: &str, link_type: &str) -> Result<Vec<Link>>; // (type, Outbound)
-fn parents(&self, branch: BranchId, entity: &str, link_type: &str) -> Result<Vec<Link>>;  // (type, Inbound)
 ```
 
 Other reads: `branch`, `branches`.

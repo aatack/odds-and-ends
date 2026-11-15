@@ -169,7 +169,7 @@ fn point_reads(w: &World, nodes: u64, internal: u64, n: usize, rng: &mut Rng) ->
         v.push(t.elapsed().as_secs_f64() * 1e6);
         let p = id(rng.range(0, internal.max(1) - 1));
         let t = Instant::now();
-        std::hint::black_box(w.store.children(w.main, &p, "child").unwrap());
+        std::hint::black_box(w.store.links(w.main, &[&p], &[("child", Direction::Outbound)]).unwrap());
         c.push(t.elapsed().as_secs_f64() * 1e6);
     }
     (v, c)
@@ -396,7 +396,7 @@ fn measure(w: &mut World, nodes: u64, internal: u64, events: u64, ck: f64, rng: 
             v.push(t.elapsed().as_secs_f64() * 1e6);
             let p = id(rng.range(0, internal.max(1) - 1));
             let t = Instant::now();
-            std::hint::black_box(w.store.children(w.main, &p, "child").unwrap());
+            std::hint::black_box(w.store.links(w.main, &[&p], &[("child", Direction::Outbound)]).unwrap());
             c.push(t.elapsed().as_secs_f64() * 1e6);
         }
         out += &format!("| cold `values`, p50 / p99 (us), 60 samples | {:.0} / {:.0} |\n", pct(&mut v, 0.5), pct(&mut v, 0.99));

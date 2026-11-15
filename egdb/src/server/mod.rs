@@ -33,7 +33,7 @@ use dto::query::{
 };
 use dto::{
     link_groups_to_dto, parse_branch, value_map_to_json, value_to_json, BranchInfoDto,
-    DirectionDto, EventRefDto, LinkDto, LinkGroupDto, ParentRefDto, SeqRangeDto, UndoOutcomeDto,
+    DirectionDto, EventRefDto, LinkGroupDto, ParentRefDto, SeqRangeDto, UndoOutcomeDto,
     WriteBatchDto, WriteResultDto,
 };
 use error::{ApiError, ApiJson};
@@ -82,13 +82,10 @@ pub fn router_with(store: SharedStore, config: Config) -> Router {
         .route("/restore_entity", post(restore_entity))
         .route("/undo", post(undo))
         .route("/values", post(values))
-        .route("/value_events", post(value_events))
         .route("/log", post(log))
         .route("/value", post(value))
         .route("/links", post(links))
         .route("/links_including_archived", post(links_including_archived))
-        .route("/children", post(children))
-        .route("/parents", post(parents))
         .route("/exists", post(exists))
         .route("/is_archived", post(is_archived))
         .route("/find", post(find))
@@ -353,30 +350,6 @@ async fn values(
     Ok(Json(serde_json::Value::Object(obj)))
 }
 
-async fn value_events(
-    State(state): State<AppState>,
-    ApiJson(body): ApiJson<EntitiesReq>,
-) -> ApiResult<serde_json::Value> {
-    let id = parse_branch(&body.branch)?;
-    let entities = body.entities;
-    let map = on_store(&state, move |s| {
-        let refs: Vec<&str> = entities.iter().map(String::as_str).collect();
-        s.value_events(id, &refs)
-    })
-    .await?;
-    let obj: serde_json::Map<String, serde_json::Value> = map
-        .into_iter()
-        .map(|(id, events)| {
-            let events: serde_json::Map<String, serde_json::Value> = events
-                .into_iter()
-                .map(|(k, e)| (k, json!(EventRefDto::from(e))))
-                .collect();
-            (id, serde_json::Value::Object(events))
-        })
-        .collect();
-    Ok(Json(serde_json::Value::Object(obj)))
-}
-
 #[derive(Deserialize)]
 struct ValueReq {
     branch: String,
@@ -447,33 +420,6 @@ async fn links_including_archived(
     ApiJson(body): ApiJson<LinksReq>,
 ) -> ApiResult<HashMap<String, Vec<LinkGroupDto>>> {
     do_links(state, body, false).await
-}
-
-#[derive(Deserialize)]
-struct OneGroupReq {
-    branch: String,
-    entity: String,
-    link_type: String,
-}
-
-async fn children(
-    State(state): State<AppState>,
-    ApiJson(body): ApiJson<OneGroupReq>,
-) -> ApiResult<Vec<LinkDto>> {
-    let id = parse_branch(&body.branch)?;
-    let (entity, link_type) = (body.entity, body.link_type);
-    let links = on_store(&state, move |s| s.children(id, &entity, &link_type)).await?;
-    Ok(Json(links.into_iter().map(LinkDto::from).collect()))
-}
-
-async fn parents(
-    State(state): State<AppState>,
-    ApiJson(body): ApiJson<OneGroupReq>,
-) -> ApiResult<Vec<LinkDto>> {
-    let id = parse_branch(&body.branch)?;
-    let (entity, link_type) = (body.entity, body.link_type);
-    let links = on_store(&state, move |s| s.parents(id, &entity, &link_type)).await?;
-    Ok(Json(links.into_iter().map(LinkDto::from).collect()))
 }
 
 async fn exists(

@@ -16,7 +16,7 @@ The design is in [`DESIGN.md`](DESIGN.md).
     - `Removed`: stored as NULL.
   - The tables keep one nullable `sort REAL` column. Reads sort live links by it.
 - **Entities.** There are no create or delete events. An entity exists when it has events. To archive an entity, set its `type` value to null (`archive_entity`). To restore it, pass the type to `restore_entity`. An index on `(key, value)` serves "entities of type X". `children`, `parents` and `links` show only entities whose `type` is not null. Entities that never had a type are hidden too. `links_including_archived` skips this filter.
-- **Derived entities.** An entity whose `derives_from` value is another entity's ID reads that source's values first, then its own on top (`values`, `value`, `value_events`, `walk`). `type`, `derives_from` and links are not inherited; a chain stops at the first repeat, so cycles end. `find` uses stored values only. See DESIGN.md section 8.5.1.
+- **Derived entities.** An entity whose `derives_from` value is another entity's ID reads that source's values first, then its own on top (`values`, `value`, `walk`). `type`, `derives_from` and links are not inherited; a chain stops at the first repeat, so cycles end. `find` uses stored values only. See DESIGN.md section 8.5.1.
 - **Sequence IDs.** Every event has a per-branch sequence ID, and `(branch, seq)` is unique.
 - **Current and history tables.**
   - `value_current` and `link_current` hold only the last event per target.
@@ -29,14 +29,14 @@ The design is in [`DESIGN.md`](DESIGN.md).
   - `pull` adds one raw range.
   - `set_parents` is rebase.
   - Branches are archived, never deleted.
-- **Batch reads.** `values`, `links`, `links_including_archived`, `exists` and `is_archived` take a batch of entity IDs and return results keyed by ID (one SQL query per view layer, IDs passed with `json_each`). `value`, `children` and `parents` are thin one-entity helpers.
+- **Batch reads.** `values`, `links`, `links_including_archived`, `exists` and `is_archived` take a batch of entity IDs and return results keyed by ID (one SQL query per view layer, IDs passed with `json_each`). `value` is a thin one-entity helper. Who set a value, and when, is in the log (`log` with `entities` and `keys`: the newest event per key).
 - **Merged views.** The parent list is a stack. Per target, the winner is ordered by `(layer, seq)`: a later entry wins, and the branch's own events are on top. Timestamps do not order events. Every read flattens the parent graph first (depth-first expansion; each branch kept once, at its first place, with its greatest range; open ranges chain, frozen ranges do not), loads each layer from the current table (open) or current + history (bounded), and rolls up with one shared function.
 - **Undo.** Undo works on one branch, for one author, on batches from the last five minutes. It removes the newest batch and moves the rows it replaced back from history. It refuses when a later event changed a target, or when another branch has a frozen range over the batch. Sequence IDs are never reused.
 
 ## Use
 
 ```rust
-use egdb::{Op, SortOrder, Store, WriteBatch};
+use egdb::{Direction, Op, SortOrder, Store, WriteBatch};
 
 let mut store = Store::open("notes.db")?;
 let main = store.create_branch("main", &[])?;
@@ -47,7 +47,7 @@ store.write(WriteBatch::new(main, "alex", vec![
 let agent = store.fork(main, "agent sandbox")?;
 store.write(WriteBatch::new(agent, "agent", vec![Op::set("note-1", "text", "draft")]))?;
 store.merge(main, agent)?;                       // or skip it, or archive the branch
-let children = store.children(main, "@index", "child")?;
+let children = store.links(main, &["@index"], &[("child", Direction::Outbound)])?;
 store.undo(main, "alex")?;
 
 use egdb::{Filter, FindOptions, Value};

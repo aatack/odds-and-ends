@@ -42,40 +42,6 @@ impl Store {
         self.values_with(view, entities, &eids)
     }
 
-    /// The event that set each value of each entity: when, by whom, at which
-    /// seq. Shaped as [`Store::values`]: null (cleared) values are left out,
-    /// and every asked-for ID is a key.
-    pub fn value_events(
-        &self,
-        branch: BranchId,
-        entities: &[&str],
-    ) -> Result<HashMap<String, BTreeMap<String, EventRef>>> {
-        let view = self.branch_view(branch)?;
-        let eids = self.lookup(entities)?;
-        let mut out: HashMap<String, BTreeMap<String, EventRef>> = entities
-            .iter()
-            .map(|e| ((*e).to_owned(), BTreeMap::new()))
-            .collect();
-        let keys: Vec<i64> = eids.keys().copied().collect();
-        if !keys.is_empty() {
-            self.note_sql(interval_count(&view));
-        }
-        for ((eid, key), c) in self.resolve_derived(&view, &keys, None)? {
-            if !c.data.is_null() {
-                out.get_mut(&eids[&eid]).expect("asked for").insert(
-                    key,
-                    EventRef {
-                        branch: c.order.branch,
-                        seq: c.order.seq,
-                        timestamp: c.order.ts,
-                        author: c.author,
-                    },
-                );
-            }
-        }
-        Ok(out)
-    }
-
     /// [`Store::values_in`] with the interned keys already looked up.
     pub(crate) fn values_with(
         &self,
@@ -346,26 +312,6 @@ impl Store {
             }
         }
         Ok(out)
-    }
-
-    /// The children of one entity for one link type: a thin helper over
-    /// [`Store::links`] (same filter and order).
-    pub fn children(&self, branch: BranchId, entity: &str, link_type: &str) -> Result<Vec<Link>> {
-        self.one_group(branch, entity, link_type, Direction::Outbound)
-    }
-
-    /// The parents of one entity for one link type: a thin helper over
-    /// [`Store::links`] (same filter and order).
-    pub fn parents(&self, branch: BranchId, entity: &str, link_type: &str) -> Result<Vec<Link>> {
-        self.one_group(branch, entity, link_type, Direction::Inbound)
-    }
-
-    fn one_group(&self, b: BranchId, e: &str, t: &str, d: Direction) -> Result<Vec<Link>> {
-        Ok(self
-            .links(b, &[e], &[(t, d)])?
-            .remove(e)
-            .and_then(|mut g| g.remove(&(t.to_owned(), d)))
-            .unwrap_or_default())
     }
 
     /// Whether each entity exists on the branch: the view has any event that
