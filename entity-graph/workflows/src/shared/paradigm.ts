@@ -13,7 +13,7 @@ export const GUIDES: Guide[] = ['home', 'integrations', 'types']
 export function guide(page: Guide, reader: Reader): string {
   /** The same point, as each reader acts on it. */
   const say = (human: string, agent: string) => (reader === 'human' ? human : agent)
-  return page === 'home' ? home(say) : page === 'integrations' ? integrations(say) : types(say)
+  return page === 'home' ? home(reader) : page === 'integrations' ? integrations(say) : types(say)
 }
 
 type Say = (human: string, agent: string) => string
@@ -21,12 +21,29 @@ type Say = (human: string, agent: string) => string
 // Home follows the workflow, which is the source of truth for the whole app: a loop of get the next thing, read what
 // you need, act, hand it on. Starting something new sits outside the loop, as the way into it. Each other guide sits
 // under one step (Types under reading, Integrations under handing on), and what fits no step is in *Other things*, to
-// move into a step or take out of the app. Sections are split by rules, so the breaks show.
-function home(say: Say): string {
-  return `${say(
-    `YAWN shows you the next thing that needs you, with what you need to decide. You give your input, then give it to the next person, bot or script.`,
-    `This app shows a person the next thing that needs them, with what they need to decide. They give their input, then give it to the next person, bot or script. You are one of the bots it goes to, and your work follows the same loop.`,
-  )}
+// move into a step or take out of the app.
+//
+// It is a list of sections, each with the same title for both readers. A person sees each as a card: short, with
+// buttons to the pages that say more. A bot is told them all, in order, as numbered sections with the tool calls.
+
+/** One of Home's sections: a card for a person, a section for a bot. `step` is its place in the loop, if it has one. */
+export type HomeSection = { title: string; step?: number; body: string }
+
+export function homeSections(reader: Reader): HomeSection[] {
+  const say = (human: string, agent: string) => (reader === 'human' ? human : agent)
+  return [
+    {
+      title: 'How it works',
+      body: say(
+        `YAWN shows you the next thing that needs you, with what you need to decide. You give your input, then give it to the next person, bot or script.
+
+1. **Get the next thing.**
+2. **Read what you need.**
+3. **Act.**
+4. **Hand it on, or close it.**
+
+Then round again. New work comes into the loop from outside.`,
+        `This app shows a person the next thing that needs them, with what they need to decide. They give their input, then give it to the next person, bot or script. You are one of the bots it goes to, and your work follows the same loop.
 
 **The loop:**
 
@@ -35,29 +52,34 @@ function home(say: Say): string {
 3. **Act.**
 4. **Hand it on, or close it.**
 
-New work comes into the loop from outside: see *Start something new*.
+New work comes into the loop from outside: see *Start something new*.`,
+      ),
+    },
+    {
+      title: 'Get the next thing',
+      step: 1,
+      body: say(
+        `Press [Next](#next), or \`Ctrl+Enter\`. It opens the item you have had longest.
 
----
+Your whole list is in [Assignments](#items) (\`Ctrl+L\`).`,
+        `Items assigned to you are your list.
 
-## 1. Get the next thing
-
-Items assigned to you are your list.
-
-${say(
-  `- [Next](#next) (\`Ctrl+Enter\`) opens the next item on your list: the one you have had longest, skipping what you looked at in the last 30 minutes.
-- [Assignments](#items) (\`Ctrl+L\`) shows your whole list, then what you own, then what is pinned to you.`,
-  `- The app runs you on one topic at a time from your list. Your prompt gives its id and what is new in it. Read it with get_item.
+- The app runs you on one topic at a time from your list. Your prompt gives its id and what is new in it. Read it with get_item.
 - To find other work: items_waiting_on, next_for_human, list_items.`,
-)}
+      ),
+    },
+    {
+      title: 'Read what you need',
+      step: 2,
+      body: say(
+        `- The **chat**: its history.
+- The **notes**: what it knows now.
+- The **pins**, beside it: what helps you act. A pull request, a link, a file.
 
----
+Press the item's header to change the view.
 
-## 2. Read what you need
-
-What you need is in the item, or pinned beside it. Most items are **topics**: something said, a thing to do, or a note. The first line is its name. A topic is a **task** while someone owns it, and **blocked** while someone has it.${say(
-  '',
-  ` A topic's \`open\` only makes it a checkbox in a tree of notes: true unticked, false ticked.`,
-)}
+More: [Types](#types), for what can be pinned.`,
+        `What you need is in the item, or pinned beside it. Most items are **topics**: something said, a thing to do, or a note. The first line is its name. A topic is a **task** while someone owns it, and **blocked** while someone has it. A topic's \`open\` only makes it a checkbox in a tree of notes: true unticked, false ticked.
 
 A topic has three places to read:
 
@@ -65,107 +87,105 @@ A topic has three places to read:
 - **Notes**: a tree of topics: what it knows now. A plan, a checklist, a write-up.
 - **Pins**: the items that help you act: a pull request, a link, a file, a split-off topic, where it came from.
 
-Each item opens in one **view**: **Comments**, **Notes**, **Split** (notes and comments side by side), **Focus** (the item itself: a file, a pull request, a Slack thread), **Assignments** (for a person or bot) or **Pins**. Its \`display\` sets the view; if none, its type does. ${say(
-  `To change it, press the item's header, or right-click it and use *Open*.`,
-  `get_item with \`size: focus\` reads it as its view shows it. set_value \`display\` changes it for everyone.`,
-)}
+Each item opens in one **view**: **Comments**, **Notes**, **Split** (notes and comments side by side), **Focus** (the item itself: a file, a pull request, a Slack thread), **Assignments** (for a person or bot) or **Pins**. Its \`display\` sets the view; if none, its type does. get_item with \`size: focus\` reads it as its view shows it. set_value \`display\` changes it for everyone.
 
-Links, pull requests, files, Slack messages and channels, bots, scripts and people can all be pinned or added. ${say(
-  `[Types](#types) explains each.`,
-  `The types guide (paradigm with \`page: types\`) explains each; item_types gives their params.`,
-)}
+Links, pull requests, files, Slack messages and channels, bots, scripts and people can all be pinned or added. The types guide (paradigm with \`page: types\`) explains each; item_types gives their params.`,
+      ),
+    },
+    {
+      title: 'Act',
+      step: 3,
+      body: say(
+        `Do the work here, so the next person sees it:
 
----
+- Write in the chat.
+- Change the notes. Unticked checkboxes are what is still to do.
+- Split off work: a task in the chat, with someone to do it.
+- Pin what will help later: right-click, *Pin to*.`,
+        `Do the work in the app when you can, so the next person sees it.
 
-## 3. Act
-
-Do the work in the app when you can, so the next person sees it.
-
-- **Write in the chat.** ${say(
-  `Type at the bottom, \`Enter\` to send. \`Tab\` changes what is added. The record button lets you speak ([Deepgram](#integrations)).`,
-  `add_items on the topic: a comment (text only), a script, or a task (with \`assignees\`).`,
-)}
-- **Change the notes.** ${say(
-  `In the tree: \`Enter\` adds a note, \`?\` a checkbox, \`/\` a heading, \`e\` edits, \`w\`/\`s\` move.`,
-  `add_items with \`via: notes\`, one point to a note; set display to notes, and say what you did in the comments.`,
-)} Checkboxes mark what still needs working on: ${say(
-  `leave the parts you want a bot to work on unticked.`,
-  `when you act on a topic's notes, work on its unticked ones (\`open: true\`), and tick each (set_value \`open\` false) as it is done.`,
-)}
+- **Write in the chat.** add_items on the topic: a comment (text only), a script, or a task (with \`assignees\`).
+- **Change the notes.** add_items with \`via: notes\`, one point to a note; set display to notes, and say what you did in the comments. Checkboxes mark what still needs working on: when you act on a topic's notes, work on its unticked ones (\`open: true\`), and tick each (set_value \`open\` false) as it is done.
 - **Split off work.** Add a topic in the chat with assignees. It is pinned to the topic, and does not block it.
-- **Pin what will help later.** ${say(`Right-click an item: *Pin to*.`, `The pin action, or \`pin: true\` in add_items.`)}
-- **Run a type's scripts** from the item's right pane.${say('', ' To make one, set_owner a script to the type\'s name ("topic", "bot"…).')}
+- **Pin what will help later.** The pin action, or \`pin: true\` in add_items.
+- **Run a type's scripts** from the item's right pane. To make one, set_owner a script to the type's name ("topic", "bot"…).
 
-Changes outside the app (a post, a merge, a message) happen only when a person asks.
+Changes outside the app (a post, a merge, a message) happen only when a person asks.`,
+      ),
+    },
+    {
+      title: 'Hand it on, or close it',
+      step: 4,
+      body: say(
+        `Give it to:
 
----
+- a **person**, for their list;
+- a **bot**, to work on it;
+- a **script**, to wait for something: a Slack message, a merged PR.
 
-## 4. Hand it on, or close it
+Write @name in the chat, or use the top right. Nothing left to do? Press *Close*, or \`Ctrl+Shift+Enter\` to close it and go Next.
 
-When your part is done, give it to the next person, bot or script. Don't keep what someone else can move on.${say('', ' Ask a person only what nobody else can answer, in one direct question.')}
+More: [Bots](#bots), [Integrations](#integrations).`,
+        `When your part is done, give it to the next person, bot or script. Don't keep what someone else can move on. Ask a person only what nobody else can answer, in one direct question.
 
-${say(
-  `Assign it from the top right of the topic, by right-click *Assign to*, or by writing \`@name\` in the chat.`,
-  `Assign with the assign action, or \`assign\` in your update (list_people, list_bots).`,
-)}
+Assign with the assign action, or \`assign\` in your update (list_people, list_bots).
 
 - **A person**: it goes on their list, and Next shows it to them.
-- **A bot**: a Claude session with a name, instructions and its own folder. It works, then hands it on.${say(' See [Bots](#bots).', '')}
-- **A script**: a bot without a model, in JavaScript, free to run. Use one to wait (a Slack message, a merged PR) or for repeated work. ${say(
-  `[Integrations](#integrations) shows what they can watch.`,
-  `The integrations guide (paradigm with \`page: integrations\`) shows what they can watch; run_script runs code once.`,
-)}
+- **A bot**: a Claude session with a name, instructions and its own folder. It works, then hands it on.
+- **A script**: a bot without a model, in JavaScript, free to run. Use one to wait (a Slack message, a merged PR) or for repeated work. The integrations guide (paradigm with \`page: integrations\`) shows what they can watch; run_script runs code once.
 
-**When bots and scripts wake.** Each minute, each runs on its first due item, oldest first. An item is due when it was just given to them, someone wrote in it while they ran, their cycle has passed (30 minutes by default), or ${say(`you pressed *Wake now*.`, `a person woke them.`)} ${say(
-  `When a run ends, the item goes where the run said, else back to its owner.`,
-  `With no \`assign\` in your update, it goes back to its owner; assign it to yourself to keep it.`,
-)}
+**When bots and scripts wake.** Each minute, each runs on its first due item, oldest first. An item is due when it was just given to them, someone wrote in it while they ran, their cycle has passed (30 minutes by default), or a person woke them. With no \`assign\` in your update, it goes back to its owner; assign it to yourself to keep it.
 
-**Owners.** The owner closes it out. A topic gets one when it is first given to someone: whoever gave it${say('', " (a bot's: the owner of the topic it is in, or the bot's own)")}. A bot or script is owned by whoever made it. It goes back to the owner when a bot lets it go.
+**Owners.** The owner closes it out. A topic gets one when it is first given to someone: whoever gave it (a bot's: the owner of the topic it is in, or the bot's own). A bot or script is owned by whoever made it. It goes back to the owner when a bot lets it go.
 
-**Close it** when nothing is left to do. ${say(
-  `Press *Close* in the right pane, or \`Ctrl+Shift+Enter\` (close, then Next). *Take it on* (*Reopen*, for a bot or script) makes you its owner and assignee again.`,
-  `close_item, only when a person asks.`,
-)} Closing takes off its owner and assignees; nothing in it changes.
+**Close it** when nothing is left to do. close_item, only when a person asks. Closing takes off its owner and assignees; nothing in it changes.`,
+      ),
+    },
+    {
+      title: 'Start something new',
+      body: say(
+        `New work joins the loop from outside.
 
----
+- In [Assignments](#items), type a title and press \`Tab\`.
+- Or split off work in a chat.
 
-## Start something new
+Give it to someone, and it is in the loop.`,
+        `New work comes in from outside the loop, and joins it once someone has it.
 
-New work comes in from outside the loop, and joins it once someone has it.
-
-${say(
-  `- In [Assignments](#items), type a title and press \`Tab\`.
-- In a chat, split off work (step 3).`,
-  `- add_items with no item_id (or \`detached: true\`) makes a topic in no other topic.
+- add_items with no item_id (or \`detached: true\`) makes a topic in no other topic.
 - Give it assignees, or it is only a note.`,
-)}
+      ),
+    },
+    {
+      title: 'Other things',
+      body: say(
+        `These fit no step yet.
 
----
-
-## Other things
-
-These fit no step yet. Each will move into a step, or out of the app.
-
-${say(
-  `- The [Edit log](#log) shows each change and who made it. *Debug* shows all an item holds.
-- [Phone](#phone): the app on your phone.
+- [Edit log](#log): each change, and who made it.
+- [Phone](#phone): YAWN on your phone.
 - [MCP](#mcp): other apps can connect to YAWN.
-- Keys:
 
 | Keys | What they do |
 | --- | --- |
-| \`Ctrl+Enter\` | [Next](#next) |
-| \`Ctrl+Shift+Enter\` | Close the item on screen, then Next |
-| \`Ctrl+L\` | [Assignments](#items); again for its search line |
-| \`Ctrl+F\` | Find in the view |
-| \`Ctrl+W\`, \`Alt+Left\` | Back |
-| \`Alt+Right\` | Forward |
-| Right-click | Open, copy, pin, assign, or act on any item |`,
-  `- activity_log and edit_log show what has happened.
+| \`Ctrl+Enter\` | Next |
+| \`Ctrl+Shift+Enter\` | Close, then Next |
+| \`Ctrl+L\` | Assignments |
+| \`Ctrl+W\` | Back |
+| Right-click | Act on any item |`,
+        `These fit no step yet. Each will move into a step, or out of the app.
+
+- activity_log and edit_log show what has happened.
 - settings lists what bots can change (how many run at once, the GitHub default repo); set_setting changes one.`,
-)}
-`
+      ),
+    },
+  ]
+}
+
+/** Home as one markdown text: the sections in order, split by rules, the loop's steps numbered. */
+function home(reader: Reader): string {
+  const [intro, ...rest] = homeSections(reader)
+  const heading = (s: HomeSection) => `## ${s.step ? `${s.step}. ` : ''}${s.title}`
+  return [intro.body, ...rest.map((s) => `${heading(s)}\n\n${s.body}`)].join('\n\n---\n\n') + '\n'
 }
 
 function integrations(say: Say): string {

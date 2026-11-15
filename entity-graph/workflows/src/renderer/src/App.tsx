@@ -475,15 +475,15 @@ function ItemsMain({ mobile }: { mobile: boolean }) {
     )
   const onGo = (place: string) => (place === 'next' ? void w.next() : w.open({ kind: place } as View))
   if (w.view?.kind === 'types')
-    return page('Types', <><GuideDoc page="types" onGo={onGo} />{w.catalog && <TypesPage catalog={w.catalog} act={w.act} onOpen={openItem} version={w.overview} mobile={mobile} />}</>)
+    return page('Types', <><GuideDoc page="types" onGo={onGo} mobile={mobile} />{w.catalog && <TypesPage catalog={w.catalog} act={w.act} onOpen={openItem} version={w.overview} mobile={mobile} />}</>)
   if (w.view?.kind === 'bots') return page('Bots', <BotsPage bots={w.overview.bots} act={w.act} onOpen={openItem} mobile={mobile} />)
   if (w.view?.kind === 'log')
     return page('Edit log', <LogPage key={w.view.id ?? ''} overview={w.overview} recent={w.recent} entities={w.view.id ? [w.view.id] : []} mobile={mobile} />)
-  if (w.view?.kind === 'integrations') return page('Integrations', <><GuideDoc page="integrations" onGo={onGo} /><IntegrationsPage mobile={mobile} /></>)
+  if (w.view?.kind === 'integrations') return page('Integrations', <><GuideDoc page="integrations" onGo={onGo} mobile={mobile} /><IntegrationsPage mobile={mobile} /></>)
   if (w.view?.kind === 'mcp') return page('MCP', <McpPage mobile={mobile} />)
   if (w.view?.kind === 'phone') return page('Phone', <PhonePage mobile={mobile} />)
-  // Home: how the app works (shared/paradigm.ts), as markdown: as a person reads it, or as the bots are told it.
-  if (w.view?.kind === 'home') return page('Home', <GuideDoc page="home" onGo={onGo} />)
+  // Home: how the app works (shared/paradigm.ts): as cards for a person, or as the markdown the bots are told.
+  if (w.view?.kind === 'home') return page('Home', <GuideDoc page="home" onGo={onGo} mobile={mobile} />)
   // Home (nothing on the stack, or the items view) is the person signed in, shown as any item is: `selected` is them.
   const home = !w.view || w.view.kind === 'items'
   if (!d || !w.catalog)
