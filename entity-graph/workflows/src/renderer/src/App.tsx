@@ -220,7 +220,7 @@ export function App({ mobile, onSignOut, onCloseSource }: { mobile: boolean; onS
           <ItemsMain mobile={mobile} />
           {mobile && <AppMenu mobile={mobile} onSignOut={onSignOut} onCloseSource={onCloseSource} />}
         </div>
-        <ItemMenu actOn={items.actOn} overview={items.overview} recent={items.recent} />
+        <ItemMenu act={items.act} overview={items.overview} recent={items.recent} />
         <Preview mobile={mobile} />
       </ItemRefContext.Provider>
       </ActContext.Provider>
@@ -484,7 +484,7 @@ function ItemsMain({ mobile }: { mobile: boolean }) {
   const e = d.info
   const debug = w.view?.kind === 'debug'
   const shown = displayOf(e)
-  const act = w.actOn(e.id)
+  const act = w.act
   // A view picked from the debug view takes its place.
   const pick = (display: Display) => {
     if (display !== shown) void w.act(() => api().setValue(e.id, 'display', display))

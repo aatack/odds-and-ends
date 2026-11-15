@@ -38,7 +38,7 @@ const SUGGESTED = 5
  *   now, to take off.
  * - **Its actions** (`itemActions`: Close or Reopen, its type's own, the custom ones), as the right pane has them.
  */
-export function ItemMenu({ actOn, overview, recent }: { overview: Overview; recent: Recent; actOn: (id: string) => Act }) {
+export function ItemMenu({ act, overview, recent }: { overview: Overview; recent: Recent; act: Act }) {
   const [menu, setMenu] = useAtom(menuAtom)
   const [views, setViews] = useAtom(viewsAtom)
   const setForwards = useSetAtom(forwardAtom)
@@ -82,7 +82,7 @@ export function ItemMenu({ actOn, overview, recent }: { overview: Overview; rece
     }
   }, [menu, setMenu])
 
-  const picker = picking && <LinkPicker {...picking} overview={overview} recent={recent} actOn={actOn} onClose={() => setPicking(null)} />
+  const picker = picking && <LinkPicker {...picking} overview={overview} recent={recent} act={act} onClose={() => setPicking(null)} />
   if (!menu) return picker || null
   const id = menu.id
   const info = detail?.info.id === id ? detail.info : null
@@ -97,7 +97,7 @@ export function ItemMenu({ actOn, overview, recent }: { overview: Overview; rece
   }
   // A view picked here is kept as its display, as the header's menu keeps it.
   const openAs = (display: Display) => {
-    if (info && display !== info.params.display) void actOn(id)(() => api().setValue(id, 'display', display))
+    if (info && display !== info.params.display) void act(() => api().setValue(id, 'display', display))
     push({ kind: 'event', id })
   }
   const copy = (text: string | null | Promise<string | null>) =>
@@ -197,7 +197,7 @@ export function ItemMenu({ actOn, overview, recent }: { overview: Overview; rece
           done(() => setPicking({ kind: l.kind, id })),
           <>
             {l.suggest.slice(0, SUGGESTED).map((o) => (
-              <button key={o} onClick={done(() => void actOn(id)(() => l.set(o, true)))}>
+              <button key={o} onClick={done(() => void act(() => l.set(o, true)))}>
                 <span className="menu-target">{l.name(o)}</span>
               </button>
             ))}
@@ -207,7 +207,7 @@ export function ItemMenu({ actOn, overview, recent }: { overview: Overview; rece
                 <div className="menu-separator" />
                 <div className="menu-note">Unlink</div>
                 {l.has.map((o) => (
-                  <button key={o} className="menu-action" title={`Take ${l.name(o)} off`} onClick={done(() => void actOn(id)(() => l.set(o, false)))}>
+                  <button key={o} className="menu-action" title={`Take ${l.name(o)} off`} onClick={done(() => void act(() => l.set(o, false)))}>
                     <X className="icon" />
                     <span className="menu-target">{l.name(o)}</span>
                   </button>
@@ -220,7 +220,7 @@ export function ItemMenu({ actOn, overview, recent }: { overview: Overview; rece
       {info && (
         <>
           <div className="menu-separator" />
-          {itemActions(info, { act: actOn(id) }).map((a) => (
+          {itemActions(info, { act }).map((a) => (
             <button key={a.id} className="menu-action" title={a.title} onMouseEnter={() => setSub(null)} onClick={done(a.run)}>
               <a.icon className={`icon ${a.tone}`} />
               {a.label}
@@ -237,7 +237,7 @@ export function ItemMenu({ actOn, overview, recent }: { overview: Overview; rece
  * and bots to assign it to), ticking what it has now; picking a row links it, or takes it off. An owner is one: picking
  * someone gives it to them.
  */
-function LinkPicker({ kind, id, overview, recent, actOn, onClose }: { kind: LinkKind; id: string; overview: Overview; recent: Recent; actOn: (id: string) => Act; onClose: () => void }) {
+function LinkPicker({ kind, id, overview, recent, act, onClose }: { kind: LinkKind; id: string; overview: Overview; recent: Recent; act: Act; onClose: () => void }) {
   const [value, setValue] = useState<string[] | null>(null)
   useEffect(() => {
     void api().itemInfoDetail(id).then((d) =>
@@ -246,7 +246,6 @@ function LinkPicker({ kind, id, overview, recent, actOn, onClose }: { kind: Link
   }, [id, kind])
   if (!value) return null
   const people = everyone(overview).map((p) => ({ ...p, name: p.id === overview.me.id ? `${p.name} (you)` : p.name }))
-  const act = actOn(id)
   if (kind === 'owner')
     return (
       <ItemPicker

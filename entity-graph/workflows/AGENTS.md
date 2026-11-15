@@ -422,8 +422,7 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
   `LinkFocus`: in the app a locked-down webview in the `persist:links` session, top-level as in a browser so sign-ins
   work and last, its user agent without Electron's name; on the phone a frame).
   **Next** (a button in every header on the desktop, in the menu on the phone, and Ctrl+D)
-  goes to the next item assigned to you that you haven't looked at in the last half hour, never the one on screen; the
-  app also moves on by itself once the topic on screen closes.
+  goes to the next item assigned to you that you haven't looked at in the last half hour, never the one on screen.
 - **The items view** (`ItemsList`) is what shows when the stack is empty, and
   Ctrl+L puts it on top (or, when it is already showing, puts the cursor in its
   search line); a view is never pushed onto an identical one; Ctrl+W and Alt+Left take the top view off, and Alt+Right puts the
@@ -468,9 +467,9 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
   card: a comment its words; an open or closed topic its `TaskCard`; a script (`ScriptCard`) its name, what it does, how it stands, and a play button;
   There is no separate blockers panel. Agents are told that what should show
   in the chat must be an item in the topic.
-- **When a topic closes, the app moves on.** Whatever the human does to the topic on screen (sends, approves,
-  closes, from the chat, header or menu) goes through `actOn(id)`: afterwards, if it has closed, the next one
-  that needs them is *pushed* (so Back returns). Handing it to someone else stays on it, for now.
+- **The app never moves on by itself.** Whatever the human does to the topic on screen (sends, approves, closes,
+  hands on) leaves it on screen; they press Next (or Ctrl+D) when they are ready. Moving on automatically when a topic
+  closed confused people (and, misfiring, stopped voice recordings), so it was taken out.
 - **A view's title opens its item's menu** when right-clicked: Open, Debug, Rename (for the topic on
   screen: its first line becomes a text box, `renameAtom`) and its actions. `[id]()` references in text (topics, bots,
   people) have the same menu on right-click.

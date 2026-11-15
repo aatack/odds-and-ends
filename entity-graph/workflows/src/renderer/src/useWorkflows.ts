@@ -125,38 +125,6 @@ export function useWorkflows() {
     else setEmpty(true)
   }, [selected, open, viewedLately])
 
-  /**
-   * After the human has done something to the task on screen: if that closed it, goes on to the next that needs them.
-   * Pushed, not replacing the stack, so Back returns to it. Handing it to someone else stays on it (for now).
-   * Only a change from open to closed moves on: a topic nobody owns or has reads as closed already, and a comment
-   * sent in it (each utterance of a recording, say) must leave it on screen, as must anything done before it loads.
-   */
-  const moveOn = useCallback(
-    async (id: string, wasOpen: boolean) => {
-      if (selected !== id || !wasOpen) return
-      // As drawn: a change made here shows at once (state/cache.ts), so this needs no asking.
-      const item = cache.get().details[id]?.item?.item
-      if (!item?.closed) return
-      const to = await api().next([id], [], viewedLately())
-      if (to) open({ kind: 'event', id: to })
-      else {
-        open({ kind: 'items' })
-        setEmpty(true)
-      }
-    },
-    [selected, open, viewedLately],
-  )
-
-  /** `act`, for something done to one item: then, if it no longer needs the human, on to the next (`moveOn`). */
-  const actOn = useCallback(
-    (id: string) => async (fn: () => Promise<unknown>) => {
-      const before = cache.get().details[id]?.item?.item
-      await act(fn)
-      await moveOn(id, !!before && !before.closed)
-    },
-    [act, moveOn],
-  )
-
   // What the finder reads as recent: what was viewed here, and who there is.
   const [viewed, setViewed] = useAtom(viewedAtom)
   const recent = useMemo(() => ({ me: overview.me.id, viewed, users: overview.users, bots: overview.bots }), [overview.me.id, viewed, overview.users, overview.bots])
@@ -177,5 +145,5 @@ export function useWorkflows() {
     if (shownId) markViewed(shownId)
   }, [shownId, markViewed])
 
-  return { recent, markViewed, overview, view, views, detail, loading, unsent: shown.unsent, offline: shown.offline, catalog, selected, open, back, forward, canForward: forwards.length > 0, next, act, actOn, error, empty }
+  return { recent, markViewed, overview, view, views, detail, loading, unsent: shown.unsent, offline: shown.offline, catalog, selected, open, back, forward, canForward: forwards.length > 0, next, act, error, empty }
 }
