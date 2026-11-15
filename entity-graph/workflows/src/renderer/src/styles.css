@@ -654,6 +654,9 @@ button[data-ui].script-card.whole:hover { background: var(--color-gray-200); fil
 
 /* Home: how this works, as a page to read. */
 .home-doc { max-width: 760px; line-height: 1.6; }
+/* Its sections: a rule, then a heading that stands out. */
+.home-doc .markdown hr { margin: 28px 0 20px; border-top-color: var(--color-gray-200); }
+.home-doc .markdown h2 { font-size: 1.35em; }
 /* Home: for people or for bots. */
 .home-readers { display: flex; gap: 4px; margin-bottom: 12px; }
 .home-readers button[data-ui] { padding: 4px 10px; border-radius: 6px; font-size: 13px; color: var(--color-gray-600); }
