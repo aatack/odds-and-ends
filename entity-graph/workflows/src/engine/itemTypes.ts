@@ -11,7 +11,7 @@ const firstItems = z.array(z.object({ type: z.string(), params: z.record(z.unkno
 
 export const TOPIC_DOC =
   'A topic: what is said, a thing to be done, or a note in a tree; one type for all of them. `text` is what it says (its first line is ' +
-  'its name). It is a task while someone owns it (who is to close it out), and blocked while someone has it (its `assignees`: who is ' +
+  'its name). It is a task while someone owns it (who is to close it out); its `assignees` are who has it (who is ' +
   'to action it now); closing it takes both off. `open` only makes it a checkbox in a tree of notes (true unticked, false ticked): open ' +
   'notes mark what still needs working on. ' +
   'It holds two lists: its comments (its chat: what is said in it, in order) and its notes (a tree of topics); `display` says which its ' +

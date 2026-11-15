@@ -43,7 +43,6 @@ export function TypesPage({ catalog, act, onOpen, version, mobile = false }: { c
             <h2 className="row-inline">
               <TypeIcon type={t.type as ItemKind} />
               {TYPE_NAME[t.type as ItemKind] ?? t.type} <code className="muted">{t.type}</code>
-              {t.blocking && <span className="badge">blocker</span>}
               <button data-ui className="link fields-toggle" onClick={() => setFields(fields === t.type ? null : t.type)}>
                 {fields === t.type ? 'Hide fields' : 'Fields'}
               </button>

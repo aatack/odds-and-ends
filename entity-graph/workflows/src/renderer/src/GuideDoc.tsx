@@ -34,7 +34,7 @@ export function GuideDoc({ page, onGo, mobile, people }: { page: Guide; onGo: (p
         ))}
       </div>}
       {reader === 'human' ? (
-        <GoContext.Provider value={onGo}>{page === 'home' ? <HomeCards mobile={mobile} /> : <Markdown text={text} />}</GoContext.Provider>
+        <GoContext.Provider value={onGo}>{page === 'home' ? <HomeCards /> : <Markdown text={text} />}</GoContext.Provider>
       ) : (
         <div className="home-bots">
           <button data-ui className="home-copy" title="Copy what bots are told: the paradigm tool's answer" onClick={copy}>
@@ -52,10 +52,10 @@ export function GuideDoc({ page, onGo, mobile, people }: { page: Guide; onGo: (p
 const cardAtom = atomWithStorage<number>('workflows.home.card', 0)
 
 /**
- * Home's sections for a person, a card at a time. The tabs above go straight to one; the arrows (and the arrow keys,
- * or a swipe on a phone) go one along.
+ * Home's sections for a person, a card at a time, each with just its title. The arrows (and the arrow keys, or a swipe
+ * on a phone) go one along; the dots between them go straight to one.
  */
-function HomeCards({ mobile }: { mobile?: boolean }) {
+function HomeCards() {
   const sections = useMemo(() => homeSections('human'), [])
   const [stored, setAt] = useAtom(cardAtom)
   const at = Math.min(Math.max(stored, 0), sections.length - 1)
@@ -80,22 +80,6 @@ function HomeCards({ mobile }: { mobile?: boolean }) {
   const s = sections[at]
   return (
     <div className="home-cards">
-      <div className="home-steps" role="tablist">
-        {sections.map((x, i) => (
-          <button
-            key={x.title}
-            data-ui
-            role="tab"
-            aria-selected={i === at}
-            aria-label={x.title}
-            title={x.title}
-            className={`home-step ${i === at ? 'chosen' : ''}`}
-            onClick={() => go(i)}
-          >
-            {mobile ? null : x.step ? `${x.step}. ${x.title}` : x.title}
-          </button>
-        ))}
-      </div>
       <div
         className="home-card"
         onTouchStart={(ev) => (touch.current = { x: ev.touches[0].clientX, y: ev.touches[0].clientY })}
@@ -108,20 +92,19 @@ function HomeCards({ mobile }: { mobile?: boolean }) {
           if (Math.abs(dx) > 50 && Math.abs(dx) > 2 * Math.abs(dy)) go(at + (dx < 0 ? 1 : -1))
         }}
       >
-        <div className="home-card-kicker">{s.step ? `Step ${s.step} of 4` : at === 0 ? 'The loop' : at === sections.length - 1 ? 'Everything else' : 'Outside the loop'}</div>
         <h2>{s.title}</h2>
         <Markdown text={s.body} />
       </div>
       <div className="home-card-nav">
         <button data-ui className="home-arrow" disabled={at === 0} onClick={() => go(at - 1)} aria-label="Previous card">
           <ChevronLeft className="icon" />
-          {!mobile && at > 0 && sections[at - 1].title}
         </button>
-        <span className="muted">
-          {at + 1} / {sections.length}
-        </span>
+        <div className="home-dots" role="tablist">
+          {sections.map((x, i) => (
+            <button key={x.title} data-ui role="tab" aria-selected={i === at} aria-label={x.title} title={x.title} className={`home-dot ${i === at ? 'chosen' : ''}`} onClick={() => go(i)} />
+          ))}
+        </div>
         <button data-ui className="home-arrow" disabled={at === sections.length - 1} onClick={() => go(at + 1)} aria-label="Next card">
-          {!mobile && at < sections.length - 1 && sections[at + 1].title}
           <ChevronRight className="icon" />
         </button>
       </div>

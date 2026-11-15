@@ -20,7 +20,7 @@ type Say = (human: string, agent: string) => string
 
 // Home follows the workflow, which is the source of truth for the whole app: a loop of get the next thing, read what
 // you need, act, hand it on. Starting something new sits outside the loop, as the way into it. Each other guide sits
-// under one step (Types under reading, Integrations under handing on), and what fits no step is in *Other things*, to
+// under one step (Types under reading, Integrations under acting), and what fits no step is in *Other things*, to
 // move into a step or take out of the app.
 //
 // It is a list of sections, each with the same title for both readers. A person sees each as a card: short, with
@@ -35,14 +35,9 @@ export function homeSections(reader: Reader): HomeSection[] {
     {
       title: 'How it works',
       body: say(
-        `YAWN shows you the next thing that needs you, with what you need to decide. You give your input, then give it to the next person, bot or script.
+        `YAWN shows you the next thing that needs your attention, gives you the information you need to make a decision, then lets you execute that decision.
 
-1. **Get the next thing.**
-2. **Read what you need.**
-3. **Act.**
-4. **Hand it on, or close it.**
-
-Then round again. New work comes into the loop from outside.`,
+Then you give it to the next person, bot or script, and go on to your next thing.`,
         `This app shows a person the next thing that needs them, with what they need to decide. They give their input, then give it to the next person, bot or script. You are one of the bots it goes to, and your work follows the same loop.
 
 **The loop:**
@@ -79,7 +74,7 @@ Your whole list is in [Inbox](#items) (\`Ctrl+L\`).`,
 Press the item's header to change the view.
 
 More: [Types](#types), for what can be pinned.`,
-        `What you need is in the item, or pinned beside it. Most items are **topics**: something said, a thing to do, or a note. The first line is its name. A topic is a **task** while someone owns it, and **blocked** while someone has it. A topic's \`open\` only makes it a checkbox in a tree of notes: true unticked, false ticked.
+        `What you need is in the item, or pinned beside it. Most items are **topics**: something said, a thing to do, or a note. The first line is its name. A topic is a **task** while someone owns it; its assignees are who has it now. A topic's \`open\` only makes it a checkbox in a tree of notes: true unticked, false ticked.
 
 A topic has three places to read:
 
@@ -101,7 +96,11 @@ Links, pull requests, files, Slack messages and channels, bots, scripts and peop
 - Write in the chat.
 - Change the notes. Unticked checkboxes are what is still to do.
 - Split off work: a task in the chat, with someone to do it.
-- Pin what will help later: right-click, *Pin to*.`,
+- Pin what will help later: right-click, *Pin to*.
+
+Integrations bring Slack, GitHub and more into YAWN, so you can act on them without changing windows.
+
+More: [Integrations](#integrations).`,
         `Do the work in the app when you can, so the next person sees it.
 
 - **Write in the chat.** add_items on the topic: a comment (text only), a script, or a task (with \`assignees\`).
@@ -109,6 +108,7 @@ Links, pull requests, files, Slack messages and channels, bots, scripts and peop
 - **Split off work.** Add a topic in the chat with assignees. It is pinned to the topic, and does not block it.
 - **Pin what will help later.** The pin action, or \`pin: true\` in add_items.
 - **Run a type's scripts** from the item's right pane. To make one, set_owner a script to the type's name ("topic", "bot"…).
+- **Use the integrations.** The GitHub and Slack tools read and act outside the app without leaving it. The integrations guide (paradigm with \`page: integrations\`) lists them.
 
 Changes outside the app (a post, a merge, a message) happen only when a person asks.`,
       ),
@@ -125,14 +125,14 @@ Changes outside the app (a post, a merge, a message) happen only when a person a
 
 Write @name in the chat, or use the top right. Nothing left to do? Press *Close*, or \`Ctrl+Shift+Enter\` to close it and go Next.
 
-More: [Bots](#bots), [Integrations](#integrations).`,
+More: [Bots](#bots).`,
         `When your part is done, give it to the next person, bot or script. Don't keep what someone else can move on. Ask a person only what nobody else can answer, in one direct question.
 
 Assign with the assign action, or \`assign\` in your update (list_people, list_bots).
 
 - **A person**: it goes on their list, and Next shows it to them.
 - **A bot**: a Claude session with a name, instructions and its own folder. It works, then hands it on.
-- **A script**: a bot without a model, in JavaScript, free to run. Use one to wait (a Slack message, a merged PR) or for repeated work. The integrations guide (paradigm with \`page: integrations\`) shows what they can watch; run_script runs code once.
+- **A script**: a bot without a model, in JavaScript, free to run. Use one to wait (a Slack message, a merged PR, through the integrations) or for repeated work; run_script runs code once.
 
 **When bots and scripts wake.** Each minute, each runs on its first due item, oldest first. An item is due when it was just given to them, someone wrote in it while they ran, their cycle has passed (30 minutes by default), or a person woke them. With no \`assign\` in your update, it goes back to its owner; assign it to yourself to keep it.
 
@@ -190,8 +190,8 @@ function home(reader: Reader): string {
 
 function integrations(say: Say): string {
   return `${say(
-  'This guide is part of step 4 on [Help](#home), *Hand it on*. Bots and scripts use these integrations to watch and act outside the app: for example, a script that waits for a pull request to merge.',
-  "This guide is part of step 4 of the paradigm, *Hand it on*. Bots and scripts use these integrations to watch and act outside the app: for example, a script that waits for a pull request to merge.",
+  'This guide is part of step 3 on [Help](#home), *Act*. Integrations bring the world outside into YAWN, so you can read it and act on it without changing windows. Scripts use them too, to wait for something, such as a pull request to merge.',
+  'This guide is part of step 3 of the paradigm, *Act*. Integrations bring the world outside into the app, so you can read it and act on it without leaving. Scripts use them too, to wait for something, such as a pull request to merge.',
 )}
 
 ## What the app reaches outside
