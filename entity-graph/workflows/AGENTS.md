@@ -162,10 +162,12 @@ shrink.
 
 - Everything is an **event**, topics included: one tree, held in egdb as entities joined by `comments` and `notes`
   links. A **topic** is the one type people write (a comment, a task, a note: the old `task` and `note`): `text` (its
-  first line its title), `open` (true open, false closed, absent no status: a comment; a note's checkbox and a task's
-  open/closed are the same), `section`, and `display` (which view it opens on: see **Views** under UI). Its comments are its history; its notes a tree of topics. Closing writes
-  `open: false`; topics never write `resolved`. Some items resolve as they are added (a comment); **blockers** wait
-  until something happens. Topics don't depend on, or attach to, each other: an open topic in another is
+  first line its title), `open` (only its checkbox in a tree of notes: true unticked, false ticked, absent none; no
+  status), `section`, and `display` (which view it opens on: see **Views** under UI). Its comments are its history; its notes a tree of topics. A topic is a
+  **task** while someone owns it (who is to close it out), **blocked** while someone has it (who is to action it now),
+  and done with neither (`Engine.done`; `isTask` in `shared/views.ts`); closing a topic takes both off and writes
+  nothing else, and topics never write `resolved`. Open notes mark what still needs working on. Some items resolve as they are added (a comment); **blockers** wait
+  until something happens. Topics don't depend on, or attach to, each other: a task in another is
   a card in its chat, and blocks nothing. There are nine types: `topic`, `script`, `link`, `github_pr`, `file`, `slack_message`,
   `slack_channel`, `bot` and `user` (a person). An older build's `widget`, `process`, `search` and `approval` items are left out on load.
 - **Inferred types** (`shared/infer.ts`): what an item looks like from its id and values (a Slack link a Slack
@@ -175,8 +177,10 @@ shrink.
 - **People** are items too (`user` items, in no item, whose id is their username); they sign in to the
   app by typing their username (no password: the app is local). Anything can be **assigned** to people, bots and
   scripts: an `assignees` link from the item, not an item (`Engine.setAssignee`; what someone has is their links
-  followed backwards). Topics, bots and scripts have an **owner**, a person or bot: an `owns` link to it, set as it is
-  made (whoever made it if a person, else the owner of what it is in, else the owner of the bot that made it; the
+  followed backwards). Tasks, bots and scripts have an **owner**, a person or bot: an `owns` link to it. A bot or script
+  is owned as it is made; a topic only once it is given to someone (`assignees` as it is made, or assigned later while
+  nobody owns it; the window's `create` gives it to its maker), so comments and notes are nobody's. The owner is
+  whoever made or gave it if a person, else the owner of what it is in, else the owner of the bot that made it (the
   `set_owner` tool changes it). Who made an item, and when, is who set its `type` value; a move changes neither. An
   item can have many blockers at once. It is a person's turn when they have it and nothing blocks it.
 - A **bot** is an item of its own (a `bot` item, in no item, its settings in its params): a name,
@@ -250,7 +254,7 @@ backwards, pins say where an item is referenced. `ItemInfo.pins` / `pinnedIn` li
 `pinnedIn` the items. Pinning moves nothing and counts for nothing else (blockers, runs, closing).
 
 - **Made**: the `pin` tool (`link_items`, its old name, still answers; `unpin: true` takes them off), `pin: true` on an
-  item in `add_items`, an open topic as it is made in another's comments (pinned to it), a person's right-click: *Pin to
+  item in `add_items`, a task as it is made in another's comments (pinned to it), a person's right-click: *Pin to
   <the item on screen>* (or *Unpin from*) and *Pin to…* (a picker), and the + beside either list in the right pane.
 - **Shown**: in the right pane of every item's view, as pills in two lists, *Pinned* and *Pinned in* (`Pins`); on a
   phone, in the debug view. A pin's × takes it off; each list's + opens the picker, to pin what is picked, or (Tab) to
@@ -461,10 +465,10 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
 - **Ctrl+F finds in the view.** On the items view it is the search line; over a chat it opens `FindLine`, and the
   chat keeps only the items whose *displayed* text (`shows`, markdown stripped) has the phrase, marked in yellow
   (`Markdown`'s `highlight`). The phrase (`findAtom`) belongs to the view and is cleared when the view changes.
-- **A topic with a status is a card** (`TaskCard`): its first line, with a tick once closed, a pending ring while
-  open. Clicking it opens it.
+- **A task is a card** (`TaskCard`, for a topic `isTask` says is one: someone owns or has it): its first line, with
+  a pending ring. Clicking it opens it. Once done, it shows as its words, as a comment does.
 - **A topic's chat is its comments** (`Chat`: its `comments` links, in the order they were added), each as its
-  card: a comment its words; an open or closed topic its `TaskCard`; a script (`ScriptCard`) its name, what it does, how it stands, and a play button;
+  card: a comment (or a done task) its words; a task its `TaskCard`; a script (`ScriptCard`) its name, what it does, how it stands, and a play button;
   There is no separate blockers panel. Agents are told that what should show
   in the chat must be an item in the topic.
 - **The app never moves on by itself.** Whatever the human does to the topic on screen (sends, approves, closes,
@@ -496,12 +500,12 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
   links: **Pin to**, **Assign to**, **Set owner**, each pressed opening Choose… (the picker, a multiselect but for the
   owner) and on hover offering a few suggestions (for pins, the item on screen and what was viewed lately; for people,
   you, whoever things went to lately, the bots), Choose…, and under Unlink the links it has, each taken off when
-  pressed. Last, what can be done to it (`itemActions.ts`: Close for anything open, Reopen for anything closed; its
+  pressed. Last, what can be done to it (`itemActions.ts`: Close for anything not done; for anything done, Reopen, or *Take it on* for a topic; its
   type's own, `TYPE_ACTIONS`, none yet). The right pane
   draws the same list as buttons (on a phone, the header's ⋯ menu), so they never differ. There are no thumbs-ups:
-  stored `reactions` values are left as they are, and read by nothing. Closing anything is three plain changes and
-  nothing else: its owner and assignees off, `open` false. Reopen (a person's, not an agent tool) sets `open` true
-  and makes whoever reopened it the owner and assignee. Spread
+  stored `reactions` values are left as they are, and read by nothing. Closing anything is plain changes and
+  nothing else: its owner and assignees off (a bot or script also `open` false). Reopen (a person's, not an agent
+  tool) makes whoever reopened it the owner and assignee (a bot or script: `open` true again). Spread
   it on anything that stands for an item. Clicking an item does nothing else.
 
 ## Rules
@@ -511,8 +515,8 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
   starts on one item run one at a time (`serial`).
 - **egdb is the history.** Every write is an egdb event, with its author and time, and egdb keeps every value an
   entity had and every state a link had. So the app keeps no trace, runs or transcripts of its own:
-  - An item's values are its params (a topic's status is its `open`); a blocker's also `resolved` (false, then
-    true), and `cancelled`, `data` and `state` once they apply. When it resolved (or a topic closed), and by whom,
+  - An item's values are its params (a topic's `open` is only its checkbox); a blocker's also `resolved` (false, then
+    true), and `cancelled`, `data` and `state` once they apply. When it resolved, and by whom,
     is egdb's event for that value (`value_events`, read as a store loads; the debug view shows each value's). Who
     made it and when is egdb's event for its `type`; who has it, its `assignees` links; who owns it, its `owns` link.
   - A bot keeps only its `last_run` (`{ id, startedAt, endedAt, items, costUsd, turns, error, output }`); the

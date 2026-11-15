@@ -18,9 +18,14 @@ The text uses ASD-STE100 Simplified Technical English.
   approval, a script, a bot, a person.
 - A **topic** is the one thing that people write. It can be a comment, a
   task or a note. The first line of its text is its title.
-- A topic can have a status. It is open, or it is closed. A topic with no
-  status is a comment. An open topic is a task, or a checkbox in a list of
-  notes. To close a topic is to set its status to closed.
+- A topic is a **task** while it has an owner. The owner is the person who
+  must close it out. A topic is **blocked** while somebody has it (see below).
+  The people who have it must do something now. A topic that nobody owns or has
+  is a comment or a note.
+- To close a topic is to remove its owner and the people who have it.
+- A topic's `open` only shows it as a checkbox in a tree of notes: true is not
+  ticked, false is ticked. It is not a status. Open notes show which parts of
+  the notes still need work.
 - A topic has two lists of items:
   - Its **comments**. This is its chat: the history of the topic, in order.
   - Its **notes**. This is a tree of topics.
@@ -28,8 +33,8 @@ The text uses ASD-STE100 Simplified Technical English.
   select which. The chat is the default.
 - A link of the type `comments` or `notes` connects a topic to each item in
   that list.
-- A topic can contain other open topics. A bot can split a task into smaller
-  tasks in this way. A topic in a topic does not block it.
+- A topic can contain other tasks. A bot can split a task into smaller
+  tasks in this way: it adds topics and gives each one to somebody. A topic in a topic does not block it.
 - Some items are complete when they occur. Example: a comment.
 - Other items are **blockers**. A blocker waits until a condition occurs.
   Example: a person approves an action.
@@ -40,13 +45,14 @@ The text uses ASD-STE100 Simplified Technical English.
   assignment is a link of the type `assignees` from the item to the person, bot
   or script. It is not an item in the topic.
 - If you have an item and it has no blockers, it waits for you.
-- Topics, bots and scripts have an **owner**: a person or a bot. A link of the
-  type `owns` goes from the owner to the item. If a person made the item, the
-  owner is that person. If not, the owner is the owner of the topic that the
-  item is in. If that topic has no owner, the owner is the owner of the bot that
-  made the item.
-- A new open topic that you make is yours. A new topic that a bot makes has
-  nobody, unless the bot gives it to somebody.
+- Tasks, bots and scripts have an **owner**: a person or a bot. A link of the
+  type `owns` goes from the owner to the item. A bot or a script gets its owner
+  when it is made. A topic gets its owner only when somebody gives it to
+  somebody: when it is made with assignees, or when it is assigned later and
+  nobody owns it. The owner is the person who gave it. If a bot gave it, the
+  owner is the owner of the topic that it is in, or else the owner of the bot.
+- A comment or a note has no owner and nobody has it. A new task that you make
+  is yours to own and to do.
 - To wait for something, give the topic to a script.
 
 | Blocker | It waits for |
@@ -56,7 +62,7 @@ The text uses ASD-STE100 Simplified Technical English.
 ## The chat
 
 - The app shows the comments of a topic as a chat, each as a card: comments,
-  open topics, scripts and approvals. Your items are on the right. Items from
+  tasks, scripts and approvals. Your items are on the right. Items from
   other people, bots and scripts are on the left. A bot that wants to show
   something in the chat adds it to the topic as an item.
 - A script card shows what the script is, a play button (a person's press runs it now), when it runs next, and what
@@ -115,8 +121,8 @@ The text uses ASD-STE100 Simplified Technical English.
   `~/tasks/tasks.sqlite`. If the file does not exist, the app makes it.
 - The app keeps the username and the source for the next start. Use the menu to
   sign out, or to close the source.
-- The search page (Ctrl+L) shows two lists. The first list is the open items
-  that you have. The second list is the open topics, bots and scripts that you
+- The search page (Ctrl+L) shows two lists. The first list is the items
+  that you have. The second list is the tasks, bots and scripts that you
   own and do not have.
 - Use the menu at the top right of the search page to see the search page of
   other people or bots.
@@ -142,8 +148,8 @@ The text uses ASD-STE100 Simplified Technical English.
 - The database (egdb) keeps the full history of each item: every value that it
   had, and every link. The app does not keep a different history.
 - The database records the time of each change, and who or what did it. Thus
-  the app keeps only the status of a topic (`open`), and whether a blocker is
-  complete (`resolved`). The database records when it changed, and who changed
+  the app keeps only the checkbox of a note (`open`), and whether a blocker is
+  complete (`resolved`). Who owns and who has an item are links. The database records when it changed, and who changed
   it.
 - Click the title of an item to open its menu. Use the menu to debug the item.
 - The debug page shows an item as the database keeps it: its values, its links,

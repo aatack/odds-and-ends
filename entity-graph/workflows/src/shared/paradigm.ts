@@ -88,6 +88,9 @@ Do the work in the app when you can, so the next person sees it.
 - **Change the notes.** ${say(
   `In the tree: \`Enter\` adds a note, \`?\` a checkbox, \`/\` a heading, \`e\` edits, \`w\`/\`s\` move.`,
   `add_items with \`via: notes\`, one point to a note; set display to notes, and say what you did in the comments.`,
+)} Checkboxes mark what still needs working on: ${say(
+  `leave the parts you want a bot to work on unticked.`,
+  `when you act on a topic's notes, work on its unticked ones (\`open: true\`), and tick each (set_value \`open\` false) as it is done.`,
 )}
 - **Split off work.** Add a topic in the chat with assignees. It is pinned to the topic, and does not block it.
 - **Pin what will help later.** ${say(`Right-click an item: *Pin to*.`, `The pin action, or \`pin: true\` in add_items.`)}
@@ -118,10 +121,10 @@ ${say(
   `With no \`assign\` in your update, it goes back to its owner; assign it to yourself to keep it.`,
 )}
 
-**Owners.** Whoever made an item owns it (or the owner of the item it is in). It goes back to them when a bot lets it go.
+**Owners.** The owner closes it out. A topic gets one when it is first given to someone: whoever gave it${say('', " (a bot's: the owner of the topic it is in, or the bot's own)")}. A bot or script is owned by whoever made it. It goes back to the owner when a bot lets it go.
 
 **Close it** when nothing is left to do. ${say(
-  `Press *Close* in the right pane, or \`Ctrl+Shift+Enter\` (close, then Next). *Reopen* makes you its owner and assignee again.`,
+  `Press *Close* in the right pane, or \`Ctrl+Shift+Enter\` (close, then Next). *Take it on* (*Reopen*, for a bot or script) makes you its owner and assignee again.`,
   `close_item, only when a person asks.`,
 )} Closing takes off its owner and assignees; nothing in it changes.
 
@@ -225,7 +228,7 @@ function types(say: Say): string {
 
 ## Items and their types
 
-Everything in the app is an item, and every item has a type. What is the same for all of them: who made it and when, who owns it and who has it, whether it is open or closed, its comments, notes and pins, and the views it can be seen in. What differs is what it holds, how it is shown, and what can be done to it.
+Everything in the app is an item, and every item has a type. What is the same for all of them: who made it and when, who owns it and who has it, whether it is done, its comments, notes and pins, and the views it can be seen in. What differs is what it holds, how it is shown, and what can be done to it.
 
 ## The types
 

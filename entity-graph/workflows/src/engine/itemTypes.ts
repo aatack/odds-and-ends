@@ -43,7 +43,8 @@ export const topic: ItemType = {
 }
 
 /**
- * An older build's types, as what is added today: a task is an open topic (its title its text, its items its comments),
+ * An older build's types, as what is added today: a task is a topic with `open: true` (its title its text, its items its
+ * comments; a task today only if given `assignees`),
  * a note a topic. Answers the spec as it is, for any other type.
  */
 export function asTopic(s: { type: string; params: Record<string, unknown> }): { type: string; params: Record<string, unknown> } {

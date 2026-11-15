@@ -60,7 +60,7 @@ export interface ItemInfo {
 
   /** It has happened (or was cancelled; for an item, closed). A plain item is resolved as it is added. */
   resolved: boolean
-  /** Closed: its status closed (anything can be), or a blocker resolved. Closed, it has no owner nor assignees. */
+  /** Done (`Engine.done`): a topic nobody owns or has; anything else closed (`open` false, or an older build's `resolved`). */
   closed: boolean
   /** When, known for what resolved since the app started: egdb's history of `resolved` has the rest. */
   resolvedAt: number | null
@@ -101,7 +101,7 @@ export interface Item {
   title: string
   /** The item it sits in, if any. */
   parentId: string | null
-  /** Its status: open (true), closed (false), or none (null: a comment, a note). Anything but a topic: open while it lasts. */
+  /** A topic's checkbox in the notes: unticked (true), ticked (false), or none (null); no status. Anything but a topic: open while it lasts. */
   open: boolean | null
   closed: boolean
   /** Who owns it: who it goes back to when a bot lets go of it. */
@@ -113,7 +113,7 @@ export interface Item {
    * `assignees` links from the item, not items in it.
    */
   assignees: string[]
-  /** Open, assigned to the person looking, and blocked by nothing: it is their turn. */
+  /** Assigned to the person looking, not done, and blocked by nothing: it is their turn. */
   withYou: boolean
   /** The bot running on it now, if one is. Held in memory only. */
   bot: string | null
@@ -411,7 +411,7 @@ export interface WorkflowsAPI {
   /** Runs a script now: on `item` (left out, the first topic it holds), with `focus` the item on screen. */
   runNow: (itemId: string, given?: { item?: string | null; focus?: string | null }) => Promise<void>
   close: (id: string) => Promise<void>
-  /** Opens a closed task again. */
+  /** Opens a done item again: whoever reopens it owns it and has it. */
   reopen: (id: string) => Promise<void>
   /**
    * Raw egdb ops (`Engine.write`): the one write, as the `write` tool is for agents. Set values (a `type` on a new id

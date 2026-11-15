@@ -130,7 +130,7 @@ export const itemActions: Action[] = [
     name: 'items_waiting_on',
     unsafe: false,
     description:
-      "The open items waiting on one thing: a person (by username: their turn, so assigned to them and blocked by nothing), " +
+      "The items not done that wait on one thing: a person (by username: their turn, so assigned to them and blocked by nothing), " +
       '`bot` (assigned to any bot), a bot by its name, or any blocking item type (`script`, `item` for ' +
       "a child item: see item_types). Each with the blockers that match, longest-waiting first.",
     input: { on: z.string().describe("A person's username, bot, a bot's name, or a blocking item type.") },
@@ -201,7 +201,7 @@ export const itemActions: Action[] = [
   {
     name: 'list_people',
     unsafe: false,
-    description: 'The people who use the app: each with their username (assign or @ them by that) and name, and the open items they have.',
+    description: 'The people who use the app: each with their username (assign or @ them by that) and name, and the items they have that are not done.',
     input: {},
     run: async (_a, { engine }) => engine.users().map((u) => ({ ...u, assigned: engine.assignedTo(u.id) })),
   },
@@ -209,7 +209,7 @@ export const itemActions: Action[] = [
     name: 'list_bots',
     unsafe: false,
     description:
-      'The bots: each with its name (assign or @ it by that), what it is for, whether it is running, and the open items assigned to it.',
+      'The bots: each with its name (assign or @ it by that), what it is for, whether it is running, and the items assigned to it that are not done.',
     input: {},
     run: async (_a, { engine }) =>
       engine.agents().map((b) => ({
