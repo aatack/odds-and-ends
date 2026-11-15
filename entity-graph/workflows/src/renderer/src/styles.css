@@ -441,11 +441,10 @@ button[data-ui].link.item-ref .icon { width: 13px; height: 13px; align-self: cen
    column, level with the row's first line; on a phone, after the row, in it. */
 .margin-status { display: inline-flex; align-items: center; gap: 4px; color: var(--color-gray-500); font-size: 12px; flex-shrink: 0; white-space: nowrap; }
 .margin-status .icon { width: 13px; height: 13px; }
-.app:not(.mobile) :is(.bubble-row, .note-row) { position: relative; }
-/* The row's hover reaches over its margin (not its highlight), so moving to an icon there doesn't lose it on the way;
-   the icons sit above it (z-index), or it would take their clicks. */
-.app:not(.mobile) .content :is(.bubble-row, .note-row)::after { content: ''; position: absolute; top: 0; bottom: 0; left: 100%; width: calc(var(--margin) + 12px); }
-.app:not(.mobile) .margin-status { position: absolute; left: calc(100% + 12px); top: 2px; z-index: 1; }
+/* A row reaches over its margin (a chat's bubble row, a tree's line), so its icons are in it: hovering them is hovering
+   the row, with nothing laid over them. What it shows, and a tree's highlight (`.note-row`), keep to the column. */
+.app:not(.mobile) .content :is(.bubble-row, .note-line) { position: relative; margin-right: calc(-1 * (var(--margin) + 12px)); padding-right: calc(var(--margin) + 12px); }
+.app:not(.mobile) .margin-status { position: absolute; left: calc(100% - var(--margin)); top: 2px; }
 .app:not(.mobile) .bubble-row .margin-status { top: 6px; }
 .app.mobile .margin-status { align-self: flex-start; margin: 2px 6px 0; }
 .app.mobile .bubble-row .margin-status { margin-top: 6px; }
@@ -453,11 +452,11 @@ button[data-ui].link.item-ref .icon { width: 13px; height: 13px; align-self: cen
 .margin-link { display: inline-flex; align-items: center; gap: 3px; padding: 1px 5px; border-radius: 6px; color: inherit; }
 .margin-link:hover { background: var(--color-gray-100); color: var(--ink); }
 .margin-link.none:not(.chosen) { visibility: hidden; }
-.bubble-row:hover .margin-link.none, .note-row:hover .margin-link.none { visibility: visible; }
+.bubble-row:hover .margin-link.none, .note-line:hover .margin-link.none { visibility: visible; }
 .margin-link.chosen { background: var(--color-gray-100); color: var(--ink); }
 /* A topic nobody has: its margin only while its row is hovered or a thread of it is open. One you have, lit. */
 .margin-status.quiet:not(:has(.chosen)) { visibility: hidden; }
-.bubble-row:hover .margin-status.quiet, .note-row:hover .margin-status.quiet { visibility: visible; }
+.bubble-row:hover .margin-status.quiet, .note-line:hover .margin-status.quiet { visibility: visible; }
 .margin-status.yours .margin-link:not(.none) { background: color-mix(in srgb, var(--accent) 40%, transparent); color: var(--ink); }
 .margin-status.yours .margin-link:not(.none):hover, .margin-status.yours .margin-link.chosen { background: color-mix(in srgb, var(--accent) 55%, transparent); }
 /* A row's other view, in the margin beside it (beneath it on a phone): the same view as the main one, in a column of

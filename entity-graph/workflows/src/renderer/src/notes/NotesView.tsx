@@ -298,58 +298,61 @@ export function NotesView(props: { info: ItemInfo; tasks: Item[]; recent: Recent
     const section = r.info.params.section === true
     const open = r.info.params.open
     return (
-      <div
-        key={r.key}
-        className={`note-row ${i === at ? 'selected' : ''} ${r.collapsed ? 'shut' : ''} ${open === false ? 'ticked' : ''} ${picking?.subject === r.id ? 'picking' : ''}`}
-        style={{ paddingLeft: r.depth * 20 + 4 }}
-        // Pressing another row writes what is being typed, as Enter does; going elsewhere keeps it, to finish later.
-        // A press in a modal opened from the box (the `@` finder) bubbles here through React's portal: not a press on a
-        // row. A double press selects a word, as in any text, and doesn't edit (that is `e`); on an item that isn't a
-        // note, it opens it.
-        onMouseDown={(e) => {
-          if (!e.currentTarget.contains(e.target as Node)) return
-          if (edit && !(e.target as HTMLElement).closest('textarea')) commit()
-        }}
-        onClick={() => select(r.path)}
-        onDoubleClick={() => r.info.type !== 'topic' && r.id !== root && onOpen(r.id)}
-        {...menu(r.id)}
-      >
-        <span
-          className="note-mark"
-          onClick={(e) => {
-            e.stopPropagation()
-            if (open !== undefined && open !== null) setNoteValue(r.id, 'open', open === true ? false : true)
-            else if (r.hasKids) setCollapsed(r.id, !r.collapsed)
+      // The line reaches over the margin (on a desktop), so hovering there is hovering the row; its highlight keeps to
+      // the column (`.note-row`).
+      <div key={r.key} className="note-line">
+        <div
+          className={`note-row ${i === at ? 'selected' : ''} ${r.collapsed ? 'shut' : ''} ${open === false ? 'ticked' : ''} ${picking?.subject === r.id ? 'picking' : ''}`}
+          style={{ paddingLeft: r.depth * 20 + 4 }}
+          // Pressing another row writes what is being typed, as Enter does; going elsewhere keeps it, to finish later.
+          // A press in a modal opened from the box (the `@` finder) bubbles here through React's portal: not a press on a
+          // row. A double press selects a word, as in any text, and doesn't edit (that is `e`); on an item that isn't a
+          // note, it opens it.
+          onMouseDown={(e) => {
+            if (!e.currentTarget.contains(e.target as Node)) return
+            if (edit && !(e.target as HTMLElement).closest('textarea')) commit()
           }}
+          onClick={() => select(r.path)}
+          onDoubleClick={() => r.info.type !== 'topic' && r.id !== root && onOpen(r.id)}
+          {...menu(r.id)}
         >
-          {r.info.type !== 'topic' ? (
-            <ItemInfoIcon info={r.info} />
-          ) : open === true ? (
-            <Square className="icon" />
-          ) : open === false ? (
-            <SquareCheck className="icon" />
-          ) : !r.hasKids ? (
-            <span className="note-bullet" />
-          ) : r.collapsed ? (
-            <ChevronRight className="icon" />
-          ) : (
-            <ChevronDown className="icon" />
-          )}
-        </span>
-        <div className="note-body">
-          {typing ? (
-            box(r.depth, section)
-          ) : r.info.type !== 'topic' ? (
-            <span className="note-item">{r.info.summary}</span>
-          ) : textOf(r.info) ? (
-            <div className={section ? `note-section depth-${Math.min(r.depth, 3)}` : undefined}>
-              <Markdown text={textOf(r.info)} highlight={find ?? undefined} className="note-text" />
-            </div>
-          ) : (
-            <span className="note-empty">Empty</span>
-          )}
+          <span
+            className="note-mark"
+            onClick={(e) => {
+              e.stopPropagation()
+              if (open !== undefined && open !== null) setNoteValue(r.id, 'open', open === true ? false : true)
+              else if (r.hasKids) setCollapsed(r.id, !r.collapsed)
+            }}
+          >
+            {r.info.type !== 'topic' ? (
+              <ItemInfoIcon info={r.info} />
+            ) : open === true ? (
+              <Square className="icon" />
+            ) : open === false ? (
+              <SquareCheck className="icon" />
+            ) : !r.hasKids ? (
+              <span className="note-bullet" />
+            ) : r.collapsed ? (
+              <ChevronRight className="icon" />
+            ) : (
+              <ChevronDown className="icon" />
+            )}
+          </span>
+          <div className="note-body">
+            {typing ? (
+              box(r.depth, section)
+            ) : r.info.type !== 'topic' ? (
+              <span className="note-item">{r.info.summary}</span>
+            ) : textOf(r.info) ? (
+              <div className={section ? `note-section depth-${Math.min(r.depth, 3)}` : undefined}>
+                <Markdown text={textOf(r.info)} highlight={find ?? undefined} className="note-text" />
+              </div>
+            ) : (
+              <span className="note-empty">Empty</span>
+            )}
+          </div>
+          {r.id !== root && <Margin info={r.info} other="comments" />}
         </div>
-        {r.id !== root && <Margin info={r.info} other="comments" />}
       </div>
     )
   })
