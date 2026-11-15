@@ -3,7 +3,6 @@
 
 import type { ItemInfo, ItemInfoDetail, Overview } from '../../shared/types'
 import { viewText, type Reader, type Size } from '../../shared/text'
-import { focusKind } from '../../shared/views'
 import { nameOf } from './people'
 import { api, cache } from './useWorkflows'
 
@@ -17,9 +16,9 @@ export async function itemText(id: string, size: Size, overview: Overview): Prom
   }
   const root = await fetch(id)
   if (!root) return null
-  // A tree is read whole (the notes view's own read), only when it is what is shown.
+  // A topic's tree is read whole (the notes view's own read), for its focus: shown whichever view it opens on.
   const notes = new Map<string, ItemInfo[]>()
-  if (size === 'focus' && focusKind(root.info) === 'notes') {
+  if (size === 'focus' && root.info.type === 'topic') {
     const all = await api().subtree(id)
     for (const i of all) if (i.parentId && i.via === 'notes') notes.set(i.parentId, [...(notes.get(i.parentId) ?? []), i])
     for (const i of all) if (!details.has(i.id)) details.set(i.id, { info: i, parent: null, pins: [], pinnedIn: [], item: null, typeScripts: [] })

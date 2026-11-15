@@ -469,10 +469,16 @@ await engine.close(loose)
   // The smaller sizes, and a task at its focus: the cards of what is in it.
   assert.deepEqual(await engine.callAction('get_item', { item_id: inner, size: 'pill' }, ctx), { text: `[topic] Do it (${inner})` })
   const said = engine.children(inner)[0].id
-  assert.equal(engine.view(inner, 'focus'), `[topic] Do it (${inner})\n${said}  alex: in the task`)
+  assert.equal(engine.view(inner, 'focus'), `[topic] [ ] Do it (${inner})\n${said}  alex: in the task`)
+  // A message's focus: all its text, not its pill, then its notes, all the way down.
+  const long = `${'word '.repeat(30)}end.\n\nSecond paragraph.`
+  const [msg] = await engine.addItems(inner, [{ type: 'note', params: { text: long } }], 'alex')
+  const [n1] = await engine.addItems(msg, [{ type: 'note', params: { text: 'a note' } }], 'alex', 'human', 'notes')
+  await engine.addItems(n1, [{ type: 'note', params: { text: 'under it' } }], 'alex', 'human', 'notes')
+  assert.equal(engine.view(msg, 'focus', { ids: false }), `${long}\nNotes:\n- a note\n  - under it`)
   // A chat: the latest `limit` messages, the earlier ones said, to ask for with an offset.
   await engine.addItems(inner, [{ type: 'note', params: { text: 'later' } }], 'alex')
-  assert.match(engine.view(inner, 'focus', { ids: false, limit: 1 })!, /\.\.\. 1 earlier messages, left out \(offset 1 for them\)\nalex: later$/)
+  assert.match(engine.view(inner, 'focus', { ids: false, limit: 1 })!, /\.\.\. 2 earlier messages, left out \(offset 1 for them\)\nalex: later$/)
   await engine.close(inner)
   await engine.close(t)
 }
