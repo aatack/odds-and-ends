@@ -505,7 +505,11 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
   you, whoever things went to lately, the bots), Choose…, and under Unlink the links it has, each taken off when
   pressed. Last, what can be done to it (`itemActions.ts`: Close for anything not done; for anything done, Reopen, or *Take it on* for a topic; its
   type's own, `TYPE_ACTIONS`, none yet). The right pane
-  draws the same list as buttons (on a phone, the header's ⋯ menu), so they never differ. There are no thumbs-ups:
+  draws the same list as buttons (on a phone, the header's ⋯ menu), so they never differ. The keys work it as
+  Windows' do (`menuKey`): each option underlines its access key (`mnemonics.ts`: the first letter of its label no
+  option before it took, the fixed options choosing before the dynamic ones, so theirs never move; W, A, S and D are
+  never taken), and typing it presses the option (or opens its submenu); up/down or W/S move, Enter presses, right or D
+  opens a submenu, left or A leaves it (or the menu), Escape closes. It has no tooltips. There are no thumbs-ups:
   stored `reactions` values are left as they are, and read by nothing. Closing anything is plain changes and
   nothing else: its owner and assignees off (a bot or script also `open` false). Reopen (a person's, not an agent
   tool) makes whoever reopened it the owner and assignee (a bot or script: `open` true again). Spread

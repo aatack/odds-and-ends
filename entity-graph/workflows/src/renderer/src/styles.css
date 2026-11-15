@@ -261,7 +261,7 @@ button[data-ui].gather-chip { display: inline-flex; align-items: center; gap: 4p
 .blockers .approval { background: var(--panel); }
 .menu { position: fixed; z-index: 50; min-width: 140px; padding: 4px; border-radius: 8px; background: var(--color-gray-100); box-shadow: 0 0 0 1px var(--color-gray-200), var(--shadow-lg); display: flex; flex-direction: column; }
 .menu button { text-align: left; padding: 6px 10px; border: none; border-radius: 5px; background: none; color: var(--ink); font: inherit; cursor: default; }
-.menu button:hover { background: var(--color-gray-200); }
+.menu button:hover, .menu button.active { background: var(--color-gray-200); }
 .menu button:disabled { color: var(--color-gray-400); }
 .menu button:disabled:hover { background: none; }
 .menu-target { display: inline-block; max-width: 24ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; font-weight: 500; }

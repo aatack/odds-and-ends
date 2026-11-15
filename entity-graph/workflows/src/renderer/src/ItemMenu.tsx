@@ -1,7 +1,7 @@
 import { autoUpdate, flip, offset, shift, useFloating } from '@floating-ui/react-dom'
 import { useAtom, useSetAtom } from 'jotai'
 import { ChevronRight, X } from 'lucide-react'
-import { useEffect, useState, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import type { ItemInfoDetail, Overview } from '../../shared/types'
 import { DISPLAYS, type Display } from '../../shared/views'
 import { ItemPicker } from './ItemPicker'
@@ -10,6 +10,7 @@ import { itemActions } from './itemActions'
 import { everyone, nameOf } from './people'
 import { api } from './useWorkflows'
 import { itemText } from './itemText'
+import { mnemonics } from './mnemonics'
 import { forwardAtom, HISTORY_LIMIT, menuAtom, renameAtom, sameView, viewsAtom, type View } from './views'
 
 /** What to spread on anything standing for an item, so a right-click on it opens the item menu. */
@@ -30,7 +31,8 @@ type LinkKind = 'pin' | 'assign' | 'owner'
 const SUGGESTED = 5
 
 /**
- * The right-click menu on an item, the same for every type, in sections:
+ * The right-click menu on an item, the same for every type, in sections. Each option underlines its access key
+ * (`mnemonics`), and the keys work it as Windows' do (`menuKey`). No tooltips: they got in the way.
  * - **Open** (its focus; hover for its other views: Comments, Notes, Assignments, Debug, Edit log), and Rename for a
  *   topic on screen.
  * - **Copy** (its card, as text; hover for its pill, card, focus or id).
@@ -47,6 +49,10 @@ export function ItemMenu({ act, overview, recent }: { overview: Overview; recent
   const [detail, setDetail] = useState<ItemInfoDetail | null>(null)
   // Which submenu is open (one at a time, by its row).
   const [sub, setSub] = useState<string | null>(null)
+  // Which row has the keys, if any yet (none until a key or the mouse picks one).
+  const [at, setAt] = useState<At>({ top: null, sub: null })
+  // What the key handler works on: the menu as last drawn.
+  const keysRef = useRef<MenuKeys | null>(null)
   const [picking, setPicking] = useState<{ kind: LinkKind; id: string } | null>(null)
   // Placed by Floating UI at the cursor: flipped above it, or shifted along, so it always stays in the window,
   // and placed again as it grows (its actions come in a moment after it opens).
@@ -66,18 +72,19 @@ export function ItemMenu({ act, overview, recent }: { overview: Overview; recent
   useEffect(() => {
     setDetail(null)
     setSub(null)
+    setAt({ top: null, sub: null })
     if (menu) void api().itemInfoDetail(menu.id).then(setDetail)
   }, [menu])
   useEffect(() => {
     if (!menu) return
     const close = () => setMenu(null)
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close()
+    const onKey = (e: KeyboardEvent) => keysRef.current && menuKey(e, keysRef.current)
     window.addEventListener('mousedown', close)
-    window.addEventListener('keydown', onKey)
+    window.addEventListener('keydown', onKey, true)
     window.addEventListener('blur', close)
     return () => {
       window.removeEventListener('mousedown', close)
-      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('blur', close)
     }
   }, [menu, setMenu])
@@ -104,9 +111,9 @@ export function ItemMenu({ act, overview, recent }: { overview: Overview; recent
     void Promise.resolve(text).then((t) => {
       if (t !== null) void navigator.clipboard.writeText(t)
     })
-  const top = views[views.length - 1]
+  const onScreen = views[views.length - 1]
   // The item on screen, which anything else is likeliest to be pinned to.
-  const focused = top && (top.kind === 'event' || top.kind === 'debug') && top.id !== id ? top.id : null
+  const focused = onScreen && (onScreen.kind === 'event' || onScreen.kind === 'debug') && onScreen.id !== id ? onScreen.id : null
   const title = (other: string) => overview.items.find((i) => i.id === other)?.title ?? detail?.pinnedIn.find((p) => p.id === other)?.summary.split('\n')[0] ?? other
   const who = (other: string) => {
     const n = nameOf(overview, other)
@@ -143,94 +150,148 @@ export function ItemMenu({ act, overview, recent }: { overview: Overview; recent
       set: (other, on) => api().setOwner(id, on ? other : null),
     },
   ]
-  // A row with a submenu, shown while the mouse is over it; pressed, it does the row's own thing.
-  const row = (key: string, label: ReactNode, onClick: () => void, children: ReactNode, tip?: string) => (
-    <div key={key} className="menu-row" onMouseEnter={() => setSub(key)}>
-      <button className="menu-parent" title={tip} onClick={onClick}>
-        {label}
-        <ChevronRight className="icon" />
-      </button>
-      {sub === key && <div className={`menu menu-sub ${menu.x > window.innerWidth - 480 ? 'leftward' : ''}`}>{children}</div>}
-    </div>
-  )
+  // The menu as data, so the mouse and the keys work it alike: its rows (a submenu each may have), separators and notes.
+  const top: Entry[] = [
+    {
+      key: 'open',
+      label: 'Open',
+      run: done(() => openAs('focus')),
+      sub: [
+        ...DISPLAYS.map((d): Row => ({ key: d.id, label: d.label, run: done(() => openAs(d.id as Display)) })),
+        SEPARATOR,
+        { key: 'debug', label: 'Debug', run: done(() => push({ kind: 'debug', id })) },
+        { key: 'log', label: 'Edit log', run: done(() => push({ kind: 'log', id })) },
+      ],
+    },
+    // A topic on screen is renamed in its header.
+    ...(info?.type === 'topic' && sameView(onScreen, { kind: 'event', id }) ? [{ key: 'rename', label: 'Rename', dynamic: true, run: done(() => setRename(id)) }] : []),
+    {
+      key: 'copy',
+      label: 'Copy',
+      run: done(() => copy(itemText(id, 'card', overview))),
+      sub: [
+        { key: 'pill', label: 'Pill text', run: done(() => copy(itemText(id, 'pill', overview))) },
+        { key: 'card', label: 'Card text', run: done(() => copy(itemText(id, 'card', overview))) },
+        { key: 'focus', label: 'Focus text', run: done(() => copy(itemText(id, 'focus', overview))) },
+        { key: 'id', label: 'ID', run: done(() => copy(id)) },
+      ],
+    },
+    SEPARATOR,
+    ...links.map(
+      (l): Row => ({
+        key: l.kind,
+        label: l.label,
+        run: done(() => setPicking({ kind: l.kind, id })),
+        sub: [
+          ...l.suggest.slice(0, SUGGESTED).map((o): Row => ({ key: `+${o}`, label: l.name(o), target: true, dynamic: true, run: done(() => void act(() => l.set(o, true))) })),
+          { key: 'choose', label: 'Choose…', run: done(() => setPicking({ kind: l.kind, id })) },
+          ...(l.has.length > 0
+            ? [
+                SEPARATOR,
+                { note: 'Unlink' },
+                ...l.has.map((o): Row => ({ key: `-${o}`, label: l.name(o), target: true, dynamic: true, icon: <X className="icon" />, run: done(() => void act(() => l.set(o, false))) })),
+              ]
+            : []),
+        ],
+      }),
+    ),
+    ...(info
+      ? [
+          SEPARATOR,
+          ...itemActions(info, { act }).map((a): Row => ({ key: `act:${a.id}`, label: a.label, dynamic: true, icon: <a.icon className={`icon ${a.tone}`} />, run: done(a.run) })),
+        ]
+      : []),
+  ]
+  keysRef.current = { top, at, setAt, sub, setSub, close: () => setMenu(null) }
+  const level = (entries: Entry[], inSub: boolean) => {
+    const rows = entries.filter(isRow)
+    const keys = mnemonics(rows)
+    const active = inSub ? at.sub : at.top
+    return entries.map((e, i) => {
+      if (e === SEPARATOR) return <div key={`sep${i}`} className="menu-separator" />
+      if (!isRow(e)) return <div key={`note${i}`} className="menu-note">{e.note}</div>
+      const k = keys[rows.indexOf(e)]
+      const text = k === null ? e.label : <>{e.label.slice(0, k)}<u>{e.label[k]}</u>{e.label.slice(k + 1)}</>
+      // One span, so a flex row doesn't split it at the underline.
+      const label = <span className={e.target ? 'menu-target' : undefined}>{text}</span>
+      const hover = () => (inSub ? setAt({ ...at, sub: e.key }) : (setAt({ top: e.key, sub: null }), setSub(e.sub ? e.key : null)))
+      const cls = [e.icon ? 'menu-action' : '', e.sub ? 'menu-parent' : '', active === e.key ? 'active' : ''].filter(Boolean).join(' ')
+      const button = (
+        <button key={e.key} className={cls} onMouseEnter={e.sub ? undefined : hover} onClick={e.run}>
+          {e.icon}
+          {label}
+          {e.sub && <ChevronRight className="icon" />}
+        </button>
+      )
+      if (!e.sub) return button
+      return (
+        <div key={e.key} className="menu-row" onMouseEnter={hover}>
+          {button}
+          {sub === e.key && <div className={`menu menu-sub ${menu.x > window.innerWidth - 480 ? 'leftward' : ''}`}>{level(e.sub, true)}</div>}
+        </div>
+      )
+    })
+  }
   return (
     <div className="menu item-menu" ref={refs.setFloating} style={floatingStyles} onMouseDown={(e) => e.stopPropagation()}>
-      {row(
-        'open',
-        'Open',
-        done(() => openAs('focus')),
-        <>
-          {DISPLAYS.map((d) => (
-            <button key={d.id} onClick={done(() => openAs(d.id as Display))}>
-              {d.label}
-            </button>
-          ))}
-          <div className="menu-separator" />
-          <button onClick={done(() => push({ kind: 'debug', id }))}>Debug</button>
-          <button onClick={done(() => push({ kind: 'log', id }))}>Edit log</button>
-        </>,
-        'Open its focus; hover for its other views',
-      )}
-      {/* A topic on screen is renamed in its header. */}
-      {info?.type === 'topic' && sameView(top, { kind: 'event', id }) && (
-        <button onMouseEnter={() => setSub(null)} onClick={done(() => setRename(id))}>
-          Rename
-        </button>
-      )}
-      {row(
-        'copy',
-        'Copy',
-        done(() => copy(itemText(id, 'card', overview))),
-        <>
-          <button onClick={done(() => copy(itemText(id, 'pill', overview)))}>Pill text</button>
-          <button onClick={done(() => copy(itemText(id, 'card', overview)))}>Card text</button>
-          <button onClick={done(() => copy(itemText(id, 'focus', overview)))}>Focus text</button>
-          <button onClick={done(() => copy(id))}>ID</button>
-        </>,
-        'Copy it as its card reads; hover for its pill, focus or id',
-      )}
-      <div className="menu-separator" />
-      {links.map((l) =>
-        row(
-          l.kind,
-          l.label,
-          done(() => setPicking({ kind: l.kind, id })),
-          <>
-            {l.suggest.slice(0, SUGGESTED).map((o) => (
-              <button key={o} onClick={done(() => void act(() => l.set(o, true)))}>
-                <span className="menu-target">{l.name(o)}</span>
-              </button>
-            ))}
-            <button onClick={done(() => setPicking({ kind: l.kind, id }))}>Choose…</button>
-            {l.has.length > 0 && (
-              <>
-                <div className="menu-separator" />
-                <div className="menu-note">Unlink</div>
-                {l.has.map((o) => (
-                  <button key={o} className="menu-action" title={`Take ${l.name(o)} off`} onClick={done(() => void act(() => l.set(o, false)))}>
-                    <X className="icon" />
-                    <span className="menu-target">{l.name(o)}</span>
-                  </button>
-                ))}
-              </>
-            )}
-          </>,
-        ),
-      )}
-      {info && (
-        <>
-          <div className="menu-separator" />
-          {itemActions(info, { act }).map((a) => (
-            <button key={a.id} className="menu-action" title={a.title} onMouseEnter={() => setSub(null)} onClick={done(a.run)}>
-              <a.icon className={`icon ${a.tone}`} />
-              {a.label}
-            </button>
-          ))}
-        </>
-      )}
+      {level(top, false)}
     </div>
   )
 }
+
+/** One of the menu's options: pressed (or its key typed), `run`; with `sub`, a submenu too. */
+type Row = { key: string; label: string; run: () => void; sub?: Entry[]; icon?: ReactNode; target?: boolean; dynamic?: boolean }
+const SEPARATOR = 'separator' as const
+type Entry = Row | typeof SEPARATOR | { note: string }
+const isRow = (e: Entry): e is Row => typeof e === 'object' && 'key' in e
+/** Which row has the keys: one in the menu, and one in its open submenu once the keys are in it. */
+type At = { top: string | null; sub: string | null }
+
+/**
+ * The menu's keys, as Windows has them: up and down (or W and S) move, Enter presses, right (D) opens a submenu, left
+ * (A) leaves it or the menu, Escape closes, and an option's underlined letter presses it (or opens its submenu). Taken
+ * before anything else sees them while the menu is open, as are other plain characters, so nothing types beneath it.
+ */
+function menuKey(e: KeyboardEvent, m: MenuKeys) {
+  if (e.ctrlKey || e.metaKey || e.altKey) return
+  const key = e.key.length === 1 ? e.key.toLowerCase() : e.key
+  const handled = () => {
+    e.preventDefault()
+    e.stopImmediatePropagation()
+  }
+  if (key === 'Escape') return handled(), m.close()
+  const parent = m.top.find((r): r is Row => isRow(r) && r.key === m.sub)
+  const inSub = !!parent && m.at.sub !== null
+  const entries = inSub ? parent.sub! : m.top
+  const rows = entries.filter(isRow)
+  const current = rows.find((r) => r.key === (inSub ? m.at.sub : m.at.top))
+  const into = (r: Row) => r.sub && (m.setSub(r.key), m.setAt({ top: r.key, sub: r.sub.filter(isRow)[0]?.key ?? null }))
+  const move = (by: number) => {
+    const i = current ? rows.indexOf(current) : by > 0 ? -1 : rows.length
+    const next = rows[(i + by + rows.length) % rows.length]
+    if (!next) return
+    if (inSub) m.setAt({ ...m.at, sub: next.key })
+    else m.setAt({ top: next.key, sub: null }), m.setSub(null)
+  }
+  if (key === 'ArrowUp' || key === 'w') return handled(), move(-1)
+  if (key === 'ArrowDown' || key === 's') return handled(), move(1)
+  if (key === 'ArrowRight' || key === 'd') return handled(), !inSub && current && into(current)
+  if (key === 'ArrowLeft' || key === 'a') {
+    handled()
+    if (inSub) m.setAt({ top: m.at.top, sub: null }), m.setSub(null)
+    else m.close()
+    return
+  }
+  if (key === 'Enter') return handled(), current?.run()
+  if (key.length !== 1) return
+  handled()
+  const keys = mnemonics(rows)
+  const hit = rows.find((r, i) => keys[i] !== null && r.label[keys[i]!].toLowerCase() === key)
+  if (!hit) return
+  if (hit.sub && !inSub) into(hit)
+  else hit.run()
+}
+type MenuKeys = { top: Entry[]; at: At; setAt: (at: At) => void; sub: string | null; setSub: (key: string | null) => void; close: () => void }
 
 /**
  * Choose…, for one of the menu's links: the picker as a multiselect over what it links to (items to pin it to; people
