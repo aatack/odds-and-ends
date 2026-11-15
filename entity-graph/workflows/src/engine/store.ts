@@ -184,6 +184,8 @@ export class Store {
   private held: Held[] | null = null
   /** The last moment handed out. */
   private moments = 0
+  /** When each author last changed each item (it, or what sits in it): in memory only, for what changed since the app started. */
+  private changes = new Map<string, Map<string, { n: number; at: number }>>()
   /** While `landing` runs: where each of its writes will have landed. */
   private landings: Promise<Landed | null>[] | null = null
 
@@ -195,8 +197,29 @@ export class Store {
 
   private out(ops: Op[], author: string, at: number): void {
     if (!ops.length) return
+    this.noteChanged(ops, author, at)
     if (this.held) this.held.push({ ops, author, at })
     else this.toSink(ops, author, at)
+  }
+
+  /** Who changed what: each item an op is on (a link's source), and the item a changed value's item sits in. */
+  private noteChanged(ops: Op[], author: string, at: number): void {
+    const n = this.moment()
+    const items = new Set<string>()
+    for (const o of ops) {
+      if ('set' in o) {
+        const e = String(o.set.entity)
+        items.add(e)
+        const parent = this.items.get(e)?.parent_id
+        if (parent) items.add(parent)
+      } else items.add(String(o.link.source))
+    }
+    for (const id of items) this.changes.set(id, (this.changes.get(id) ?? new Map()).set(author, { n, at }))
+  }
+
+  /** When each author last changed an item (it, or what sits in it), since the app started. */
+  changedBy(id: string): [string, { n: number; at: number }][] {
+    return [...(this.changes.get(id) ?? [])]
   }
 
   private toSink(ops: Op[], author: string, at: number): void {

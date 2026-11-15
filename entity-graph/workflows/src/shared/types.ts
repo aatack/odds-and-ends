@@ -396,7 +396,7 @@ export interface WorkflowsAPI {
   itemInfoDetail: (id: string) => Promise<ItemInfoDetail | null>
   catalog: () => Promise<Catalog>
   /** The item most recently touched that needs the human, those in `later` after the rest; or null. */
-  next: (skip: string[], later?: string[]) => Promise<string | null>
+  next: (skip: string[], later?: string[], viewed?: Record<string, number>) => Promise<string | null>
   /** An item as egdb holds it: its values and links. */
   inspect: (id: string) => Promise<Inspection>
   /** A new item, in `parentId` or in none. */

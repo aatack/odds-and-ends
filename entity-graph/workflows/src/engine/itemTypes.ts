@@ -77,7 +77,7 @@ export const SCRIPT_DOC =
   'state (kept for its next run: context.state) }. A run that throws says so where it sits; it runs again regardless.\n' +
   '- Who runs it, and on what: every minute, the app walks from the person signed in along owns links, through bots they own (and ' +
   'bots those own, and so on), to the scripts there; each is run on the first item assigned to it (the longest held first) that it ' +
-  'has not run on in its last cycle_minutes (30), or that was assigned to it again since. The app keeps what each has run on: a ' +
+  'has not run on in its last cycle_minutes (30), or that was assigned to it again or changed by someone else since. The app keeps what each has run on: a ' +
   'script need not. A script nobody reaches so only runs when pressed. Give it topics as you would a bot (assign it, or @ it).\n' +
   '- Pressed: a script\'s card has a play button wherever it shows (in a chat, pinned to a topic), which runs it on the item it is in ' +
   'with the item on screen as focus. A script owned by an item type (set_owner with the type\'s name: "topic", "bot"…) shows as a ' +
@@ -105,7 +105,7 @@ export const bot: ItemType = {
   description:
     'A bot: a name, instructions, and how it runs. It sits in no item, and is open while it lasts (cancelling it deletes it). ' +
     'Items are assigned to it (the assign action). Every minute, it is run on the first item assigned to it (the longest held first) ' +
-    'that it has not run on in the last cycle_minutes (30), or that was assigned to it again since: one item a run.',
+    'that it has not run on in the last cycle_minutes (30), or that was assigned to it again or changed by someone else since: one item a run.',
   params: {
     name: z.string().min(1).describe('What it is called: people @ it by this name.'),
     instructions: z.string().optional().describe('What it is for and how it works: given with every run.'),

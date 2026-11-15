@@ -710,6 +710,16 @@ return { state: { last: ids[0] } }`
   clock += MINUTE
   await settle()
   assert.equal(behaviours.length, 0, 'then it runs on it again')
+  // Changed by someone else since it ran on it: due at once, before its cycle; its own changes are not.
+  await settle()
+  const ran2 = engine.agent(threepio)!.lastRun!.id
+  clock += MINUTE
+  await settle()
+  assert.equal(engine.agent(threepio)!.lastRun!.id, ran2, 'not on its own update')
+  behaviours.push(async () => out({ item: t, message: 'Saw it.', assign: [threepio] }))
+  await engine.setValue(t, 'text', 'Held, and changed')
+  await settle()
+  assert.equal(behaviours.length, 0, 'a person changed it since: it runs on it again at once')
   // Assigned to it again by a person: due at once.
   behaviours.push(async () => out({ item: t, assign: [engine.me()] }))
   await engine.assign(t, threepio, false)
@@ -752,7 +762,8 @@ return { state: { last: ids[0] } }`
   clock += MINUTE
   await engine.checkDue()
   await engine.idle()
-  assert.equal(engine.info(snooze)!.runs, 1, 'news in a topic it holds is not something happening to it')
+  assert.equal(engine.info(snooze)!.runs, 2, 'news in a topic it holds: it runs on it again (and keeps it)')
+  assert.deepEqual(item(t).assignees, [snooze])
   clock += 2 * 60 * MINUTE
   await engine.checkDue()
   await engine.idle()
@@ -996,6 +1007,14 @@ await engine.close(bad)
   const other = first === t ? u : t
   assert.equal(engine.next([], 'sam', [first]), other, 'what was viewed lately goes after the rest')
   assert.equal(engine.next([other], 'sam', [first]), first, 'but still comes round')
+  const viewed = { [t]: clock, [u]: clock }
+  assert.equal(engine.next([], 'sam', [], viewed), null, 'what was viewed in the window lately is passed over')
+  clock += 1
+  await engine.setValue(first, 'nudge', 1, 'sam')
+  assert.equal(engine.next([], 'sam', [], viewed), null, 'their own changes since do not count')
+  await engine.setValue(first, 'nudge', 2, 'human')
+  assert.equal(engine.next([], 'sam', [], viewed), first, 'changed by someone else since they viewed it: it comes round')
+  await engine.setValue(first, 'nudge', null, 'sam')
   await engine.close(u)
   await engine.rename(t, '  Renamed for Sam ')
   assert.equal(item(t).title, 'Renamed for Sam')

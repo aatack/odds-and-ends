@@ -109,18 +109,18 @@ export function useWorkflows() {
     setForwards(forwards.slice(0, -1))
   }, [views, setViews, forwards, setForwards])
 
-  // What was opened here in the last half hour: Next comes to it only after everything else.
+  // What was opened here in the last half hour, and when: Next passes over it, unless someone has changed it since.
   const viewedLately = useCallback(() => {
     const since = Date.now() - VIEWED_LATELY_MS
-    return Object.keys(viewedAt).filter((id) => viewedAt[id] > since)
+    return Object.fromEntries(Object.entries(viewedAt).filter(([, at]) => at > since))
   }, [viewedAt])
 
   /**
-   * Next: the next item assigned to the human that they have not looked at in the last half hour (as a bot passes over
-   * what it ran on lately), never the one on screen. None, and the list says nothing needs them.
+   * Next: the next item assigned to the human that they have not looked at in the last half hour, or that someone else
+   * has changed since they did (as a bot passes over what it ran on lately), never the one on screen. None, and the list says nothing needs them.
    */
   const next = useCallback(async () => {
-    const id = await api().next([...viewedLately(), ...(selected ? [selected] : [])])
+    const id = await api().next(selected ? [selected] : [], [], viewedLately())
     if (id) open({ kind: 'event', id })
     else setEmpty(true)
   }, [selected, open, viewedLately])
@@ -137,7 +137,7 @@ export function useWorkflows() {
       // As drawn: a change made here shows at once (state/cache.ts), so this needs no asking.
       const item = cache.get().details[id]?.item?.item
       if (!item?.closed) return
-      const to = await api().next([...viewedLately(), id])
+      const to = await api().next([id], [], viewedLately())
       if (to) open({ kind: 'event', id: to })
       else {
         open({ kind: 'items' })

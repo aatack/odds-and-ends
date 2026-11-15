@@ -506,13 +506,15 @@ export class Engine extends EventEmitter {
   /**
    * What needs `viewer` next, of the open tasks assigned to them that nothing blocks: the one most
    * recently touched, so the few in hand get closed out before the rest come round. Those in `later` (what the window
-   * says was viewed lately) go after all the rest.
+   * says was viewed lately) go after all the rest. Those in `viewed` (when each was viewed lately) are passed over too,
+   * unless someone else has changed it (or what sits in it) since.
    */
-  next(skip: string[] = [], viewer = this.me(), later: string[] = []): string | null {
+  next(skip: string[] = [], viewer = this.me(), later: string[] = [], viewed: Record<string, number> = {}): string | null {
+    const stale = (id: string) => id in viewed && !this.store.changedBy(id).some(([by, c]) => by !== viewer && c.at > viewed[id])
     const open = this.store
       .assignedTo(viewer)
       .flatMap((id) => this.get(id, viewer) ?? [])
-      .filter((i) => i.withYou && !skip.includes(i.id))
+      .filter((i) => i.withYou && !skip.includes(i.id) && !stale(i.id))
     const last = (id: string) => (later.includes(id) ? 1 : 0)
     return open.sort((a, b) => last(a.id) - last(b.id) || b.since - a.since)[0]?.id ?? null
   }
@@ -834,7 +836,8 @@ export class Engine extends EventEmitter {
   /**
    * What a bot or script runs on next, and when: the one rule for both. Of the open items assigned to it, the longest
    * held first, the first that is due: one it has not run on yet, or that was assigned to it again (by anyone else) since
-   * it last ran on it, is due at once; one it ran on is due again its cycle (`cycle_minutes`, CYCLE_MINUTES) after. Woken
+   * it last ran on it, or that someone else changed since (it, or what sits in it), is due at once; one it ran on is due
+   * again its cycle (`cycle_minutes`, CYCLE_MINUTES) after. Woken
    * by hand, its first item is due at once. Null when it holds nothing.
    */
   due(agentId: string): { item: string; at: number } | null {
@@ -846,7 +849,17 @@ export class Engine extends EventEmitter {
     for (const itemId of held) {
       const mark = this.markOn(agentId, itemId)
       const given = this.store.assignment(itemId, agentId)!
-      const at = !mark || (after(given.n, given.at, mark) && !self.includes(given.by)) ? given.at : mark.again ? mark.at : cycle ? mark.at + cycle : null
+      // Changed by someone else since it last ran on it (not the app itself): due at once, whatever its cycle.
+      const changed = mark ? this.store.changedBy(itemId).filter(([by, c]) => !self.includes(by) && by !== 'system' && after(c.n, c.at, mark)) : []
+      const at = !mark || (after(given.n, given.at, mark) && !self.includes(given.by))
+        ? given.at
+        : mark.again
+          ? mark.at
+          : changed.length
+            ? Math.min(...changed.map(([, c]) => c.at))
+            : cycle
+              ? mark.at + cycle
+              : null
       if (at !== null && (!next || at < next.at)) next = { item: itemId, at }
       // The first that is due now is the one: the longest held go first.
       if (at !== null && at <= this.now()) return { item: itemId, at }
