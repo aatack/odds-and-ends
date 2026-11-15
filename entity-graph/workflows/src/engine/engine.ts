@@ -1295,8 +1295,8 @@ export class Engine extends EventEmitter {
   }
 
   /**
-   * Runs a script now, once: its play button, or its card in an item's right pane. A person's press gives it the unsafe
-   * tools. `item` is what it runs on (left out: the first topic it holds) and `focus` the item on screen.
+   * Runs a script now, once: its play button, or its card in an item's right pane. A person's press runs it as them.
+   * `item` is what it runs on (left out: the first topic it holds) and `focus` the item on screen.
    */
   async runNow(itemId: string, actor = this.me(), given: { item?: string | null; focus?: string | null } = {}): Promise<void> {
     const r = this.row(itemId)
@@ -1730,7 +1730,7 @@ export class Engine extends EventEmitter {
 
   /**
    * Runs a script once: its source, given the script itself (its values, state and runs), the one topic it is due on (or,
-   * pressed, the first it holds), and the tools; then what it returned. Unsafe tools only for a person's own press. A
+   * pressed, the first it holds), and the tools; then what it returned. Pressed by a person, it acts as them. A
    * script never ends on its own: a run that throws is said in its chat (once, till the error changes) and it carries on,
    * on its cycle. Answers the run's error, if any.
    */

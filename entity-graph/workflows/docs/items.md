@@ -16,30 +16,28 @@ and *item* is the general word for one; *topic* is the `topic` type.
   which its view shows (`comments`, the default, or `notes`). A bot's or script's
   own chat is its comments too. The items form one tree.
 - A plain item resolves as it is added: a comment.
-- A **blocker** is an item that stays unresolved until something happens: a
-  person approves. Topics don't block each other: a task in another is a
-  card in its chat, and blocks nothing.
+- A **blocker** is an item, among another's comments, that stays unresolved
+  while it lasts. Nothing blocks a topic in practice now: topics don't block
+  each other (a task in another is a card in its chat), a script never does, and
+  bots and people, the other blocking types, sit in no item. To wait, a topic is
+  given to a script.
 - Anything can be **assigned** to people, bots and scripts (`assignees` links,
   not items). A person is a `user` item and a bot a `bot` item, each in no item.
   Tasks, bots and scripts also have an **owner** (an `owns` link). See
   [People, and who has what](#people-and-who-has-what) and [Bots](#bots).
-- An item can have any number of blockers at once: its open blockers among its
-  comments.
-- An item not done is **a person's turn** when it is assigned to them, and nothing
-  blocks it, or only things people resolve do: approvals.
+- An item not done is **a person's turn** when it is assigned to them and
+  nothing blocks it.
 - There are no top-level items as such. An item may sit in none, but every list
   shows every item, at any depth.
 
-A blocker either resolves itself, because the loop runs its `check` with
-backoff (at once, then after 1, 2, 5 and then every 10 minutes), or is resolved
-from outside: by a person approving, or by a cancel.
-When it resolves, it keeps its **data**.
+A blocker resolves when it is cancelled (a bot deleted, a person removed), and
+keeps its **data**.
 
 ## The interface
 
 Every item has the same shape, whatever its type: `ItemInfo`, in
 `src/shared/types.ts`. A type decides only what its `params` and `data` hold,
-how it reads (`summary`, `message`), and whether and how it waits.
+how it reads (`summary`, `message`), and whether it blocks.
 
 ### Every item (`ItemInfo`)
 
@@ -58,7 +56,7 @@ how it reads (`summary`, `message`), and whether and how it waits.
 | `actor` | Who made it happen: `resolvedBy` for a blocker, `createdBy` for a plain item. The chat puts the signed-in person's on the right. |
 | `summary` | One line saying what it is, from its type's `describe`. This is a blocker's row while it is open, and how prompts name it. |
 | `message` | What it says in the chat once resolved, from its type's `said`, or `Cancelled: …` when cancelled. Null while open, or when it says nothing. A topic's is its text. |
-| `nextCheckAt`, `lastError`, `runs` | For blockers the loop checks: when the next check is (null for a script run by hand), what went wrong on the last one, and how many checks since the app started. |
+| `nextCheckAt`, `lastError`, `runs` | For scripts: when it is next due, what went wrong on its last run, and how many runs since the app started. |
 
 Items are ordered within their topic by when they were added. Items added
 together keep the order they were given in.
@@ -68,8 +66,8 @@ checkbox (`open`) and whether it is done, its open blockers, who has it (`assign
 and whether it is the turn of the person looking (`withYou`). Which bot is running on it is held in
 memory, not stored, so a crash leaves nothing to clean up.
 
-**For agents:** `src/engine/paradigm.ts` is the paradigm in a few lines: the MCP
-server's instructions, and the `paradigm` action. Keep it that short.
+**For agents:** `src/shared/paradigm.ts` is the paradigm and its guides: the MCP
+server's instructions, the `paradigm` action, and the window's Help. Keep it short.
 
 **Scripts for a type:** a script owned by an item type (`set_owner` to its name)
 is listed on the Types page and offered in the right pane of every item of that
@@ -92,14 +90,11 @@ Defined in `src/engine/integrations.ts` and written in `src/engine/itemTypes.ts`
 | `type`, `description` | Its name, and what it is for (shown to bots by `item_types`, and on the MCP page). |
 | `params` | A zod shape. Params are checked against it as the item is added. |
 | `data` | What it resolves with, in words. |
-| `blocking` | False: it resolves as it is added. True: it is a blocker. |
-| `human` | A blocker a person resolves. While only these are open, it is the turn of whoever has the item. |
+| `blocking` | False: it resolves as it is added. True: it stays open while it lasts (a script, bot or person). |
 | `bots` | A bot may add it in its output. |
 | `describe(params)` | Its `summary`. |
 | `said(params, data)` | Its `message` once resolved; null for nothing. Left out, it says its summary. Not called when the item is cancelled. |
 | `expand(params, author)` | Optional: turns it into the items actually added. |
-| `start(params, ctx)` | Optional: runs as it is added. It may change the params, or resolve the item at once. |
-| `check(params, ctx)` | Optional, for waits: answers the data once the item has happened, or null while it hasn't. Polled with backoff. |
 
 **To add a type:** write it in `itemTypes.ts` and add its name to `ItemKind`.
 Give it an icon in the renderer's `icons.tsx`, and a row in the table below. If
@@ -110,19 +105,17 @@ the chat input should offer it, add a preset in `presets.ts`.
 | type | blocks | params | data |
 | --- | --- | --- | --- |
 | `topic` | no (a task while someone owns or has it) | `text` (its first line its title), `open?` (its checkbox in a tree of notes: true unticked, false ticked, absent none), `section?` (a heading, in a tree), `display?` (`comments`, the default, or `notes`), `comments?` and `notes?` (its first items, added in it), `assignees?` (who has it from the start; links, not kept in its params), `detached?` (sits in no item, wherever it is added), `key?` (so it is added once) | — |
-| `approval` | a person's | `action` (unsafe), `inputs`, `reason?` | `{ ran, inputs, changed, output }` |
-| `script` | while it lasts; it blocks nothing (a topic waits on it by being assigned to it) | `source`, `name?`, `description?`, `cycle_minutes?` (30); the app sets `last_seen` | `{ result, runs, logs }` or `{ error }` |
+| `script` | while it lasts; it blocks nothing (a topic waits on it by being assigned to it) | `source`, `name?`, `description?`, `cycle_minutes?` (30); the app sets `last_seen` | none: it runs till cancelled (an older one may have `{ result, runs, logs }` or `{ error }`) |
 | `bot` | while the bot lasts (sits in no item) | `name`, `instructions?`, `provider?`, `model?` (opus), `cycle_minutes?` (30), `folder?`; the app sets `session_id`, `seen`, `last_seen` and `last_run` | `{ cancelled }`, once deleted |
 | `file` | no | `path` (absolute, a file on this machine, read as it is when shown), or `copy: true` with it (a copy kept in `<source>.data/files/<sha256>`, as `hash`; `copy` and `path` not kept); `name?`, `title?`; the app sets `mime` (from the name), and `size` for a copy | — (its card and view read it through the backend: `fileData`, `fileText`) |
 | `slack_message` | no | `link`, or `channel` and `ts` (`thread_ts?`), `workspace?` | — (its card and view read Slack, through the cache, as shown) |
 | `slack_channel` | no | `channel` (id or #name), `oldest`, `latest?`, `workspace?` | — (as `slack_message`) |
 | `link` | no | `url`, `title?`: a web page; its id is its URL | — |
-| `search` | no (one, in no item) | `sections`: every finder's configured sections | — |
 | `user` | while the person lasts (sits in no item) | `username` (its id), `name?` | `{ cancelled }`, once removed |
 
 An older build's `task` and `note` are added as topics (a task's `title` its
 text, `items` its comments, `open: true`: a task only if given `assignees`, as any topic); stored ones read as topics (see The store).
-An older build's `widget` and `process` items are left out as a store loads.
+An older build's `widget`, `process`, `search` and `approval` items are left out as a store loads.
 
 - **`script`** is a bot without a model (`SCRIPT_DOC` in `itemTypes.ts`, which
   agents read): it may sit on its own with a `name`, is given topics as a bot
@@ -134,8 +127,8 @@ An older build's `widget` and `process` items are left out as a store loads.
   its own: throwing, it says so in its chat (once per new error) and runs again
   on its cycle; cancelled, it hands back what it holds. Where it last ran on
   each topic is its `last_seen`.
-  - Unsafe tools only when a person presses play (`runNow`, by them); on a
-    schedule never, whoever wrote it.
+  - It is given every tool, unsafe ones too (see Who may do what). Pressed
+    by a person (`runNow`), it acts as them; else as `script`.
   - `run_script` runs a body once, now, with the caller's tools.
 
 ## People, and who has what
@@ -202,8 +195,8 @@ An older build's `widget` and `process` items are left out as a store loads.
   (usernames, bots' names; itself to keep it), and whether it is done. An update
   for its own id is its reply in its own chat.
 - **After a run**, the item it said nothing of who has goes back to its owner,
-  unless the bot left it waiting on something that is not a person (a wait it
-  added, in this run or before), or a person wrote in it while it ran. A run that
+  unless the run changed who has it, it waits on a blocker the bot added, or a
+  person wrote in it while it ran. A run that
   fails says so in the item, and gives it back to its owner. A bot
   deleted while it runs lands nothing.
 - The bot's `last_run` value says how its last run went: when it started and
@@ -236,7 +229,7 @@ What a person types goes through a **preset**, which turns the text into items
   entity per item, setting and custom action. An item's values are its `type`
   and its params (a comment's are just `type` and `text`; a topic's `open` is only
   its checkbox in the notes); a blocker also has `resolved` (false, then true: when it turned true,
-  and by whom, is egdb's event for that value, read with `value_events`), and
+  and by whom, is egdb's event for that value, the newest in its log), and
   `cancelled`, `data` and `state` once they apply. It is linked from the topic it
   sits in by a `comments` or `notes` link (sorted by its place; an item in none
   has none), and who made it and when is the author and time of its `type`. Who
@@ -260,19 +253,17 @@ What a person types goes through a **preset**, which turns the text into items
   `migration.links_until` (the newest old link read) keeps it idempotent: a
   later load reads only what the older build added since. The older build doesn't
   see items this build makes (they have no `contains` link).
-- When a blocker is next checked, its backoff step and its last error are held
-  in memory only: after a restart every wait is checked at once.
+- When a script is next due, and its last error, are held in memory only.
 - A source starts empty: nothing is brought in from the older app's store.
 
 ## Who may do what
 
 There is one list of **actions**, and every call goes through `Engine.callAction`.
 
-- **Unsafe** actions change something outside this app, and only the human runs
-  one, through an `approval` item. No agent gets them: both MCP endpoints leave
-  them out, a script gets them only when a person presses its play button, and `callAction` refuses them to
-  anyone but the human. See the unsafe rule in AGENTS.md.
-- Every other action is the same for every agent, a bot or anything connected:
+- **Unsafe** actions change something outside this app. For now that is a
+  label, not a gate: every agent and script gets them, and bots are told to run
+  one only when a person asked. See the unsafe rule in AGENTS.md.
+- Every action is the same for every agent, a bot or anything connected:
   `add_items`, `cancel_item` and `close_item` included, on any item. A bot can
   also add items through its output, and a script by what it returns.
 - Closing anything takes its owner and assignees off and nothing else: its

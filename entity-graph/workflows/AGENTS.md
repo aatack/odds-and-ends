@@ -166,8 +166,9 @@ shrink.
   status), `section`, and `display` (which view it opens on: see **Views** under UI). Its comments are its history; its notes a tree of topics. A topic is a
   **task** while someone owns it (who is to close it out), **blocked** while someone has it (who is to action it now),
   and done with neither (`Engine.done`; `isTask` in `shared/views.ts`); closing a topic takes both off and writes
-  nothing else, and topics never write `resolved`. Open notes mark what still needs working on. Some items resolve as they are added (a comment); **blockers** wait
-  until something happens. Topics don't depend on, or attach to, each other: a task in another is
+  nothing else, and topics never write `resolved`. Open notes mark what still needs working on. Some items resolve as they are added (a comment); **blockers** (scripts, bots,
+  people) stay open while they last, though none blocks a topic in practice now (a script never does; bots and people
+  sit in no item): to wait, a topic is given to a script. Topics don't depend on, or attach to, each other: a task in another is
   a card in its chat, and blocks nothing. There are nine types: `topic`, `script`, `link`, `github_pr`, `file`, `slack_message`,
   `slack_channel`, `bot` and `user` (a person). An older build's `widget`, `process`, `search` and `approval` items are left out on load.
 - **Inferred types** (`shared/infer.ts`): what an item looks like from its id and values (a Slack link a Slack
@@ -181,8 +182,8 @@ shrink.
   is owned as it is made; a topic only once it is given to someone (`assignees` as it is made, or assigned later while
   nobody owns it; the window's `create` gives it to its maker), so comments and notes are nobody's. The owner is
   whoever made or gave it if a person, else the owner of what it is in, else the owner of the bot that made it (the
-  `set_owner` tool changes it). Who made an item, and when, is who set its `type` value; a move changes neither. An
-  item can have many blockers at once. It is a person's turn when they have it and nothing blocks it.
+  `set_owner` tool changes it). Who made an item, and when, is who set its `type` value; a move changes neither. It
+  is a person's turn when they have it and nothing blocks it.
 - A **bot** is an item of its own (a `bot` item, in no item, its settings in its params): a name,
   instructions, a provider and model (opus by default), a `cycle_minutes` (30), and a folder and
   Claude session of its own, which last. Its comments are its own chat; writing there assigns the bot item to the bot.
@@ -325,8 +326,8 @@ any more: an older build's `search` item (its `sections`) is left out on load, a
   building its own.
 - **Tools are a registry**: thin wrappers round the service's calls, each marked **read** (safe) or **write**
   (`unsafe`: see the unsafe rule). Their tools join the actions, so bots,
-  scripts and the MCP see them as any other. (Later: who may run each tool, per automation: allowed, not, with a
-  person's approval, or for some users; for now, every write needs a person.)
+  scripts and the MCP see them as any other. (Later: who may run each tool, per automation, or for some users; for
+  now, anyone may.)
 - **Setup** is custom where it must be, under rules: each value it is set up with (a token, a default repo, a channel
   allowlist and other app-specific permissions) is its own field, with how to get it beside it. A value is always
   shown, unless it is a secret: then only that it is set, with a way to remove it. Values are settings
@@ -473,7 +474,7 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
   card: a comment (or a done task) its words; a task its `TaskCard`; a script (`ScriptCard`) its name, what it does, how it stands, and a play button;
   There is no separate blockers panel. Agents are told that what should show
   in the chat must be an item in the topic.
-- **The app never moves on by itself.** Whatever the human does to the topic on screen (sends, approves, closes,
+- **The app never moves on by itself.** Whatever the human does to the topic on screen (sends, closes,
   hands on) leaves it on screen; they press Next (or Ctrl+Enter) when they are ready; Ctrl+Shift+Enter closes the item
   on screen, then is Next. Both are caught in the capture phase (App.tsx), before a text box's own Enter. Moving on automatically when a topic
   closed confused people (and, misfiring, stopped voice recordings), so it was taken out.
@@ -513,13 +514,13 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
 ## Rules
 
 - **The engine is the only writer.** Every change goes through `Engine` and emits
-  `change`. Items are added in `add` and resolved in `resolve`, and checks and
-  starts on one item run one at a time (`serial`).
+  `change`. Items are added in `add` and resolved in `resolve`, and a
+  script's runs go one at a time (`serial`).
 - **egdb is the history.** Every write is an egdb event, with its author and time, and egdb keeps every value an
   entity had and every state a link had. So the app keeps no trace, runs or transcripts of its own:
-  - An item's values are its params (a topic's `open` is only its checkbox); a blocker's also `resolved` (false, then
-    true), and `cancelled`, `data` and `state` once they apply. When it resolved, and by whom,
-    is egdb's event for that value (`value_events`, read as a store loads; the debug view shows each value's). Who
+  - An item's values are its params (a topic's `open` is only its checkbox); a blocker's (a script, bot or person) also
+    `resolved` (false, then true, once it ends), and `cancelled`, `data` and `state` once they apply. When it resolved, and by whom,
+    is egdb's event for that value (the newest such event in egdb's log, read as a store loads; the debug view shows each value's). Who
     made it and when is egdb's event for its `type`; who has it, its `assignees` links; who owns it, its `owns` link.
   - A bot keeps only its `last_run` (`{ id, startedAt, endedAt, items, costUsd, turns, error, output }`); the
     earlier runs are its old values. Claude Code keeps its own session files.
@@ -536,8 +537,8 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
   makes is a WorkflowsAPI method listed in `API_METHODS` and answered in
   `src/backend/api.ts`, as the person in `x-workflows-user` (only signing in works without one). Secrets are encrypted under
   `<source>.data/secret.key`.
-- **One toolset for every agent.** Both MCP endpoints serve every action but the
-  unsafe ones, and every call goes through `Engine.callAction`. Tools about an
+- **One toolset for every agent.** Both MCP endpoints serve every action, the
+  unsafe ones too (see the unsafe rule), and every call goes through `Engine.callAction`. Tools about an
   item take its id, so an agent may act on any item, its own included. Agents
   are author `bot`, so the bots' rules (which item types they may add) apply.
   The endpoints are `run` (a bot's run, at `/mcp/<runId>` on a free port; it
@@ -551,8 +552,7 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
   SessionStart `compact` hook says them again after a compaction. Its folder is
   `<data>/bots/<name>-<id>` unless it says otherwise, and lasts. Another provider
   is another `SpawnBot` in `PROVIDERS`. A new capability for bots that touches this app is an action.
-- **Adding an integration** means adding its actions (each declaring `unsafe`), an item type if it can be waited on, a preset if the chat
+- **Adding an integration** means adding its actions (each declaring `unsafe`), an item type if it is something to pin or show, a preset if the chat
   input should offer it, and a source if it produces items. Update `docs/items.md`
   when a type changes. Run CLIs and
   HTTP through `engine.exec` and `engine.fetch`, so the tests can stand in for them.
-- **Waits back off**: 1, 2, 5, then 10 minutes between checks.

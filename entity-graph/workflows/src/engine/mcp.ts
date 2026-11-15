@@ -1,8 +1,7 @@
 // The app's MCP server. Whoever connects is an agent: a bot's run, at
 // /mcp/<runId> on a free loopback port, or anything else (Claude Code, say), at
 // /mcp on a fixed loopback port behind a bearer token. Both get the same tools:
-// every action but the unsafe ones, which no agent is ever given (they are the
-// human's, through approvals). A tool that is about an item takes its id, so an
+// every action, the unsafe ones too (a label for now, not a gate). A tool that is about an item takes its id, so an
 // agent may work on any item, its own included. The run scope differs only in
 // tying each call to its run, for the trace.
 //

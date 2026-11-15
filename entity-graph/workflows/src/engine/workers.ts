@@ -153,7 +153,7 @@ export function promptFor(items: PromptItem[], who?: Who): string {
 
 /**
  * One thing in a topic, as a bot is told it: a person's comment as they wrote it, after their name; anything else in
- * brackets, after who added it, with its id (a task, an approval, a file), to refer to.
+ * brackets, after who added it, with its id (a task, a script, a file), to refer to.
  */
 function promptLine(e: ItemInfo, who: Who = ANYONE): string {
   const comment = e.type === 'topic' && !isTask(e)

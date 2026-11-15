@@ -56,9 +56,8 @@ export interface Action {
  * One kind of item: everything that differs from one kind to the next. The
  * rest (who, when, resolved or not) is the same for all; see ItemInfo.
  *
- * A plain type (`blocking: false`) resolves as it is added. A blocker stays
- * open until `check` answers its data, or something resolves it from outside:
- * a bot's run ending, the human approving, a cancel.
+ * A plain type (`blocking: false`) resolves as it is added. A blocker (a script,
+ * bot or person) stays open while it lasts, and resolves when it is cancelled.
  *
  * To add one: write it in itemTypes.ts, add its name to ItemKind, give it an
  * icon in the renderer's icons.tsx, and a row in docs/items.md.
@@ -72,7 +71,7 @@ export interface ItemType {
   /** What it resolves with, in words, for the docs and the bots. */
   data: string
   blocking: boolean
-  /** One line saying what it is, from its params: the row in the blockers panel, and how a prompt names it. */
+  /** One line saying what it is, from its params: its summary, and how a prompt names it. */
   describe: (params: Record<string, unknown>) => string
   /**
    * What it says in the chat once it has resolved (not called when cancelled:
@@ -100,7 +99,7 @@ export interface Integration {
   auth: { kind: 'cli' | 'token' | 'oauth'; instructions: string }
   /** What is put in to set it up: each value its own field, with how to get it beside it. */
   setup: SetupField[]
-  /** Its tools: thin wrappers round its calls. A write is `unsafe`: only a person runs it. */
+  /** Its tools: thin wrappers round its calls. A write is `unsafe` (a label for now: anyone may run it). */
   tools: Action[]
   /** What it can tell the app has happened. A script polling its read tools stands in until one is built. */
   triggers: { name: string; description: string }[]

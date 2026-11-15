@@ -22,9 +22,8 @@
 // Settings and the people's custom actions are entities too: `setting:<key>`
 // and `custom-action:<id>`.
 //
-// What only the running app needs (when a blocker is next checked, its backoff
-// step, its last error) is held in memory and not written: after a restart
-// every wait is checked at once.
+// What only the running app needs (when a script is next due, its last error)
+// is held in memory and not written.
 
 import type { Op, Value } from 'egdb-client'
 import type { LogEntry, LogQuery } from '../shared/types'

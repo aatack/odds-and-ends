@@ -4,11 +4,10 @@
 import type { Op } from 'egdb-client'
 
 /**
- * Everything is an item, items included. Every item but an item, a bot or a
- * person sits in an item or a bot (its parent), and an item may sit in another.
- * Some items resolve as they are added (a note); the rest are **blockers**,
- * which stay open until something happens (a script says it is done, an approval
- * is given, a child item closes).
+ * Everything is an item, topics included. An item may sit in another (its
+ * parent): a topic, a bot or a script. Most resolve as they are added (a
+ * topic); the rest are **blockers** (a script, a bot, a person), which stay
+ * open while they last.
  */
 export type ItemKind = 'topic' | 'script' | 'link' | 'github_pr' | 'slack_message' | 'slack_channel' | 'file' | 'bot' | 'user'
 
@@ -64,7 +63,7 @@ export interface ItemInfo {
   closed: boolean
   /** When, known for what resolved since the app started: egdb's history of `resolved` has the rest. */
   resolvedAt: number | null
-  /** Who resolved it: the human (approving), a bot (its run ending), 'system' (a check), or as createdBy for a plain item. */
+  /** Who resolved it: whoever cancelled it, or as createdBy for a plain item. */
   resolvedBy: string | null
   /** Resolved without happening. */
   cancelled: boolean

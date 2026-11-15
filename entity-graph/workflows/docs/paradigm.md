@@ -14,8 +14,8 @@ The text uses ASD-STE100 Simplified Technical English.
 
 ## Topics and items
 
-- "Item" is the general word for a thing in the database: a topic, an
-  approval, a script, a bot, a person.
+- "Item" is the general word for a thing in the database: a topic, a link, a
+  file, a script, a bot, a person.
 - A **topic** is the one thing that people write. It can be a comment, a
   task or a note. The first line of its text is its title.
 - A topic is a **task** while it has an owner. The owner is the person who
@@ -35,16 +35,11 @@ The text uses ASD-STE100 Simplified Technical English.
   that list.
 - A topic can contain other tasks. A bot can split a task into smaller
   tasks in this way: it adds topics and gives each one to somebody. A topic in a topic does not block it.
-- Some items are complete when they occur. Example: a comment.
-- Other items are **blockers**. A blocker waits until a condition occurs.
-  Example: a person approves an action.
-- When a blocker is complete, it records its result.
-- A topic can have more than one blocker at the same time.
 - A person, a bot or a script can **have** an item. To give an item to a
   person, a bot or a script is to **assign** it. Any item can be assigned. An
   assignment is a link of the type `assignees` from the item to the person, bot
   or script. It is not an item in the topic.
-- If you have an item and it has no blockers, it waits for you.
+- If you have an item, it waits for you.
 - Tasks, bots and scripts have an **owner**: a person or a bot. A link of the
   type `owns` goes from the owner to the item. A bot or a script gets its owner
   when it is made. A topic gets its owner only when somebody gives it to
@@ -55,14 +50,10 @@ The text uses ASD-STE100 Simplified Technical English.
   is yours to own and to do.
 - To wait for something, give the topic to a script.
 
-| Blocker | It waits for |
-| --- | --- |
-| Approval | You to approve an action. |
-
 ## The chat
 
 - The app shows the comments of a topic as a chat, each as a card: comments,
-  tasks, scripts and approvals. Your items are on the right. Items from
+  tasks, scripts, links and files. Your items are on the right. Items from
   other people, bots and scripts are on the left. A bot that wants to show
   something in the chat adds it to the topic as an item.
 - A script card shows what the script is, a play button (a person's press runs it now), when it runs next, and what
@@ -103,8 +94,8 @@ The text uses ASD-STE100 Simplified Technical English.
   item.
 - The bot must do the work on its item, and then give the item to the next
   person or bot. It can also keep the item.
-- For its item, a bot can reply, add blockers, give the item to a person or to a
-  different bot, or close the item.
+- For its item, a bot can reply, add items, give the item to a person, a bot or
+  a script, or close the item.
 - If the bot does not give an item to somebody, the item goes back to its
   owner. A bot never keeps an item only to wait: it hands it to a script that
   gives it back.
@@ -136,21 +127,18 @@ The text uses ASD-STE100 Simplified Technical English.
 
 - Some actions change things outside the app. For example, they send a message
   or merge a pull request. These actions are **unsafe**.
-- Bots and other agents cannot use unsafe actions.
-- Scripts that agents write cannot use unsafe actions.
-- To do an unsafe action, an agent asks you for approval. You can do the action,
-  change it first, or cancel it.
-- Bots can also use a shell. Their instructions tell them not to do unsafe
-  things with it.
+- At the moment, "unsafe" is only a label. Bots and scripts can use unsafe
+  actions.
+- Bots must do an unsafe action only when a person asks for it. Their
+  instructions tell them this. The same rule applies to their shell.
 
 ## History
 
 - The database (egdb) keeps the full history of each item: every value that it
   had, and every link. The app does not keep a different history.
 - The database records the time of each change, and who or what did it. Thus
-  the app keeps only the checkbox of a note (`open`), and whether a blocker is
-  complete (`resolved`). Who owns and who has an item are links. The database records when it changed, and who changed
-  it.
+  the app keeps only the checkbox of a note (`open`). Who owns and who has an
+  item are links. The database records when they changed, and who changed them.
 - Click the title of an item to open its menu. Use the menu to debug the item.
 - The debug page shows an item as the database keeps it: its values, its links,
   and who made it and when.
