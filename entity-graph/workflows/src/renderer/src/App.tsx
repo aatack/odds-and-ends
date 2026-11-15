@@ -356,8 +356,8 @@ function AppMenu({ mobile, onSignOut, onCloseSource }: { mobile: boolean; onSign
     w.open(view)
     setOpen(false)
   }
-  // A phone has no Ctrl+Z: Undo and Redo come first here, each only while the window's egdb has something for it
-  // (`useUndoKeys`), doing what the keys do.
+  // A phone has no Ctrl+Z: Undo and Redo come first here, doing what the keys do (`useUndoKeys`). Both always show,
+  // greyed out while the window's egdb has nothing for them, so they can be found before there is.
   const egdb = useEgdb()
   const can = useUndo()
   const undo = (redo: boolean) => {
@@ -368,8 +368,8 @@ function AppMenu({ mobile, onSignOut, onCloseSource }: { mobile: boolean; onSign
     <div className={`app-menu ${mobile ? 'mobile' : ''}`} onMouseDown={(e) => e.stopPropagation()}>
       {open && (
         <div className="menu app-menu-list">
-          {can.undo > 0 && <button onClick={() => undo(false)}>Undo</button>}
-          {can.redo > 0 && <button onClick={() => undo(true)}>Redo</button>}
+          <button disabled={can.undo === 0} onClick={() => undo(false)}>Undo</button>
+          <button disabled={can.redo === 0} onClick={() => undo(true)}>Redo</button>
           <button onClick={() => go({ kind: 'home' })}>Home</button>
           <button onClick={() => go({ kind: 'items' })}>Assignments</button>
           <button onClick={() => go({ kind: 'bots' })}>
