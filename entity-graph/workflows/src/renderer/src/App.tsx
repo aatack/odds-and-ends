@@ -13,7 +13,7 @@ import { autoUpdate, flip, offset, shift, size, useFloating } from '@floating-ui
 import { DialogContext, openModal } from './state/ui'
 import { DebugView } from './DebugView'
 import { Pins } from './Pins'
-import { ItemMenu } from './ItemMenu'
+import { ItemMenu, useItemMenu } from './ItemMenu'
 import { ItemInfoView } from './ItemInfoView'
 import { ItemPicker } from './ItemPicker'
 import { ActContext, ItemsList } from './ItemsList'
@@ -28,7 +28,7 @@ import { pasteHere, usePaste } from './paste'
 import { NotesView } from './notes/NotesView'
 import { EgdbProvider, useEgdb, useUndo } from 'egdb-client/react'
 import { newEgdb } from './egdb'
-import { ItemInfoIcon, TYPE_NAME } from './icons'
+import { ItemInfoIcon, TypeIcon, TYPE_NAME } from './icons'
 import { IntegrationsPage } from './IntegrationsPage'
 import { McpPage } from './McpPage'
 import { defaultActions } from './defaultActions'
@@ -279,6 +279,7 @@ function SideNav({ onSignOut, onCloseSource }: { onSignOut: () => void; onCloseS
             {p.kind === 'bots' && busy > 0 && <span className="menu-status">{busy} working</span>}
           </button>
         ))}
+        <PinnedToMe />
       </div>
       <Dropdown
         menuClassName="popover"
@@ -316,6 +317,40 @@ function SideNav({ onSignOut, onCloseSource }: { onSignOut: () => void; onCloseS
         )}
       </Dropdown>
     </nav>
+  )
+}
+
+/**
+ * The left pane's shortcuts: what is pinned to you, under a rule, as the right pane draws its sections. These are more
+ * notes and sources of truth than tasks, though any can still be assigned (to a bot, or to you) to be worked on. Read
+ * from the store, again as anything changes.
+ */
+function PinnedToMe() {
+  const w = useItems()
+  const menu = useItemMenu()
+  const [pinned, setPinned] = useState<Item[]>([])
+  const me = w.overview.me.id
+  useEffect(() => {
+    let live = true
+    void api()
+      .finder([me])
+      .then((got) => live && setPinned(got.pinned), () => {})
+    return () => {
+      live = false
+    }
+  }, [me, w.overview])
+  if (!pinned.length) return null
+  const on = w.view?.kind === 'event' ? w.view.id : null
+  return (
+    <div className="side-nav-pinned">
+      <div className="side-nav-heading">Pinned</div>
+      {pinned.map((i) => (
+        <button key={i.id} data-ui className={`side-nav-page ${on === i.id ? 'chosen' : ''}`} onClick={() => w.open({ kind: 'event', id: i.id })} {...menu(i.id)}>
+          <TypeIcon type={i.type} />
+          <span className="pill-label">{i.title}</span>
+        </button>
+      ))}
+    </div>
   )
 }
 

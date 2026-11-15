@@ -156,6 +156,9 @@ async function fixture(e: Engine): Promise<Record<string, string>> {
   // The bot has the task too, so its card (and how it stands) shows over the chat's input.
   await e.assign(task, bot, true)
   await e.create('Snooze until Monday')
+  // A note pinned to you, a shortcut in the left pane.
+  const [notes] = await e.addItems(null, [{ type: 'topic', params: { text: 'Release checklist' } }], ME)
+  await e.pin(ME, [notes], true)
   return { task, bot, file }
 }
 

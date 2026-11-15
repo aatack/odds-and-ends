@@ -491,6 +491,9 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
   The left pane's menu has Sign out and Close source (which stops the source's backend, if the app started it).
   Everything is as that person sees it: `withYou`, Next, the recent lists. Another source starts with an
   empty stack of views.
+- **Pinned, in the left pane** (`PinnedToMe`, desktop only): under the pages and a rule, what is pinned to you, as
+  shortcuts (`finder`'s pinned, up to 16). These are notes and sources of truth more than tasks; any can still be
+  assigned to be worked on. Each opens its item and has the item menu.
 - **Bots** (`BotsPage`, in the left pane) lists the bots, with what each has and whether it is working or when it
   runs next, counting down), and creates new ones (a name and instructions; the rest has defaults). A bot opens on its
   Assignments; its Focus is `BotView` (its model, cycle and state; Wake now; its last run in a line; Settings,

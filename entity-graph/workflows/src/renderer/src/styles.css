@@ -326,13 +326,15 @@ button[data-ui].blocker-text { text-align: left; padding: 0; overflow: hidden; t
    `Preview`), moving nothing. */
 .app:not(.mobile) .content { --margin: 96px; --col-r: max(var(--gutter), calc(var(--margin) + 16px)); }
 .side-nav { flex: none; width: 200px; display: flex; flex-direction: column; justify-content: space-between; gap: 12px; padding: 12px 8px; border-right: 1px solid var(--line); }
-.side-nav-pages { display: flex; flex-direction: column; gap: 2px; }
+.side-nav-pages { display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow-y: auto; }
 button[data-ui].side-nav-page { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 10px; border-radius: 6px; background: none; color: var(--muted); font-size: 13px; text-align: left; }
 button[data-ui].side-nav-page:hover { background: var(--color-gray-100); color: var(--ink); filter: none; }
 button[data-ui].side-nav-page.chosen { background: var(--color-gray-100); color: var(--ink); }
 .side-nav-page .icon { width: 15px; height: 15px; flex: none; }
 .side-nav-page .menu-status { margin-left: auto; }
-.side-nav-me .pill-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-nav-pinned { display: flex; flex-direction: column; gap: 2px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.side-nav-heading { padding: 2px 10px 4px; font-size: 12px; font-weight: 500; color: var(--muted); }
+.side-nav-pinned .pill-label, .side-nav-me .pill-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .side-nav-chevron { color: var(--muted); }
 .side-choices { display: flex; flex-direction: column; gap: 2px; padding: 4px 6px; font-size: 12px; }
 .side-choices > span { padding: 0 6px; }
