@@ -148,14 +148,14 @@ export class EgdbSink implements Sink {
     const groups = RELOAD_LINKS.flatMap((t) => [[t, 'outbound'], [t, 'inbound']] as const)
     const [values, events, links] = await Promise.all([
       this.client.values(this.branch, ids),
-      setBy(this.client, this.branch, MADE_KEYS, ids),
+      setBy(this.client, this.branch, ['type'], ids),
       this.client.linksIncludingArchived(this.branch, ids, groups),
     ])
     const entities = new Map<string, Reloaded>()
     for (const id of ids) {
       const x = values[id] ?? {}
       const keys = events.get(id) ?? {}
-      const r: Reloaded = { values: x, made: keys.type, resolvedBy: x.open === false ? keys.open : x.resolved === true ? keys.resolved : undefined, placed: null, pins: [], assignees: [], owner: null }
+      const r: Reloaded = { values: x, made: keys.type, placed: null, pins: [], assignees: [], owner: null }
       for (const g of links[id] ?? [])
         for (const l of g.links) {
           const m = { at: l.event?.timestamp ?? 0, by: l.event?.author ?? 'system' }
@@ -202,9 +202,6 @@ export class EgdbSink implements Sink {
     return { id, values, set, links, createdAt: set.type?.at ?? null, createdBy: set.type?.by ?? null }
   }
 }
-
-/** The values that say who made an item and who closed it. */
-const MADE_KEYS = ['type', 'open', 'resolved']
 
 /**
  * Who set each value now held, and when: the newest event per entity and key in egdb's log (a cleared value left out),
@@ -315,24 +312,16 @@ export async function loadStore(
   const migrating = old.contains.size > 0 || old.assigned.length > 0
   if (migrating) migrate({ stored, placed, pinned, assigned, owners, old, sink, at })
 
-  // Who made each item, and when: who set its `type`. When each closed blocker or topic closed, and by whom: who set
-  // its `resolved` true (or a topic's `open` false).
+  // Who made each item, and when: who set its `type`.
   const made = new Map<string, { at: number; by: string }>()
-  const resolved = new Map<string, { at: number; by: string }>()
-  for (const [id, keys] of await setBy(client, branch, MADE_KEYS)) {
-    const x = stored.get(id)
-    if (!x) continue
-    if (keys.type) made.set(id, keys.type)
-    const closer = x.open === false ? keys.open : x.resolved === true ? keys.resolved : undefined
-    if (closer) resolved.set(id, closer)
-  }
+  for (const [id, keys] of await setBy(client, branch, ['type'])) if (keys.type && stored.has(id)) made.set(id, keys.type)
   const rows: ItemRow[] = []
   for (const [id, raw] of stored) {
     const x = legacyValues(raw)
     if (!known(String(x.type))) continue
     const p = placed.get(id)
     const m = made.get(id) ?? { at: p?.at ?? 0, by: p?.by ?? 'system' }
-    rows.push(itemFromValues(id, x, { parent: p && stored.has(p.parent) ? p.parent : null, via: p?.via ?? null, seq: p?.seq ?? 0, at: m.at, by: m.by }, blocking(String(x.type)), resolved.get(id)))
+    rows.push(itemFromValues(id, x, { parent: p && stored.has(p.parent) ? p.parent : null, via: p?.via ?? null, seq: p?.seq ?? 0, at: m.at, by: m.by }, blocking(String(x.type))))
   }
   const store = new Store(sink)
   const kept = new Set(rows.map((r) => r.id))

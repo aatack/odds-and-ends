@@ -96,8 +96,6 @@ export interface Reloaded {
   values: Record<string, unknown>
   /** Who set its `type`, and when: who made it. */
   made?: { at: number; by: string }
-  /** Who closed (or resolved) it, and when, while it is so. */
-  resolvedBy?: { at: number; by: string }
   /** Where it sits: its `comments` or `notes` link, from its parent. */
   placed: { parent: string; via: Via; seq: number; at: number; by: string } | null
   /** Its `pins`, `assignees` and `owns` links (what is pinned to it, who has it, who owns it). */
@@ -286,7 +284,7 @@ export class Store {
       if (x.type === undefined || x.type === null || !known(String(x.type))) continue
       const p = r.placed
       const m = r.made ?? { at: p?.at ?? 0, by: p?.by ?? 'system' }
-      rows.set(id, itemFromValues(id, x, { parent: p?.parent ?? null, via: p?.via ?? null, seq: p?.seq ?? 0, at: m.at, by: m.by }, blocking(String(x.type)), r.resolvedBy))
+      rows.set(id, itemFromValues(id, x, { parent: p?.parent ?? null, via: p?.via ?? null, seq: p?.seq ?? 0, at: m.at, by: m.by }, blocking(String(x.type))))
     }
     // Off first, everything of each: its row, and the links it holds (its pins, its assignees, its owner).
     for (const id of entities.keys()) {
@@ -658,8 +656,6 @@ export function itemFromValues(
   x: Values,
   made: { parent: string | null; via: Via | null; seq: number; at: number; by: string },
   blocking: boolean,
-  /** The write that resolved (or closed) it: when, and by whom. */
-  resolvedBy?: { at: number; by: string },
 ): ItemRow {
   const params = Object.fromEntries(Object.entries(x).filter(([k]) => !STATE_KEYS.has(k)))
   const topic = x.type === 'topic'
@@ -675,8 +671,8 @@ export function itemFromValues(
     created_by: made.by,
     created_at: made.at,
     resolved: topic ? resolved : !blocking || resolved,
-    resolved_at: held ? (resolvedBy?.at ?? num(x.resolved_at)) : topic ? null : made.at,
-    resolved_by: held ? (resolvedBy?.by ?? str(x.resolved_by)) : topic ? null : made.by,
+    resolved_at: held ? num(x.resolved_at) : topic ? null : made.at,
+    resolved_by: held ? str(x.resolved_by) : topic ? null : made.by,
     cancelled: !topic && x.cancelled === true,
     data: topic ? null : obj(x.data),
     memo: x.state ?? null,
