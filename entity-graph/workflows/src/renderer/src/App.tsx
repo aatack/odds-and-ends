@@ -966,7 +966,8 @@ function Preview({ mobile }: { mobile: boolean }) {
     document.addEventListener('mousedown', down)
     return () => document.removeEventListener('mousedown', down)
   }, [p, setP])
-  const { refs, floatingStyles } = useFloating({
+  const { refs, floatingStyles, isPositioned } = useFloating({
+    open: !!p,
     strategy: 'fixed',
     placement: mobile ? 'bottom-start' : 'right-start',
     middleware: [
@@ -987,6 +988,26 @@ function Preview({ mobile }: { mobile: boolean }) {
     whileElementsMounted: autoUpdate,
   })
   useEffect(() => refs.setReference((mobile ? p?.anchor : p?.button) ?? null), [p?.anchor, p?.button, mobile, refs])
+  // Unseen until it has its place and its size: loaded, then not resized for a moment (a tree's notes load in after it),
+  // or at most a little while; so it shows once, where it ends up, rather than jumping and growing there.
+  const [settled, setSettled] = useState(false)
+  useEffect(() => {
+    setSettled(false)
+    const el = panel.current
+    if (!d || !el) return
+    let wait = window.setTimeout(() => setSettled(true), 60)
+    const cap = window.setTimeout(() => setSettled(true), 300)
+    const watch = new ResizeObserver(() => {
+      window.clearTimeout(wait)
+      wait = window.setTimeout(() => setSettled(true), 60)
+    })
+    watch.observe(el)
+    return () => {
+      watch.disconnect()
+      window.clearTimeout(wait)
+      window.clearTimeout(cap)
+    }
+  }, [d?.info.id, p?.id, p?.as])
   // The keys are its from the start: its input, for a chat; itself, for a tree.
   useEffect(() => {
     if (!d || !p) return
@@ -1007,7 +1028,7 @@ function Preview({ mobile }: { mobile: boolean }) {
         }}
         role="dialog"
         tabIndex={-1}
-        className="margin-panel"
+        className={`margin-panel ${isPositioned && settled && d?.info.id === p.id ? '' : 'settling'}`}
         style={floatingStyles}
         onMouseDown={() => (inside.current = true)}
       >
