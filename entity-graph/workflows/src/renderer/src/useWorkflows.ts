@@ -126,15 +126,17 @@ export function useWorkflows() {
   }, [selected, open, viewedLately])
 
   /**
-   * After the human has done something to the task on screen: if it closed, goes on to the next that needs them.
+   * After the human has done something to the task on screen: if that closed it, goes on to the next that needs them.
    * Pushed, not replacing the stack, so Back returns to it. Handing it to someone else stays on it (for now).
+   * Only a change from open to closed moves on: a topic nobody owns or has reads as closed already, and a comment
+   * sent in it (each utterance of a recording, say) must leave it on screen, as must anything done before it loads.
    */
   const moveOn = useCallback(
-    async (id: string) => {
-      if (selected !== id) return
+    async (id: string, wasOpen: boolean) => {
+      if (selected !== id || !wasOpen) return
       // As drawn: a change made here shows at once (state/cache.ts), so this needs no asking.
       const item = cache.get().details[id]?.item?.item
-      if (item && !item.closed) return
+      if (!item?.closed) return
       const to = await api().next([...viewedLately(), id])
       if (to) open({ kind: 'event', id: to })
       else {
@@ -148,8 +150,9 @@ export function useWorkflows() {
   /** `act`, for something done to one item: then, if it no longer needs the human, on to the next (`moveOn`). */
   const actOn = useCallback(
     (id: string) => async (fn: () => Promise<unknown>) => {
+      const before = cache.get().details[id]?.item?.item
       await act(fn)
-      await moveOn(id)
+      await moveOn(id, !!before && !before.closed)
     },
     [act, moveOn],
   )
