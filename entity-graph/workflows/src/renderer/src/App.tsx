@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Catalog, Item, ItemDetail, ItemInfo, ItemInfoDetail, Overview } from '../../shared/types'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, History, House, Inbox, Menu, PanelRight, Plug, Server, Shapes, SkipForward, Smartphone, X, type LucideIcon } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleHelp, History, Inbox, Menu, PanelRight, Plug, Server, Shapes, SkipForward, Smartphone, X, type LucideIcon } from 'lucide-react'
 import { itemActions } from './itemActions'
 import { Dropdown, DropdownItem, DropdownSeparator } from './components/ui/Dropdown'
 import { TypesPage } from './TypesPage'
@@ -91,11 +91,10 @@ export function Root() {
       <Start
         kept={{ user: user ?? undefined, source: source ?? undefined }}
         onBegin={(s) => {
-          if (s.source !== source) {
-            setViews([])
-            setForwards([])
-            setViewed([])
-          }
+          // Signing in starts on your inbox (an empty stack); another source also forgets what was viewed.
+          setViews([])
+          setForwards([])
+          if (s.source !== source) setViewed([])
           setUser(s.user)
           setSource(s.source)
           setOpen(`${s.source}\n${s.user}`)
@@ -248,8 +247,8 @@ const useItems = () => useContext(ItemsContext)!
 
 /** The pages, in the left pane, the one on screen marked. */
 const PAGES: { kind: 'home' | 'items' | 'bots' | 'integrations' | 'types' | 'mcp' | 'phone' | 'log'; label: string; icon: LucideIcon; title?: string }[] = [
-  { kind: 'home', label: 'Home', icon: House, title: 'How this works' },
-  { kind: 'items', label: 'Assignments', icon: Inbox, title: 'Assignments (Ctrl+L): what is assigned to you, what you own, what is pinned to you' },
+  { kind: 'home', label: 'Help', icon: CircleHelp, title: 'How this works' },
+  { kind: 'items', label: 'Inbox', icon: Inbox, title: 'Inbox (Ctrl+L): what is assigned to you, what you own, what is pinned to you' },
   { kind: 'bots', label: 'Bots', icon: Bot },
   { kind: 'integrations', label: 'Integrations', icon: Plug },
   { kind: 'types', label: 'Types', icon: Shapes },
@@ -370,8 +369,8 @@ function AppMenu({ mobile, onSignOut, onCloseSource }: { mobile: boolean; onSign
         <div className="menu app-menu-list">
           <button disabled={can.undo === 0} onClick={() => undo(false)}>Undo</button>
           <button disabled={can.redo === 0} onClick={() => undo(true)}>Redo</button>
-          <button onClick={() => go({ kind: 'home' })}>Home</button>
-          <button onClick={() => go({ kind: 'items' })}>Assignments</button>
+          <button onClick={() => go({ kind: 'home' })}>Help</button>
+          <button onClick={() => go({ kind: 'items' })}>Inbox</button>
           <button onClick={() => go({ kind: 'bots' })}>
             Bots <span className="menu-status">{busy} of {w.overview.bots.length} working</span>
           </button>
@@ -482,8 +481,8 @@ function ItemsMain({ mobile }: { mobile: boolean }) {
   if (w.view?.kind === 'integrations') return page('Integrations', <><GuideDoc page="integrations" onGo={onGo} mobile={mobile} /><IntegrationsPage mobile={mobile} /></>)
   if (w.view?.kind === 'mcp') return page('MCP', <McpPage mobile={mobile} />)
   if (w.view?.kind === 'phone') return page('Phone', <PhonePage mobile={mobile} />)
-  // Home: how the app works (shared/paradigm.ts): as cards for a person, or as the markdown the bots are told.
-  if (w.view?.kind === 'home') return page('Home', <GuideDoc page="home" onGo={onGo} mobile={mobile} />)
+  // Help: how the app works (shared/paradigm.ts): as cards for a person, or as the markdown the bots are told.
+  if (w.view?.kind === 'home') return page('Help', <GuideDoc page="home" onGo={onGo} mobile={mobile} />)
   // Home (nothing on the stack, or the items view) is the person signed in, shown as any item is: `selected` is them.
   const home = !w.view || w.view.kind === 'items'
   if (!d || !w.catalog)
@@ -496,6 +495,8 @@ function ItemsMain({ mobile }: { mobile: boolean }) {
     )
   const e = d.info
   const debug = w.view?.kind === 'debug'
+  // Nothing open is assigned to the person signed in.
+  const inboxEmpty = !w.overview.items.some((i) => !i.closed && i.assignees?.includes(w.overview.me.id))
   const shown = displayOf(e)
   const act = w.act
   // A view picked from the debug view takes its place.
@@ -518,7 +519,7 @@ function ItemsMain({ mobile }: { mobile: boolean }) {
       />
       {w.error && <div className="error">{w.error}</div>}
       <Unsent />
-      {home && w.empty && <p className="muted view-note">Nothing needs you.</p>}
+      {home && w.empty && !inboxEmpty && <p className="muted view-note">Nothing needs you.</p>}
       <div className={`view-body ${!debug && (shown === 'comments' || shown === 'notes' || shown === 'split' || (shown === 'focus' && (e.type === 'file' || e.type === 'bot' || e.type === 'link' || e.type === 'github_pr'))) ? 'fill' : ''}`}>
         {debug ? (
           <DebugView id={e.id} />
@@ -526,6 +527,20 @@ function ItemsMain({ mobile }: { mobile: boolean }) {
           // What is assigned to it, what it owns, what is pinned to it: a person's or a bot's home. Yours, from Home,
           // makes topics with Tab, and what it opens takes its place.
           <>
+            {/* Your own inbox: Help, always; empty, the help itself, as cards. */}
+            {e.id === w.overview.me.id &&
+              (inboxEmpty ? (
+                <section className="inbox-help">
+                  <p className="muted">Nothing is assigned to you. Here is how YAWN works:</p>
+                  <GuideDoc page="home" onGo={onGo} mobile={mobile} people />
+                </section>
+              ) : (
+                <p className="inbox-help-link">
+                  <button data-ui className="link" onClick={() => w.open({ kind: 'home' })}>
+                    <CircleHelp className="icon" /> Help
+                  </button>
+                </p>
+              ))}
             <ItemsList
               items={w.overview.items}
               recent={{ ...w.recent, who: [e.id] }}

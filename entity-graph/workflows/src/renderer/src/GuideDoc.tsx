@@ -11,10 +11,12 @@ const readerAtom = atomWithStorage<Reader>('workflows.home.reader', 'human')
 /**
  * A page's guide (shared/paradigm.ts), at its top. *For people*: Home as cards, one a step, and the other guides as
  * markdown; each with buttons to the places it names and its keys drawn as keys. *For bots*: the markdown the
- * `paradigm` tool answers, rendered, with a button to copy it.
+ * `paradigm` tool answers, rendered, with a button to copy it. Given `people`, only the people's, with no toggle (an
+ * empty inbox shows Help so).
  */
-export function GuideDoc({ page, onGo, mobile }: { page: Guide; onGo: (place: string) => void; mobile?: boolean }) {
-  const [reader, setReader] = useAtom(readerAtom)
+export function GuideDoc({ page, onGo, mobile, people }: { page: Guide; onGo: (place: string) => void; mobile?: boolean; people?: boolean }) {
+  const [chosen, setReader] = useAtom(readerAtom)
+  const reader: Reader = people ? 'human' : chosen
   const [copied, setCopied] = useState(false)
   const text = useMemo(() => guide(page, reader), [page, reader])
   const copy = () =>
@@ -24,13 +26,13 @@ export function GuideDoc({ page, onGo, mobile }: { page: Guide; onGo: (place: st
     })
   return (
     <div className={`home-doc ${reader}`}>
-      <div className="home-readers" role="tablist">
+      {!people && <div className="home-readers" role="tablist">
         {(['human', 'agent'] as Reader[]).map((r) => (
           <button key={r} data-ui role="tab" aria-selected={r === reader} className={r === reader ? 'chosen' : ''} onClick={() => setReader(r)}>
             {r === 'human' ? 'For people' : 'For bots'}
           </button>
         ))}
-      </div>
+      </div>}
       {reader === 'human' ? (
         <GoContext.Provider value={onGo}>{page === 'home' ? <HomeCards mobile={mobile} /> : <Markdown text={text} />}</GoContext.Provider>
       ) : (

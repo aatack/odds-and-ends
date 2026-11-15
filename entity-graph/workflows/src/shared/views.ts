@@ -16,7 +16,7 @@ export const DISPLAYS: { id: Display; label: string }[] = [
   { id: 'comments', label: 'Comments' },
   { id: 'notes', label: 'Notes' },
   { id: 'split', label: 'Split' },
-  { id: 'assignments', label: 'Assignments' },
+  { id: 'assignments', label: 'Inbox' },
   { id: 'pins', label: 'Pins' },
 ]
 

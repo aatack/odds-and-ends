@@ -304,14 +304,16 @@ indented tree with ids, cut at 100 lines with the ids to ask for the rest; a run
 
 ## The search page
 
-**Home** (the left pane's first page, `kind: 'home'`), **Integrations** and **Types** each open on a guide:
+**Help** (the left pane's first page, `kind: 'home'`), **Integrations** and **Types** each open on a guide:
 `guide(page, reader)` in `shared/paradigm.ts`, in sections written once for two readers (`GuideDoc.tsx`). *For people*
 is markdown that draws a link to `#<page>` as a button that goes there (`#next` does Next; `GoContext` in
 `Markdown.tsx`) and `code` as keys; *For bots* is the raw markdown, which Copy copies and the `paradigm` tool answers
 (`page`: home, integrations or types). Home's is `PARADIGM`, the MCP server's instructions. A change to the bots' text
-is a change to what bots are told. **Assignments** (Ctrl+L, the items view, or nothing on the stack) is the person signed in's own item, shown as any item is
-(`selected` in `useWorkflows` is them): its title is their name, it opens on their Assignments (the finder: see The
-finder, under UI), and its header, right pane and views are every item's. Only Home's finder makes topics with Tab. A bot's or another person's home is their item. There are no configurable sections
+is a change to what bots are told. **Inbox** (Ctrl+L, the items view, or nothing on the stack: signing in empties the
+stack, so it is where a person lands) is the person signed in's own item, shown as any item is
+(`selected` in `useWorkflows` is them): its title is their name, it opens on their Inbox (the `assignments` display: the finder: see The
+finder, under UI), and its header, right pane and views are every item's. Your own Inbox has a Help link above the
+finder; with nothing open assigned to you, Help's cards instead (`GuideDoc` with `people`: no toggle). Only Home's finder makes topics with Tab. A bot's or another person's home is their item. There are no configurable sections
 any more: an older build's `search` item (its `sections`) is left out on load, as `widget` and `process` are.
 
 ## Integrations
@@ -394,9 +396,9 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
 - **Views.** Every item, whatever its type, has the same views, chosen from its header (pressed anywhere but a button: `viewMenu`) and
   kept as its `display` value; without one, its type's (`DISPLAY` in `shared/views.ts`): **Focus** (its type's own: a
   file itself, a bot's settings and runs (`BotView`), anything else's details), **Comments** (its chat: any item can
-  be commented in), **Notes** (its tree: any item can have notes), **Assignments** (what is assigned to it, then what
+  be commented in), **Notes** (its tree: any item can have notes), **Inbox** (`assignments`: what is assigned to it, then what
   it owns, and so on: the finder for that item; a person's or bot's home), and **Debug** (pushed, the same
-  for everything). People and bots open on Assignments; topics and scripts on Comments; the rest on Focus.
+  for everything). People and bots open on Inbox; topics and scripts on Comments; the rest on Focus.
 - **The same design rules as entity-graph:** no motion, no pointer cursor,
   restrained colour, tone rather than borders. Tailwind v4 provides the tokens.
   The app's own CSS (`styles.css`) sits in `@layer components`, so the
@@ -414,7 +416,7 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
   (`DebugView`) shows the item as egdb holds it (`Engine.inspect`): its id, who made it and when (who set its
   `type`), its values (a comment's are just `type` and `text`), and its links, each with when and by whom. A new kind of view is a new `kind`.
 - **Three columns, the same for every view** (on a desktop; a phone has the middle alone, and its menu at the top
-  right). **Left** (`SideNav`): the pages (Home, Bots, with how many are working, Integrations, Types, MCP, Phone
+  right). **Left** (`SideNav`): the pages (Help, Inbox, Bots, with how many are working, Integrations, Types, MCP, Phone
   (only in the app), Edit log), views on the stack like any other; below them, a menu with Sign out, Close source and
   the look (style, mode, serif). **Middle**: the view, under its header: Back, the item as its pill, and Next; pressed
   anywhere else, an item's header opens its views (and Debug, and Rename for a topic). **Right** (`side-pane`): for an

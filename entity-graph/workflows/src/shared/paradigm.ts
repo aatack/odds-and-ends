@@ -1,4 +1,4 @@
-// How the app works: a guide for each page that has one (Home, Integrations, Types), each in sections, written once
+// How the app works: a guide for each page that has one (Help, Integrations, Types), each in sections, written once
 // for two readers. A person reads it on the page, as markdown, with buttons to the places it names and the keys that
 // do each thing. An agent is told the tool calls instead: Home's is the MCP server's instructions, and the `paradigm`
 // action answers any of them, as the page's *For bots* shows it and its Copy copies it.
@@ -61,7 +61,7 @@ New work comes into the loop from outside: see *Start something new*.`,
       body: say(
         `Press [Next](#next), or \`Ctrl+Enter\`. It opens the item you have had longest.
 
-Your whole list is in [Assignments](#items) (\`Ctrl+L\`).`,
+Your whole list is in [Inbox](#items) (\`Ctrl+L\`).`,
         `Items assigned to you are your list.
 
 - The app runs you on one topic at a time from your list. Your prompt gives its id and what is new in it. Read it with get_item.
@@ -87,7 +87,7 @@ A topic has three places to read:
 - **Notes**: a tree of topics: what it knows now. A plan, a checklist, a write-up.
 - **Pins**: the items that help you act: a pull request, a link, a file, a split-off topic, where it came from.
 
-Each item opens in one **view**: **Comments**, **Notes**, **Split** (notes and comments side by side), **Focus** (the item itself: a file, a pull request, a Slack thread), **Assignments** (for a person or bot) or **Pins**. Its \`display\` sets the view; if none, its type does. get_item with \`size: focus\` reads it as its view shows it. set_value \`display\` changes it for everyone.
+Each item opens in one **view**: **Comments**, **Notes**, **Split** (notes and comments side by side), **Focus** (the item itself: a file, a pull request, a Slack thread), **Inbox** (\`assignments\`: a person's or bot's list) or **Pins**. Its \`display\` sets the view; if none, its type does. get_item with \`size: focus\` reads it as its view shows it. set_value \`display\` changes it for everyone.
 
 Links, pull requests, files, Slack messages and channels, bots, scripts and people can all be pinned or added. The types guide (paradigm with \`page: types\`) explains each; item_types gives their params.`,
       ),
@@ -146,7 +146,7 @@ Assign with the assign action, or \`assign\` in your update (list_people, list_b
       body: say(
         `New work joins the loop from outside.
 
-- In [Assignments](#items), type a title and press \`Tab\`.
+- In [Inbox](#items), type a title and press \`Tab\`.
 - Or split off work in a chat.
 
 Give it to someone, and it is in the loop.`,
@@ -169,7 +169,7 @@ Give it to someone, and it is in the loop.`,
 | --- | --- |
 | \`Ctrl+Enter\` | Next |
 | \`Ctrl+Shift+Enter\` | Close, then Next |
-| \`Ctrl+L\` | Assignments |
+| \`Ctrl+L\` | Inbox |
 | \`Ctrl+W\` | Back |
 | Right-click | Act on any item |`,
         `These fit no step yet. Each will move into a step, or out of the app.
@@ -190,7 +190,7 @@ function home(reader: Reader): string {
 
 function integrations(say: Say): string {
   return `${say(
-  'This guide is part of step 4 on [Home](#home), *Hand it on*. Bots and scripts use these integrations to watch and act outside the app: for example, a script that waits for a pull request to merge.',
+  'This guide is part of step 4 on [Help](#home), *Hand it on*. Bots and scripts use these integrations to watch and act outside the app: for example, a script that waits for a pull request to merge.',
   "This guide is part of step 4 of the paradigm, *Hand it on*. Bots and scripts use these integrations to watch and act outside the app: for example, a script that waits for a pull request to merge.",
 )}
 
@@ -219,7 +219,7 @@ ${say(
 ## Slack
 
 Read only: the app never posts. It reads with a person's user token, one per workspace. ${say(
-  `Paste a Slack message's link into an empty chat input, or write it in a note, and it is pulled in as a **slack_message**, shown as Slack shows it, with its thread. A **slack_channel** is a channel over a stretch of time. Channels you follow show on your [Assignments](#items).`,
+  `Paste a Slack message's link into an empty chat input, or write it in a note, and it is pulled in as a **slack_message**, shown as Slack shows it, with its thread. A **slack_channel** is a channel over a stretch of time. Channels you follow show on your [Inbox](#items).`,
   `A Slack link in a person's note becomes a **slack_message** item by itself; add one with add_items (its link, or channel and ts), or a **slack_channel** (a channel from a time).
 - Reading: slack_workspaces, slack_channels, slack_message, slack_messages, slack_messages_around, slack_channel_history, slack_thread, slack_replies, slack_search.`,
 )}
@@ -242,7 +242,7 @@ The same app, on your phone, over Tailscale: set it up on [Phone](#phone).`,
 
 function types(say: Say): string {
   return `${say(
-  'This guide is part of step 2 on [Home](#home), *Read what you need*. It tells you about each type of item that you can find in a topic, or pinned beside it.',
+  'This guide is part of step 2 on [Help](#home), *Read what you need*. It tells you about each type of item that you can find in a topic, or pinned beside it.',
   'This guide is part of step 2 of the paradigm, *Read what you need*. It tells you about each type of item that you can find in a topic, or pinned beside it.',
 )}
 
