@@ -368,7 +368,7 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
 - **Two kinds of form.**
   - The forms used all day are condensed: the new-item form, and the chat input
     (`Composer`: one growing line, its preset's icon and hint, Tab between presets,
-    Enter to send, Ctrl+Enter twice to close the topic; what is typed is kept per item in
+    Enter to send; what is typed is kept per item in
     `draftsAtom`, in local storage, until it is sent). Keep them tight.
   - Everything else (settings) uses `SchemaForm`, through
     `Form` in `forms.tsx`, which adds the app's own editors (`secret` for tokens).
@@ -421,7 +421,7 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
   whole width fills it (`view-body fill`: a file, a bot, a link, whose focus is the page itself,
   `LinkFocus`: in the app a locked-down webview in the `persist:links` session, top-level as in a browser so sign-ins
   work and last, its user agent without Electron's name; on the phone a frame).
-  **Next** (a button in every header on the desktop, in the menu on the phone, and Ctrl+D)
+  **Next** (a button in every header on the desktop, in the menu on the phone, and Ctrl+Enter anywhere)
   goes to the next item assigned to you that you haven't looked at in the last half hour, never the one on screen.
 - **The items view** (`ItemsList`) is what shows when the stack is empty, and
   Ctrl+L puts it on top (or, when it is already showing, puts the cursor in its
@@ -468,7 +468,8 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
   There is no separate blockers panel. Agents are told that what should show
   in the chat must be an item in the topic.
 - **The app never moves on by itself.** Whatever the human does to the topic on screen (sends, approves, closes,
-  hands on) leaves it on screen; they press Next (or Ctrl+D) when they are ready. Moving on automatically when a topic
+  hands on) leaves it on screen; they press Next (or Ctrl+Enter) when they are ready; Ctrl+Shift+Enter closes the item
+  on screen, then is Next. Both are caught in the capture phase (App.tsx), before a text box's own Enter. Moving on automatically when a topic
   closed confused people (and, misfiring, stopped voice recordings), so it was taken out.
 - **A view's title opens its item's menu** when right-clicked: Open, Debug, Rename (for the topic on
   screen: its first line becomes a text box, `renameAtom`) and its actions. `[id]()` references in text (topics, bots,

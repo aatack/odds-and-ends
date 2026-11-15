@@ -120,7 +120,7 @@ The text uses ASD-STE100 Simplified Technical English.
   own and do not have.
 - Use the menu at the top right of the search page to see the search page of
   other people or bots.
-- Next (Ctrl+D) shows the next item that you have, and that nothing blocks.
+- Next (Ctrl+Enter) shows the next item that you have, and that nothing blocks.
   It does not show the item on the screen. It does not show items that you
   looked at in the last 30 minutes.
 - The search page and every item picker start with History: the items that

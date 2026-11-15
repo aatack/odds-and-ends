@@ -155,7 +155,7 @@ export function App({ mobile, onSignOut, onCloseSource }: { mobile: boolean; onS
   useEffect(() => api().onBack(back), [back])
   useEffect(() => api().onForward(forward), [forward])
   // Ctrl+L puts the items view on top of the stack; if it is already showing, it puts the cursor in its search line.
-  // Ctrl+D is Next. Ctrl+F finds in the view: the items view's own search line, or a find line over a chat.
+  // Ctrl+F finds in the view: the items view's own search line, or a find line over a chat.
   const focusSearch = useSetAtom(searchFocusAtom)
   const setFind = useSetAtom(findAtom)
   const focusFind = useSetAtom(findFocusAtom)
@@ -165,7 +165,7 @@ export function App({ mobile, onSignOut, onCloseSource }: { mobile: boolean; onS
   const viewKey = JSON.stringify(items.view)
   useEffect(() => setFind(null), [viewKey, setFind])
   const showingItems = !items.view || items.view.kind === 'items'
-  const { next } = items
+  const { next, selected } = items
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!e.ctrlKey || e.altKey || e.shiftKey || e.metaKey) return
@@ -174,9 +174,6 @@ export function App({ mobile, onSignOut, onCloseSource }: { mobile: boolean; onS
         e.preventDefault()
         if (showingItems) focusSearch((n) => n + 1)
         else open({ kind: 'items' })
-      } else if (key === 'd') {
-        e.preventDefault()
-        void next()
       } else if (key === 'f') {
         e.preventDefault()
         if (showingItems) focusSearch((n) => n + 1)
@@ -188,7 +185,23 @@ export function App({ mobile, onSignOut, onCloseSource }: { mobile: boolean; onS
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [open, next, showingItems, focusSearch, canFind, setFind, focusFind, act, items.selected])
+  }, [open, showingItems, focusSearch, canFind, setFind, focusFind])
+  // Ctrl+Enter is Next; Ctrl+Shift+Enter closes the item on screen (takes off its owner and assignees), then is Next.
+  // Caught before anything else sees the key (the capture phase), so a text box's own Enter (send, open) never runs too.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Enter' || !e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return
+      e.preventDefault()
+      e.stopPropagation()
+      const closing = e.shiftKey ? selected : null
+      void (async () => {
+        if (closing) await act(() => api().close(closing))
+        await next()
+      })()
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [next, act, selected])
   // `[itemId]()` in any text is drawn as the pill of the item it refers to; `[botId]()` and `[username]()` as the bot's or person's.
   const byId = useMemo(() => new Map(items.overview.items.map((i) => [i.id, i])), [items.overview.items])
   const { bots, users } = items.overview
@@ -685,7 +698,7 @@ function ViewHeader(props: {
         </h1>
       )}
       <div className="buttons">
-        <IconButton title="Next (Ctrl+D): the next thing assigned to you that you haven't looked at in the last half hour" onClick={() => void w.next()}>
+        <IconButton title="Next (Ctrl+Enter; Ctrl+Shift+Enter closes this first): the next thing assigned to you that you haven't looked at in the last half hour" onClick={() => void w.next()}>
           <SkipForward className="size-[17px]" />
         </IconButton>
         {props.onPanel && (
@@ -826,7 +839,6 @@ function ItemView(props: { detail: ItemDetail; catalog: Catalog; act: Act; onOpe
             key={item.id}
             draftKey={item.id}
             catalog={catalog}
-            onResolve={() => void act(() => api().close(item.id))}
             mention={{ items: w.overview.items.filter((i) => i.id !== item.id), recent: w.recent }}
             assignees={likeliest(detail, w.overview)}
             defaults={defaultActions(detail, w.overview).map((d) => ({ ...d, run: () => act(d.run) }))}

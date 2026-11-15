@@ -22,8 +22,7 @@ const lastSentences = (text: string): string => {
  * to wait on…); with nothing typed, the choices are instead the default actions
  * (defaultActions.ts: assign to the last bot, wait for Slack, snooze). The icon, for what Enter
  * would do now, is in the top left; Tab and Shift+Tab step through the choices,
- * and Enter sends. Ctrl+Enter twice resolves the item: the first press only
- * asks, in the hint, and any other key takes it back. What is typed is kept, by
+ * and Enter sends (Ctrl+Enter is the app's Next, App.tsx). What is typed is kept, by
  * `draftKey`, until it is sent. An `@` typed at the start of a word opens the
  * finder, bots first; what is picked (or made, with Tab) takes the `@`'s place
  * as a reference, `[id]()` (TextInput). A bot referred to in a note is handed the task as it
@@ -33,7 +32,6 @@ export function Composer({
   catalog,
   draftKey,
   onSend,
-  onResolve,
   mention,
   assignees,
   defaults,
@@ -42,7 +40,6 @@ export function Composer({
   catalog: Catalog
   draftKey: string
   onSend: (preset: string, text: string) => Promise<boolean>
-  onResolve: () => void
   /** What `@` picks from, and how it makes a new item. */
   mention: { items: Item[]; recent: Recent }
   /** Who `@` offers first (bots and people), the likeliest first. */
@@ -64,7 +61,6 @@ export function Composer({
     const t = setInterval(sweep, 60_000)
     return () => clearInterval(t)
   }, [setDrafts])
-  const [resolving, setResolving] = useState(false)
   const box = useRef<HTMLTextAreaElement>(null)
   // With nothing typed, the choices are the default actions; else the presets.
   const empty = !text.trim() && defaults.length > 0
@@ -132,15 +128,7 @@ export function Composer({
             if (!text && value === '/') return setRunningTool(true)
             setText(value)
           }}
-          onBlur={() => setResolving(false)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey) {
-              e.preventDefault()
-              if (resolving) onResolve()
-              setResolving(!resolving)
-              return
-            }
-            if (!['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) setResolving(false)
             if (e.key === 'Tab') {
               e.preventDefault()
               setAt((at + (e.shiftKey ? -1 : 1) + choices.length) % choices.length)
@@ -154,10 +142,6 @@ export function Composer({
         {recorder.on || recorder.error ? (
           <span className={`hint recording ${recorder.error ? 'error-text' : ''}`}>
             {recorder.error ?? (recorder.hearing ? lastSentences(recorder.hearing) : <b>Listening…</b>)}
-          </span>
-        ) : resolving ? (
-          <span className={`hint ${text ? 'below' : ''}`}>
-            <b>Close?</b> — press Ctrl+Enter again to close this topic
           </span>
         ) : (
           !text && (

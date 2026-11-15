@@ -39,7 +39,7 @@ Each part of the app helps with one of these four steps:
 An item is your turn when it is assigned to you. All the items assigned to you are your list.
 
 ${say(
-  `Press [Next](#next) (\`Ctrl+D\`) to open the next item on your list. Next starts with the item that you have had for the longest time. It skips the items that you looked at in the last 30 minutes.
+  `Press [Next](#next) (\`Ctrl+Enter\`) to open the next item on your list. Next starts with the item that you have had for the longest time. It skips the items that you looked at in the last 30 minutes.
 
 To see your full list, open [Assignments](#items) (\`Ctrl+L\`). It shows the items assigned to you first. Then it shows the items that you own, and the items pinned to you.`,
   `The app runs you on one topic at a time, from your list. Your prompt gives the topic's id, and tells you what is new in it since your last run. Read the topic with get_item.
@@ -139,7 +139,7 @@ The app runs the bots and scripts that the person signed in owns, and the ones t
 **Owners.** Each topic, bot and script has an owner. The owner is the person who made it, or else the owner of the item it is in. The owner gets the item back when a bot lets go of it.${say('', ' The owner is an `owns` link. set_owner changes it.')}
 
 **Close it** when there is nothing more to do. ${say(
-  `Press *Close* in its right pane, or press \`Ctrl+Enter\` two times in its chat.`,
+  `Press *Close* in its right pane, or press \`Ctrl+Shift+Enter\`, which then goes to the next item.`,
   `Use close_item, only when a person asks.`,
 )} Closing removes its owner and all its assignees: a topic is then no task. Nothing in it changes, nor a checkbox. A closed bot or script has no owner, so nothing runs it. ${say(
   `*Reopen* opens it again, and makes you its owner and assignee.`,
@@ -158,14 +158,14 @@ ${say(
 
 | Keys | What they do |
 | --- | --- |
-| \`Ctrl+D\` | [Next](#next): the next item on your list |
+| \`Ctrl+Enter\` | [Next](#next): the next item on your list |
+| \`Ctrl+Shift+Enter\` | Close the item on screen, then Next |
 | \`Ctrl+L\` | [Assignments](#items); press again for its search line |
 | \`Ctrl+F\` | Find in the view |
 | \`Ctrl+W\`, \`Alt+Left\` | Back |
 | \`Alt+Right\` | Forward |
 | \`Enter\` | Send what you typed in a chat |
 | \`Tab\` | Change what the chat adds |
-| \`Ctrl+Enter\` two times | Close the topic |
 | Right-click | Open, copy, pin, assign, or act on any item |`,
   `- activity_log and edit_log show what has happened.
 - settings lists the app's settings that bots can change (for example, how many bots and scripts run at one time, or the GitHub default repo). set_setting changes one. Secrets, and how people reach the app, are not in the list.`,
