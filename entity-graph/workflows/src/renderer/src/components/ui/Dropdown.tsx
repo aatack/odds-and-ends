@@ -98,19 +98,22 @@ export function Dropdown({
 
 export function DropdownItem({
   active = false,
+  disabled = false,
   onClick,
   children,
 }: {
   active?: boolean
+  disabled?: boolean
   onClick: () => void
   children: ReactNode
 }): React.JSX.Element {
   return (
     <button
       className={cn(
-        'w-full px-3 py-1.5 text-left text-[13px] hover:bg-gray-100/70 focus:outline-none',
+        'w-full px-3 py-1.5 text-left text-[13px] hover:bg-gray-100/70 focus:outline-none disabled:text-gray-400 disabled:hover:bg-transparent',
         active ? 'font-medium text-brand-700' : 'text-gray-700',
       )}
+      disabled={disabled}
       onClick={onClick}
     >
       {children}

@@ -383,9 +383,6 @@ button[data-ui].corner-button { left: 16px; width: 36px; height: 36px; padding: 
 .menu.menu-sub { position: absolute; top: -4px; left: calc(100% + 4px); min-width: 160px; }
 .menu.menu-sub.leftward { left: auto; right: calc(100% + 4px); }
 .item-menu { min-width: 180px; }
-.menu-selects { display: flex; flex-direction: column; gap: 4px; padding: 6px 10px; border-top: 1px solid var(--line); margin-top: 4px; }
-.menu-selects label { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--muted); }
-.menu-selects select { font: inherit; color: var(--ink); background: var(--color-gray-100); border: none; border-radius: 5px; padding: 3px 6px; }
 .menu-choices { display: flex; flex-wrap: wrap; gap: 2px; padding: 0 6px 4px; max-width: 260px; }
 .menu .menu-choices button { width: auto; padding: 3px 7px; font-size: 12px; border-radius: 5px; }
 .menu .menu-choices button.chosen { background: var(--color-gray-300); color: var(--ink); }
@@ -533,8 +530,8 @@ button[data-ui].link.item-ref .icon { width: 13px; height: 13px; align-self: cen
 .app-menu.mobile button[data-ui].corner-button { left: auto; right: max(8px, env(safe-area-inset-right)); width: 40px; height: 40px; border-radius: 20px; }
 .app-menu.mobile .app-menu-list { left: 8px; right: 8px; top: calc(max(8px, env(safe-area-inset-top)) + 48px); bottom: auto; max-height: calc(100dvh - 80px); overflow-y: auto; }
 .app-menu.mobile .menu button { padding: 12px; }
+.app-menu.mobile .menu .menu-choices button { padding: 6px 10px; }
 .app-menu.mobile .menu-status { max-width: 50vw; }
-.app-menu.mobile .menu-selects select { font-size: 16px; padding: 6px 8px; }
 .app.mobile button[data-ui].back { padding: 10px; }
 .app.mobile .view-header .buttons { gap: 2px; }
 .app.mobile .view-header .buttons button { min-width: 40px; min-height: 40px; }

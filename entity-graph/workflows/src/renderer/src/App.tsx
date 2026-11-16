@@ -148,6 +148,8 @@ function useUndoKeys(act: (fn: () => Promise<unknown>) => Promise<void>) {
 export function App({ mobile, onSignOut, onCloseSource }: { mobile: boolean; onSignOut: () => void; onCloseSource: () => void }) {
   const items = useWorkflows()
   usePaste(items.act)
+  const look = useAtomValue(appearanceAtom)
+  useEffect(() => applyAppearance(look), [look])
   useUndoKeys(items.act)
   // Ctrl+W, Alt+Left and Ctrl+Shift+Tab (sent by the main process) take the top view off the stack; Alt+Right and Ctrl+Tab put it back.
   const { back, forward, open } = items
@@ -264,9 +266,7 @@ const PAGES: { kind: 'home' | 'items' | 'bots' | 'integrations' | 'types' | 'mcp
 function SideNav({ onSignOut, onCloseSource }: { onSignOut: () => void; onCloseSource: () => void }) {
   const w = useItems()
   const busy = w.overview.bots.filter((b) => b.runId).length
-  const [look, setLook] = useAtom(appearanceAtom)
   const source = useAtomValue(sourceAtom)
-  useEffect(() => applyAppearance(look), [look])
   const at = w.view?.kind ?? 'items'
   return (
     <nav className="side-nav">
@@ -291,30 +291,7 @@ function SideNav({ onSignOut, onCloseSource }: { onSignOut: () => void; onCloseS
           </button>
         )}
       >
-        {(close) => (
-          <>
-            <DropdownItem
-              onClick={() => {
-                close()
-                onSignOut()
-              }}
-            >
-              Sign out <span className="menu-status">{w.overview.me.name}</span>
-            </DropdownItem>
-            <DropdownItem
-              onClick={() => {
-                close()
-                onCloseSource()
-              }}
-            >
-              {inBrowser ? 'Disconnect' : 'Close source'} <span className="menu-status">{source}</span>
-            </DropdownItem>
-            <DropdownSeparator />
-            <Choices label="Style" options={THEMES} value={look.theme} set={(theme) => setLook({ ...look, theme })} />
-            <Choices label="Mode" options={MODES} value={look.mode} set={(mode) => setLook({ ...look, mode })} />
-            <Choices label="Serif" options={SERIFS} value={look.serif} set={(serif) => setLook({ ...look, serif })} />
-          </>
-        )}
+        {(close) => <MenuOptions close={close} onSignOut={onSignOut} onCloseSource={onCloseSource} />}
       </Dropdown>
     </nav>
   )
@@ -370,14 +347,55 @@ function Choices<T extends string>({ label, options, value, set }: { label: stri
   )
 }
 
-/** On a phone, the button at the top right, clear of the chat input: the pages, who is signed in, and on which source. */
+/**
+ * The app's menu, the same on a desktop (the left pane's, under who is signed in) and a phone (`AppMenu`, which lists
+ * the pages in it, under Undo and Redo): Undo and Redo, doing what Ctrl+Z and Ctrl+Shift+Z do (`useUndoKeys`) and greyed out while the
+ * window's egdb has nothing for them; who is signed in and on which source, to leave either; and how the app looks.
+ */
+function MenuOptions({ close, onSignOut, onCloseSource, pages }: { close: () => void; onSignOut: () => void; onCloseSource: () => void; pages?: ReactNode }) {
+  const w = useItems()
+  const [look, setLook] = useAtom(appearanceAtom)
+  const source = useAtomValue(sourceAtom)
+  const egdb = useEgdb()
+  const can = useUndo()
+  const then = (fn: () => void) => () => {
+    close()
+    fn()
+  }
+  return (
+    <>
+      <DropdownItem disabled={can.undo === 0} onClick={then(() => void w.act(async () => void (await egdb.undo())))}>
+        Undo
+      </DropdownItem>
+      <DropdownItem disabled={can.redo === 0} onClick={then(() => void w.act(async () => void (await egdb.redo())))}>
+        Redo
+      </DropdownItem>
+      <DropdownSeparator />
+      {pages && (
+        <>
+          {pages}
+          <DropdownSeparator />
+        </>
+      )}
+      <DropdownItem onClick={then(onSignOut)}>
+        Sign out <span className="menu-status">{w.overview.me.name}</span>
+      </DropdownItem>
+      <DropdownItem onClick={then(onCloseSource)}>
+        {inBrowser ? 'Disconnect' : 'Close source'} <span className="menu-status">{source}</span>
+      </DropdownItem>
+      <DropdownSeparator />
+      <Choices label="Style" options={THEMES} value={look.theme} set={(theme) => setLook({ ...look, theme })} />
+      <Choices label="Mode" options={MODES} value={look.mode} set={(mode) => setLook({ ...look, mode })} />
+      <Choices label="Serif" options={SERIFS} value={look.serif} set={(serif) => setLook({ ...look, serif })} />
+    </>
+  )
+}
+
+/** On a phone, the button at the top right, clear of the chat input: the pages (there is no left pane), then the app's menu. */
 function AppMenu({ mobile, onSignOut, onCloseSource }: { mobile: boolean; onSignOut: () => void; onCloseSource: () => void }) {
   const w = useItems()
   const [open, setOpen] = useState(false)
   const busy = w.overview.bots.filter((b) => b.runId).length
-  const [look, setLook] = useAtom(appearanceAtom)
-  const source = useAtomValue(sourceAtom)
-  useEffect(() => applyAppearance(look), [look])
   // Anywhere new (Back, Next, the phone's own Back) closes it.
   useEffect(() => setOpen(false), [w.views])
   useEffect(() => {
@@ -390,70 +408,30 @@ function AppMenu({ mobile, onSignOut, onCloseSource }: { mobile: boolean; onSign
     w.open(view)
     setOpen(false)
   }
-  // A phone has no Ctrl+Z: Undo and Redo come first here, doing what the keys do (`useUndoKeys`). Both always show,
-  // greyed out while the window's egdb has nothing for them, so they can be found before there is.
-  const egdb = useEgdb()
-  const can = useUndo()
-  const undo = (redo: boolean) => {
-    setOpen(false)
-    void w.act(async () => void (await (redo ? egdb.redo() : egdb.undo())))
-  }
   return (
     <div className={`app-menu ${mobile ? 'mobile' : ''}`} onMouseDown={(e) => e.stopPropagation()}>
       {open && (
         <div className="menu app-menu-list">
-          <button disabled={can.undo === 0} onClick={() => undo(false)}>Undo</button>
-          <button disabled={can.redo === 0} onClick={() => undo(true)}>Redo</button>
-          <button onClick={() => go({ kind: 'home' })}>Help</button>
-          <button onClick={() => go({ kind: 'items' })}>Inbox</button>
-          <button onClick={() => go({ kind: 'bots' })}>
-            Bots <span className="menu-status">{busy} of {w.overview.bots.length} working</span>
-          </button>
-          <button onClick={() => go({ kind: 'integrations' })}>Integrations</button>
-          <button onClick={() => go({ kind: 'types' })}>Types</button>
-          <button onClick={() => go({ kind: 'mcp' })}>MCP</button>
-          {/* Only here: the phone may not change how it is reached. */}
-          {!inBrowser && <button onClick={() => go({ kind: 'phone' })}>Phone</button>}
-          <button onClick={() => go({ kind: 'log' })}>Edit log</button>
-          <button onClick={onSignOut}>
-            Sign out <span className="menu-status">{w.overview.me.name}</span>
-          </button>
-          <button onClick={onCloseSource} title={source ?? undefined}>
-            {inBrowser ? 'Disconnect' : 'Close source'} <span className="menu-status">{source}</span>
-          </button>
-          {/* For now, while a style is chosen: one dropdown each. */}
-          <div className="menu-selects">
-            <label>
-              Style
-              <select value={look.theme} onChange={(e) => setLook({ ...look, theme: e.target.value as typeof look.theme })}>
-                {THEMES.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Mode
-              <select value={look.mode} onChange={(e) => setLook({ ...look, mode: e.target.value as typeof look.mode })}>
-                {MODES.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Serif
-              <select value={look.serif} onChange={(e) => setLook({ ...look, serif: e.target.value as typeof look.serif })}>
-                {SERIFS.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
+          <MenuOptions
+            close={() => setOpen(false)}
+            onSignOut={onSignOut}
+            onCloseSource={onCloseSource}
+            pages={
+              <>
+                <button onClick={() => go({ kind: 'home' })}>Help</button>
+                <button onClick={() => go({ kind: 'items' })}>Inbox</button>
+                <button onClick={() => go({ kind: 'bots' })}>
+                  Bots <span className="menu-status">{busy} of {w.overview.bots.length} working</span>
+                </button>
+                <button onClick={() => go({ kind: 'integrations' })}>Integrations</button>
+                <button onClick={() => go({ kind: 'types' })}>Types</button>
+                <button onClick={() => go({ kind: 'mcp' })}>MCP</button>
+                {/* Only here: the phone may not change how it is reached. */}
+                {!inBrowser && <button onClick={() => go({ kind: 'phone' })}>Phone</button>}
+                <button onClick={() => go({ kind: 'log' })}>Edit log</button>
+              </>
+            }
+          />
         </div>
       )}
       <button data-ui className="corner-button" title="Menu" aria-label="Menu" onClick={() => setOpen(!open)}>
