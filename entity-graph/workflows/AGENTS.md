@@ -508,7 +508,9 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
   Its header has no Delete.
 - **Every item has a right-click menu** (`useItemMenu`, `ItemMenu`), the same for every type, in sections; a row with
   a submenu does its own thing when pressed and shows the submenu on hover. **Open** (its focus; hover: Comments,
-  Notes, Assignments, Debug, Edit log; a view picked is kept as its `display`), Rename for the topic on screen, and
+  Notes, Assignments, Debug, Edit log; a view picked is kept as its `display`), **Edit** where what was pressed can be
+  edited in place (`useItemMenu(id, edit)`: a topic's bubble in a chat becomes a text box, Enter or leaving it saves,
+  Escape doesn't; a note in a tree, as `e`), Rename for the topic on screen, and
   **Copy** (its card text; hover: pill, card or focus text, as bots read it (`viewText`), or its id). Then the
   links: **Pin to**, **Assign to**, **Set owner**, each pressed opening Choose… (the picker, a multiselect but for the
   owner) and on hover offering a few suggestions (for pins, the item on screen and what was viewed lately; for people,

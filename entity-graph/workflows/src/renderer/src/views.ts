@@ -54,8 +54,11 @@ export const sameView = (a: View | undefined, b: View): boolean =>
 /** Bumped to put the cursor in the items view's search line (Ctrl+L, when that view is already showing). */
 export const searchFocusAtom = atom(0)
 
-/** The right-click menu on an item, while it is open: where, and for which item. */
-export const menuAtom = atom<{ x: number; y: number; id: string } | null>(null)
+/**
+ * The right-click menu on an item, while it is open: where, and for which item; and, if what was pressed can be edited
+ * where it is (a comment in a chat, a note in a tree), how to start editing it there (the menu's Edit).
+ */
+export const menuAtom = atom<{ x: number; y: number; id: string; edit?: () => void } | null>(null)
 
 /** The task whose title is being renamed in its view's header, as the item menu's Rename asks. */
 export const renameAtom = atom<string | null>(null)

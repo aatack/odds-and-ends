@@ -146,6 +146,13 @@ export function NotesView(props: { info: ItemInfo; tasks: Item[]; recent: Recent
     setCollapsed(selected.id, false)
     setEdit({ mode: 'create', path: selected.path, draft: '', values })
   }
+  /** Edits a note's words where it is (`e`, or Edit in its menu), writing what was being typed elsewhere first. */
+  const startEdit = (r: Row) => {
+    if (r.info.type !== 'topic') return
+    if (editRef.current && !same(editRef.current.path, r.path)) commit()
+    select(r.path)
+    setEdit({ mode: 'edit', path: r.path, draft: textOf(r.info) })
+  }
   const commit = () => {
     const e = editRef.current
     if (!e) return
@@ -238,7 +245,7 @@ export function NotesView(props: { info: ItemInfo; tasks: Item[]; recent: Recent
     else if (k === 'End') run(() => select(rows[rows.length - 1].path))
     else if (k === 'ArrowLeft') run(() => selected.hasKids && setCollapsed(selected.id, true))
     else if (k === 'ArrowRight') run(() => setCollapsed(selected.id, false))
-    else if (k === 'e') run(() => selected.info.type === 'topic' && setEdit({ mode: 'edit', path: selected.path, draft: textOf(selected.info) }))
+    else if (k === 'e') run(() => startEdit(selected))
     else if (k === 'Enter') run(() => startCreate())
     else if (k === '/') run(() => startCreate({ section: true }))
     else if (k === '?') run(() => startCreate({ open: true }))
@@ -314,7 +321,7 @@ export function NotesView(props: { info: ItemInfo; tasks: Item[]; recent: Recent
           }}
           onClick={() => select(r.path)}
           onDoubleClick={() => r.info.type !== 'topic' && r.id !== root && onOpen(r.id)}
-          {...menu(r.id)}
+          {...menu(r.id, r.info.type === 'topic' ? () => startEdit(r) : undefined)}
         >
           <span
             className="note-mark"

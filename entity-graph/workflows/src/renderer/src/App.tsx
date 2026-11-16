@@ -863,7 +863,7 @@ function ItemView(props: { detail: ItemDetail; catalog: Catalog; act: Act; onOpe
       {!bare && <FindLine />}
       <div className="chat-scroll" ref={scroller}>
         {short && !bare && <h2 className="chat-title">{item.title}</h2>}
-        <Chat detail={detail} overview={w.overview} catalog={catalog} act={act} onOpen={onOpen} mobile={mobile} />
+        <Chat detail={detail} overview={w.overview} catalog={catalog} act={act} onOpen={onOpen} mentions={{ items: w.overview.items, recent: w.recent, bots: everyone(w.overview) }} mobile={mobile} />
         {w.loading && !bare && !detail.children.length && <div className="chat-note muted">Loading…</div>}
       </div>
       <Assignees item={item} overview={w.overview} onOpen={onOpen} />

@@ -13,14 +13,17 @@ import { itemText } from './itemText'
 import { mnemonics } from './mnemonics'
 import { forwardAtom, HISTORY_LIMIT, menuAtom, renameAtom, sameView, viewsAtom, type View } from './views'
 
-/** What to spread on anything standing for an item, so a right-click on it opens the item menu. */
+/**
+ * What to spread on anything standing for an item, so a right-click on it opens the item menu. `edit`, given, is the
+ * menu's Edit: it starts editing the item where it is drawn.
+ */
 export function useItemMenu() {
   const setMenu = useSetAtom(menuAtom)
-  return (id: string) => ({
+  return (id: string, edit?: () => void) => ({
     onContextMenu: (e: MouseEvent) => {
       e.preventDefault()
       e.stopPropagation()
-      setMenu({ x: e.clientX, y: e.clientY, id })
+      setMenu({ x: e.clientX, y: e.clientY, id, edit })
     },
   })
 }
@@ -33,8 +36,8 @@ const SUGGESTED = 5
 /**
  * The right-click menu on an item, the same for every type, in sections. Each option underlines its access key
  * (`mnemonics`), and the keys work it as Windows' do (`menuKey`). No tooltips: they got in the way.
- * - **Open** (its focus; hover for its other views: Comments, Notes, Assignments, Debug, Edit log), and Rename for a
- *   topic on screen.
+ * - **Open** (its focus; hover for its other views: Comments, Notes, Assignments, Debug, Edit log); Edit, for what can
+ *   be edited where it was pressed (`useItemMenu`'s `edit`); and Rename for a topic on screen.
  * - **Copy** (its card, as text; hover for its pill, card, focus or id).
  * - **Links**: Pin to, Assign to and Set owner, each with suggestions, Choose… (the picker) and the links it has
  *   now, to take off.
@@ -163,6 +166,7 @@ export function ItemMenu({ act, overview, recent }: { overview: Overview; recent
         { key: 'log', label: 'Edit log', run: done(() => push({ kind: 'log', id })) },
       ],
     },
+    ...(menu.edit ? [{ key: 'edit', label: 'Edit', run: done(menu.edit) }] : []),
     // A topic on screen is renamed in its header.
     ...(info?.type === 'topic' && sameView(onScreen, { kind: 'event', id }) ? [{ key: 'rename', label: 'Rename', dynamic: true, run: done(() => setRename(id)) }] : []),
     {
