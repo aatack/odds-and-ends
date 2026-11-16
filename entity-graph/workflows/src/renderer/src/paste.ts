@@ -2,12 +2,20 @@
 //
 // - In a text box, text goes in as it is; a file is kept as a file item in no topic, and `[name](id)` goes in.
 // - Anywhere else, the nearest place that lists items (`pasteHere`: a chat, the notes, Pinned, Pinned in) around what
-//   was last pressed takes it: the backend makes what was pasted the item it looks like (`inferPasted`, the one place
-//   that says) and puts it there.
+//   was last pressed takes it: what was pasted is made the item it looks like (`inferPasted`, the one place that says)
+//   and put there, as ops through the window's egdb (`pasteOps`), so it can be undone. A file's bytes are kept by the
+//   backend first (`keepFile`).
 
 import { useEffect } from 'react'
+import { useEgdb } from 'egdb-client/react'
+import type { Egdb } from 'egdb-client'
 import type { Pasted, PasteTarget } from '../../shared/types'
 import { api } from './useWorkflows'
+import { pasteThrough } from './state/ops'
+
+/** Makes what was pasted the item it looks like and puts it at `target`, through `egdb`: answers its id. */
+export const pasteInto = (egdb: Egdb, target: PasteTarget, pasted: Pasted): Promise<string> =>
+  pasteThrough(egdb, target, pasted, (name, base64) => api().keepFile(name, base64))
 
 type Act = (fn: () => Promise<unknown>) => Promise<void>
 
@@ -30,6 +38,7 @@ let pressed: Element | null = null
 
 /** Listens for pastes on the whole document while mounted; what goes wrong is shown as `act` shows it. */
 export function usePaste(act: Act) {
+  const egdb = useEgdb()
   useEffect(() => {
     const down = (e: MouseEvent) => (pressed = e.target as Element)
     const paste = (e: ClipboardEvent) => {
@@ -42,7 +51,7 @@ export function usePaste(act: Act) {
         e.preventDefault()
         void act(async () => {
           for (const f of files) {
-            const id = await api().paste({ into: null }, await asFile(f))
+            const id = await pasteInto(egdb, { into: null }, await asFile(f))
             at.focus()
             document.execCommand('insertText', false, `[${(f.name || 'pasted').replace(/[[\]]/g, '')}](${id})`)
           }
@@ -56,8 +65,8 @@ export function usePaste(act: Act) {
       e.preventDefault()
       const target = JSON.parse(place.dataset.paste) as PasteTarget
       void act(async () => {
-        if (!files.length) await api().paste(target, { text })
-        for (const f of files) await api().paste(target, await asFile(f))
+        if (!files.length) await pasteInto(egdb, target, { text })
+        for (const f of files) await pasteInto(egdb, target, await asFile(f))
       })
     }
     document.addEventListener('mousedown', down, true)
@@ -66,5 +75,5 @@ export function usePaste(act: Act) {
       document.removeEventListener('mousedown', down, true)
       document.removeEventListener('paste', paste)
     }
-  }, [act])
+  }, [act, egdb])
 }

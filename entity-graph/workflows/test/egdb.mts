@@ -10,9 +10,11 @@ import { homedir, tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { EgdbClient, type Op } from 'egdb-client'
 import { newEgdb } from '../src/renderer/src/egdb.ts'
+import { Cache, withOptimism } from '../src/renderer/src/state/cache.ts'
+import { opsFor, pasteThrough } from '../src/renderer/src/state/ops.ts'
 import { httpApi, TOKEN_KEY } from '../src/renderer/src/transport.ts'
 import { PHONE_REFUSED } from '../src/backend/http.ts'
-import type { WorkflowsAPI } from '../src/shared/types.ts'
+import { API_METHODS, type WorkflowsAPI } from '../src/shared/types.ts'
 import { egdbServerPath, loadStore, startEgdb, storeBranch } from '../src/engine/egdb.ts'
 import { Engine } from '../src/engine/engine.ts'
 import { ITEM_TYPES } from '../src/engine/itemTypes.ts'
@@ -371,6 +373,84 @@ const file = join(dir, 'round-trip.egdb')
     assert.equal((await item(note))?.title, 'Mine', 'and in the engine')
     await phone.redo()
     assert.equal((await item(note))?.title, 'From the phone', 'and redone')
+  }
+  // The outbox's changes (api()'s send, create, close, pin…) go as ops through the window's egdb, as App sets it
+  // (`cache.writeVia`), and pastes too (`pasteThrough`): so Ctrl+Z undoes them, and the engine reads the undo back.
+  {
+    const direct = { ...Object.fromEntries(API_METHODS.map((m) => [m, (...args: unknown[]) => call(m, ...args)])), setUser: () => {} } as unknown as WorkflowsAPI
+    const win = newEgdb(() => direct, 'tester')
+    const cache = new Cache(() => direct, null)
+    const opt = withOptimism(direct, cache)
+    cache.writeVia = async (w, before) => {
+      const ops = opsFor(w, before, cache.me())
+      if (!ops) return false
+      if (ops.length) await win.write(ops)
+      return true
+    }
+    cache.setUser('tester')
+    await cache.refresh()
+    const sent = async () => {
+      for (let i = 0; i < 100 && cache.get().unsent; i++) await new Promise((r) => setTimeout(r, 20))
+      assert.equal(cache.get().unsent, 0, 'the outbox has sent it')
+    }
+    type Detail = { info: { owner: string | null; assignees?: string[] }; pins: { id: string }[]; item: { children: { id: string; params: { text?: string } }[] } }
+    const detail = async (x: string) => (await call('itemInfoDetail', x)) as Detail
+    // A task, made in a topic's chat: theirs, and pinned there, as `create` makes it.
+    const task = (await opt.create('A task', id)) as string
+    await sent()
+    let d = await detail(task)
+    assert.deepEqual([d.info.owner, d.info.assignees], ['tester', ['tester']], 'made through egdb, it is theirs')
+    assert.ok((await detail(id)).pins.some((p) => p.id === task), 'and pinned where it was made')
+    assert.equal(win.store.get(win.undoAtom).undo, 1, 'on the undo stack')
+    // Pinning, undone.
+    await cache.refresh()
+    await opt.pin(task, [raw], true)
+    await sent()
+    assert.ok((await detail(task)).pins.some((p) => p.id === raw), 'pinned')
+    assert.ok(await win.undo())
+    assert.ok(!(await detail(task)).pins.some((p) => p.id === raw), 'an undone pin is gone from the engine')
+    // A comment, undone.
+    await cache.refresh()
+    await opt.send(task, 'note', 'A comment')
+    await sent()
+    assert.deepEqual((await detail(task)).item.children.map((c) => c.params.text), ['A comment'])
+    assert.ok(await win.undo())
+    assert.deepEqual((await detail(task)).item.children.map((c) => c.params.text), [], 'an undone comment is gone')
+    // Closing, undone: its owner and who had it come back.
+    await cache.refresh()
+    cache.show(task)
+    await cache.refresh()
+    await opt.close(task)
+    await sent()
+    d = await detail(task)
+    assert.deepEqual([d.info.owner, d.info.assignees], [null, []], 'closed: nobody owns it or has it')
+    assert.ok(await win.undo())
+    d = await detail(task)
+    assert.deepEqual([d.info.owner, d.info.assignees], ['tester', ['tester']], 'an undone close gives them back')
+    // What the engine refuses is said, not written.
+    await cache.refresh()
+    const errors: string[] = []
+    cache.onError((m) => errors.push(m))
+    await opt.send(task, 'note', '   ')
+    await sent()
+    assert.deepEqual(errors, ['Not sent (“   ”): Nothing to send.'])
+    // A pasted address: its item, put in the chat; undone, it is gone.
+    const keep = (name: string, base64: string) => call('keepFile', name, base64) as Promise<{ name: string; hash: string; size: number }>
+    const url = 'https://example.com/pasted'
+    assert.equal(await pasteThrough(win, { into: task }, { text: url }, keep), url)
+    assert.deepEqual((await detail(task)).item.children.map((c) => c.id), [url], 'a paste is in the chat')
+    assert.ok(await win.undo())
+    assert.equal(((await call('items', [url])) as unknown[]).length, 0, 'an undone paste is gone')
+    // Pasted again where it sits already elsewhere: said there, as a topic of the address.
+    await pasteThrough(win, { into: id }, { text: url }, keep)
+    const said = await pasteThrough(win, { into: task }, { text: url }, keep)
+    assert.notEqual(said, url)
+    assert.equal((await detail(task)).item.children.find((c) => c.id === said)?.params.text, url)
+    // A file: kept by the backend, then a file item in no topic, pinned where it was pasted.
+    const file = await pasteThrough(win, { pinTo: task }, { file: { name: 'a.txt', base64: Buffer.from('hello').toString('base64') } }, keep)
+    assert.ok((await detail(task)).pins.some((p) => p.id === file), 'a pasted file is pinned')
+    assert.equal(Buffer.from(((await call('fileData', file)) as { base64: string }).base64, 'base64').toString(), 'hello')
+    cache.setUser(null)
   }
   assert.match(String((await egdb('write', { ops: [{ set: { entity: 'wf.x', key: 'value', value: 1 } }] })).error), /not an item/)
   // A second backend on the same data refuses to start.

@@ -8,7 +8,8 @@
 // Changes made here go in the outbox (`withOptimism`, on api()'s calls): drawn at once, the call answered at once,
 // and sent to the backend in order behind. One the backend refuses is taken off, and says why (`onError`). One that
 // can't reach it (offline, or the backend restarting) stays drawn and is sent again until it lands, kept across
-// reloads on the phone; what it adds carries an id chosen here, so sending it twice adds it once.
+// reloads on the phone; what it adds carries an id chosen here, so sending it twice adds it once. Most are sent as
+// egdb ops through the window's egdb (`writeVia`, `state/ops.ts`), so they are on its undo stack.
 
 import type { Item, ItemInfo, ItemInfoDetail, Overview, WorkflowsAPI } from '../../../shared/types'
 import { isOffline } from '../transport'
@@ -68,6 +69,11 @@ export class Cache {
   private keepTimer: ReturnType<typeof setTimeout> | null = null
   /** How a write is drawn: set by `withOptimism`. */
   patchFor: (w: Write) => Patch = () => (s) => s
+  /**
+   * Sends a write another way (the window's egdb, as ops: `state/ops.ts`), given what was shown before it; false: as
+   * the backend's own call. Set by the App while its egdb is there.
+   */
+  writeVia: ((w: Write, before: Shown) => Promise<boolean>) | null = null
 
   constructor(
     private api: () => WorkflowsAPI,
@@ -244,13 +250,13 @@ export class Cache {
       for (let o = this.outbox.find((x) => x.settled === null); o; o = this.outbox.find((x) => x.settled === null)) {
         const call = (this.api() as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>)[o.write.method]
         try {
-          await call(...o.write.args)
+          if (!(this.writeVia && (await this.writeVia(o.write, this.before(o))))) await call(...o.write.args)
           any = true
           o.settled = this.seq
           this.offline = false
           this.tries = 0
         } catch (e) {
-          if (isOffline(e)) {
+          if (isOffline(e) || (e as { kind?: string }).kind === 'network') {
             // Kept, drawn, and tried again in a while (or as soon as the backend is heard from).
             this.offline = true
             this.emit()
@@ -267,6 +273,16 @@ export class Cache {
       this.sending = false
     }
     if (any) void this.refresh()
+  }
+
+  /** What was shown before a write in the outbox: what the backend said, with the writes before it laid over. */
+  private before(entry: Cache['outbox'][number]): Shown {
+    let s: Shown = { ...this.server, unsent: 0, offline: this.offline }
+    for (const o of this.outbox) {
+      if (o === entry) break
+      s = o.patch(s)
+    }
+    return s
   }
 
   private retryNow(): void {

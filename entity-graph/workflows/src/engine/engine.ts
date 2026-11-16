@@ -1401,7 +1401,8 @@ export class Engine extends EventEmitter {
    * Raw egdb ops, as the window and agents write: the one way to change items (`/egdb/write`, and the `write` tool).
    * Each op is checked and applied through the store, so the engine and egdb stay the same:
    * - `set` on an entity no item has, with a `type`: a new item, of that id, with the batch's other values for it, in
-   *   the item its `comments` or `notes` link in the batch comes from (else in none).
+   *   the item its `comments` or `notes` link in the batch comes from (else in none). Its id is a new UUID, or a web
+   *   address for the item of that address (a link, a Slack message…: what a paste makes).
    * - `set` on an item: its value (`open`, a param), or its `type`; never a state key (`resolved`, a bot's own state).
    * - links: `comments`/`notes` (where it sits: added, it moves there; removed, it sits in none), `assignees`, `owns`
    *   (one owner: a new one takes it from the last), `pins`. `sort: 'removed'` takes one off.
@@ -1438,6 +1439,13 @@ export class Engine extends EventEmitter {
     const { landed } = this.store.landing(() => this.store.batch(() => {
       for (const [id, m] of made) {
         if (m.parent && !this.row(m.parent) && !made.has(m.parent)) throw new Error(`No item ${m.parent}.`)
+        // An item whose id is its address (a link, a Slack message…), as a paste or a pulled-in URL makes it.
+        if (/^https?:\/\//.test(id)) {
+          this.addAs(id, { type: m.type as ItemSpec['type'], params: m.params }, actor)
+          if (m.parent) this.store.move(id, m.parent, m.via, actor, at())
+          ids.push(id)
+          continue
+        }
         // A note is only its values, as the notes view makes them: nobody owns it or is given it, open or not.
         ids.push(...this.addNow(m.parent, this.prepare([{ type: m.type as ItemSpec['type'], params: m.params, id, ...(m.parent && m.via === 'notes' ? { bare: true } : {}) }], 'human'), actor, null, m.via))
       }
@@ -1506,11 +1514,7 @@ export class Engine extends EventEmitter {
    * put in an item while it is in another, it is said there instead, as a topic of the address. Answers the item's id.
    */
   async paste(target: PasteTarget, pasted: Pasted, actor = this.me()): Promise<string> {
-    const kept = 'file' in pasted ? Buffer.from(pasted.file.base64, 'base64') : null
-    const got = inferPasted(
-      'file' in pasted ? { file: { name: pasted.file.name || 'file', hash: this.files.keep(kept!), size: kept!.length } } : { text: pasted.text },
-      this.now(),
-    )
+    const got = inferPasted('file' in pasted ? { file: this.keepFile(pasted.file.name, pasted.file.base64) } : { text: pasted.text }, this.now())
     const spec: ItemSpec = { type: got.type as ItemSpec['type'], params: got.params }
     const into = 'into' in target ? target.into : null
     const via = ('into' in target && target.via) || 'comments'
@@ -1529,6 +1533,12 @@ export class Engine extends EventEmitter {
     this.emit('change')
     await this.idle()
     return id
+  }
+
+  /** Keeps a file's bytes with the source: its name, hash and size, as a file item's values take them (a paste the window writes itself). */
+  keepFile(name: string, base64: string): { name: string; hash: string; size: number } {
+    const bytes = Buffer.from(base64, 'base64')
+    return { name: name || 'file', hash: this.files.keep(bytes), size: bytes.length }
   }
 
   /** A file item's bytes, for the window to show: base64, with its name and type. */

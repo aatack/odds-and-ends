@@ -38,7 +38,8 @@ import { OverviewContext, StatusLine } from './status'
 import { ScriptCard } from './ScriptCard'
 import { LinkFocus } from './LinkFocus'
 import { SlackChannels } from './SlackChannels'
-import { api, useWorkflows } from './useWorkflows'
+import { api, cache, useWorkflows } from './useWorkflows'
+import { opsFor } from './state/ops'
 import { findAtom, findFocusAtom, forwardAtom, menuAtom, previewAtom, renameAtom, searchFocusAtom, viewedAtom, viewsAtom, type View } from './views'
 import { FindLine } from './FindLine'
 import { AssigneePill, OwnerPill, PickPill } from './Assignees'
@@ -116,11 +117,22 @@ export function Root() {
 function WithEgdb({ user, children }: { user: string; children: ReactNode }) {
   const [egdb] = useState(() => newEgdb(api, user, (e) => console.warn('egdb:', e)))
   useEffect(() => egdb.follow(), [egdb])
+  // The outbox's changes go as ops through it, so they are on its undo stack (`state/ops.ts`).
+  useEffect(() => {
+    cache.writeVia = async (w, before) => {
+      const ops = opsFor(w, before, cache.me())
+      if (!ops) return false
+      if (ops.length) await egdb.write(ops)
+      return true
+    }
+    return () => void (cache.writeVia = null)
+  }, [egdb])
   return <EgdbProvider egdb={egdb}>{children}</EgdbProvider>
 }
 
 /**
- * Ctrl+Z undoes the person's last change made through the window's egdb (the notes tree, so far), and Ctrl+Shift+Z or
+ * Ctrl+Z undoes the person's last change made through the window's egdb (the notes tree, the outbox's changes and
+ * pastes), and Ctrl+Shift+Z or
  * Ctrl+Y redoes it: both show at once (egdb-client keeps what a change replaced, and the changes undone, here), and
  * egdb takes the change's events off behind, only the person's own and only for five minutes. In a text box the keys
  * are the box's own. A refusal (a later change replaced it, or they changed something else since) shows as an error.
@@ -821,7 +833,8 @@ function ItemView(props: { detail: ItemDetail; catalog: Catalog; act: Act; onOpe
   const [dropping, setDropping] = useState(false)
   // A topic is never closed to writing (done, it is only no task); a bot or script closed is gone.
   const shut = item.closed && item.type !== 'topic'
-  const take = (files: File[]) => files.length > 0 && !shut && void act(() => uploadFiles(item.id, files))
+  const egdb = useEgdb()
+  const take = (files: File[]) => files.length > 0 && !shut && void act(() => uploadFiles(egdb, item.id, files))
   return (
     <div
       className={`item ${dropping ? 'dropping' : ''}`}

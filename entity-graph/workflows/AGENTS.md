@@ -83,12 +83,18 @@ window: there `window.workflows` is the preload's, as always.
   engine's, as the person, naming that batch's first seq). It follows the change feed (`/log` held open) while the App is open, so what
   bots and the other device write shows with no refetch. The notes tree (`notes/store.ts`) reads and writes through
   it (`useEntityView`, ops through `Egdb.write`); a note made by a write is bare (nobody owns it or has it). The
+  outbox's changes go through it too, as ops (`state/ops.ts`'s `opsFor`, worked out from what was shown before the
+  change: `cache.writeVia`, set by `WithEgdb`): a comment (and handing on), a new task (given to its maker, pinned in
+  the topic it is made in), closing and reopening a topic, assigning, owning, renaming, a value, pinning. What has no ops
+  (a bot or script closed or reopened, an item type owning a script, an item not shown) is the backend's own call, as
+  before. So is a paste (`pasteThrough`): the window infers it (`inferPasted`), a file's bytes kept first by the
+  backend (`keepFile`), and writes it; an item whose id is its web address is made by ops too. The
   screenshot script runs on an egdb-server of its own (a temp file) so these screens have data.
 - **Undo and redo** (Ctrl+Z, and Ctrl+Shift+Z or Ctrl+Y, outside a text box: `useUndoKeys` in `App.tsx`; and Undo and
   Redo at the top of the app's menu, the same on a desktop and a phone, always shown, greyed out while there is nothing
   for it: `MenuOptions`) are
-  egdb-client's: the window keeps its own stack of the changes it wrote through its egdb (the notes tree, so far; the
-  outbox's calls are not on it), with what each replaced, so an undo shows at once and a redo is a write again. Behind,
+  egdb-client's: the window keeps its own stack of the changes it wrote through its egdb (the notes tree, the outbox's
+  changes and pastes; not the calls still sent as the backend's own), with what each replaced, so an undo shows at once and a redo is a write again. Behind,
   egdb takes the change's events off (only the person's own, from the last five minutes, and only their newest: a
   change made since, any way, refuses it, and the refusal shows as an error with the change drawn again). The sink
   keeps the ops of each batch it wrote lately (`EgdbSink.undo`), so the engine reads back exactly the entities it

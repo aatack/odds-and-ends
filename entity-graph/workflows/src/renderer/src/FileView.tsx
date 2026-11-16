@@ -10,7 +10,8 @@ import type { ItemInfo } from '../../shared/types'
 import { Dropdown, DropdownItem } from './components/ui/Dropdown'
 import { CodeBlock } from './components/ui/CodeBlock'
 import { Markdown } from './components/ui/Markdown'
-import { asFile } from './paste'
+import type { Egdb } from 'egdb-client'
+import { asFile, pasteInto } from './paste'
 import { api } from './useWorkflows'
 
 const PdfPreview = lazy(() => import('./FilePreviews').then((m) => ({ default: m.PdfPreview })))
@@ -378,6 +379,6 @@ export function parseCsv(text: string): string[][] {
 }
 
 /** Reads files given to the window (dropped) and keeps each as a file item in the task, as a paste would. */
-export async function uploadFiles(itemId: string, files: File[]): Promise<void> {
-  for (const f of files) await api().paste({ into: itemId }, await asFile(f))
+export async function uploadFiles(egdb: Egdb, itemId: string, files: File[]): Promise<void> {
+  for (const f of files) await pasteInto(egdb, { into: itemId }, await asFile(f))
 }

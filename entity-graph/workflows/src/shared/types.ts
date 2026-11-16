@@ -437,6 +437,8 @@ export interface WorkflowsAPI {
    * other text a topic) and put where it was pasted (`PasteTarget`). Answers the item's id.
    */
   paste: (target: PasteTarget, pasted: Pasted) => Promise<string>
+  /** Keeps a file's bytes with the source, for a paste the window writes itself: its name, hash and size, as a file item's values take them (`inferPasted`). */
+  keepFile: (name: string, base64: string) => Promise<{ name: string; hash: string; size: number }>
   /** A file item's bytes (base64), name and type. */
   fileData: (itemId: string) => Promise<{ name: string; mime: string; base64: string }>
   /** A file item as text (null unless it is text), whether it can be edited (a file here, not a kept copy), and how it stands. */
@@ -572,7 +574,7 @@ export interface LogEntry {
 
 /** WorkflowsAPI's calls (all but the subscriptions), by name: each goes to the backend as it is. */
 export const API_METHODS = [
-  'overview', 'detail', 'itemInfoDetail', 'inspect', 'catalog', 'next', 'create', 'send', 'cancel', 'runNow', 'close', 'reopen', 'write', 'egdb', 'addItems', 'uploadFile', 'paste', 'fileData', 'fileText', 'saveFileText', 'runTool', 'pin', 'setValue', 'setOpen', 'moveItem', 'newNotes', 'subtree', 'setInferredType', 'finder', 'items', 'setOwner', 'editLog',
+  'overview', 'detail', 'itemInfoDetail', 'inspect', 'catalog', 'next', 'create', 'send', 'cancel', 'runNow', 'close', 'reopen', 'write', 'egdb', 'addItems', 'uploadFile', 'paste', 'keepFile', 'fileData', 'fileText', 'saveFileText', 'runTool', 'pin', 'setValue', 'setOpen', 'moveItem', 'newNotes', 'subtree', 'setInferredType', 'finder', 'items', 'setOwner', 'editLog',
   'typeScripts', 'rename', 'saveBot', 'deleteBot',
   'assign', 'wakeBot', 'users', 'saveUser', 'signIn', 'integrations', 'addSlack', 'removeSlack', 'setIntegrationValue', 'clearSlackCache', 'trustBotFolders', 'slackView', 'slackConversations', 'setDeepgramKey', 'deepgramKey', 'hasDeepgram', 'mcp', 'regenerateMcpToken', 'setMcpPort',
   'source', 'phone', 'setPhoneTailnet', 'setPhonePort', 'setPhoneTailnetPort', 'regeneratePhoneToken',
