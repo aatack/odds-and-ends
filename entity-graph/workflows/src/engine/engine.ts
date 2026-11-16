@@ -757,6 +757,7 @@ export class Engine extends EventEmitter {
       runId: this.running.get(id)?.id ?? null,
       wakesAt: this.ended(r) ? null : (this.due(id)?.at ?? null),
       pausedUntil: this.pausedUntil(String(p.provider ?? 'claude')),
+      offlineUntil: this.offlineUntil(),
       assigned: this.assignedTo(id),
     }
   }
@@ -1008,6 +1009,18 @@ export class Engine extends EventEmitter {
   pausedUntil(provider: string): number | null {
     const until = this.paused.get(provider)
     return until && until > this.now() ? until : null
+  }
+
+  /** Until when the runner waits for the internet (BotRunner sets it, backing off): no bot runs till then. In memory only. */
+  private offline: number | null = null
+
+  setOffline(until: number | null): void {
+    this.offline = until
+    this.emit('change')
+  }
+
+  offlineUntil(): number | null {
+    return this.offline !== null && this.offline > this.now() ? this.offline : null
   }
 
   /** A run still going: its bot and its tasks; or null. */

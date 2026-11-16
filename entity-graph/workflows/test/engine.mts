@@ -17,7 +17,7 @@ import { catalog, startMcp } from '../src/engine/mcp.ts'
 import { botOutputSchema } from '../src/engine/schema.ts'
 import { runScript } from '../src/engine/script.ts'
 import { trustFolders, trustTargets } from '../src/engine/trust.ts'
-import { ASK, BotRunner, limitedUntil, MAX_BOTS, promptFor, type SpawnBot } from '../src/engine/workers.ts'
+import { ASK, BotRunner, isOffline, limitedUntil, MAX_BOTS, promptFor, type SpawnBot } from '../src/engine/workers.ts'
 import { cardText, focusText, pillText } from '../src/engine/views.ts'
 
 const MINUTE = 60_000
@@ -86,7 +86,10 @@ const spawnFake: SpawnBot = ({ prompt, system, schema, mcpUrl, sessionId, resume
   })()
   return { done, kill: () => {} }
 }
-const runner = new BotRunner(engine, mcp.runUrl, { claude: spawnFake })
+/** Whether the fake machine reaches the internet, and how often the runner has checked. */
+let online = true
+let checks = 0
+const runner = new BotRunner(engine, mcp.runUrl, { claude: spawnFake }, async () => (checks++, online))
 
 /** Until no bot is running, and none is due. */
 const settle = async () => {
@@ -94,7 +97,7 @@ const settle = async () => {
     await engine.idle()
     await new Promise((r) => setTimeout(r, 5))
     runner.fill()
-    const due = engine.agents().some((a) => a.wakesAt !== null && a.wakesAt <= clock && !runner.pausedUntil(a.provider))
+    const due = engine.agents().some((a) => a.wakesAt !== null && a.wakesAt <= clock && !runner.pausedUntil(a.provider) && !engine.offlineUntil())
     if (!runner.busy().length && !due) return engine.idle()
   }
   throw new Error(`still busy: ${JSON.stringify(runner.busy())}`)
@@ -699,6 +702,44 @@ return { state: { last: ids[0] } }`
   clock += 30 * MINUTE
   await settle()
   assert.equal(behaviours.length, 0)
+  await engine.close(t)
+}
+
+// Offline: the run is put back, as a limited one is, and no bot runs for 10s, then (checking the internet first, and
+// waiting twice as long each time it is still down, up to 10 minutes) runs again once it is back.
+{
+  assert.ok(isOffline('API Error: Connection error.') && isOffline('getaddrinfo ENOTFOUND api.anthropic.com'))
+  assert.ok(!isOffline('some other failure'))
+  const t = (await engine.create('Offline'))!
+  behaviours.push(async () => {
+    throw new Error('API Error: Connection error.')
+  })
+  await toBot(t, 'when you can')
+  await settle()
+  assert.deepEqual(item(t).assignees, [threepio], 'it keeps the task')
+  assert.ok(!engine.children(t).some((e) => /failed/.test(String(e.params.text))), 'and says nothing of it')
+  assert.equal(engine.offlineUntil(), clock + 10_000)
+  assert.equal(engine.agent(threepio)!.offlineUntil, clock + 10_000, 'the bot shows it')
+  online = false
+  checks = 0
+  clock += 10_000
+  await settle()
+  assert.equal(checks, 1, 'it checks once the wait is up')
+  assert.equal(engine.offlineUntil(), clock + 20_000, 'still down: it waits twice as long')
+  for (let i = 0; i < 8; i++) {
+    clock += engine.offlineUntil()! - clock
+    await settle()
+  }
+  assert.equal(engine.offlineUntil(), clock + 10 * MINUTE, 'up to 10 minutes')
+  online = true
+  behaviours.push(async ({ prompt }) => {
+    assert.match(prompt, /when you can/, 'what was new before is new still')
+    return out({ item: t, assign: [engine.me()] })
+  })
+  clock += 10 * MINUTE
+  await settle()
+  assert.equal(behaviours.length, 0, 'back online, it runs')
+  assert.equal(engine.offlineUntil(), null)
   await engine.close(t)
 }
 

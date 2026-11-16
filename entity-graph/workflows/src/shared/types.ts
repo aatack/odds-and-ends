@@ -178,6 +178,8 @@ export interface Agent {
   wakesAt: number | null
   /** Until when its provider waits out a usage limit: it runs nothing till then. */
   pausedUntil: number | null
+  /** Until when the runner waits for the internet to come back (a run could not reach its provider): no bot runs till then. */
+  offlineUntil?: number | null
   /** The open items assigned to it. */
   assigned: string[]
 }

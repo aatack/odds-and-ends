@@ -27,6 +27,7 @@ export function statusOf(id: string, o: Overview, now: number): Status | null {
       const on = o.items.find((i) => i.bot === bot.id)
       return { tone: 'working', text: `${minutes(now - bot.lastRun.startedAt)}${on ? ` on ${on.title}` : ''}` }
     }
+    if (bot.offlineUntil && bot.offlineUntil > now) return { tone: 'paused', text: `Offline, checking at ${clock(bot.offlineUntil)}` }
     if (bot.pausedUntil && bot.pausedUntil > now) return { tone: 'paused', text: `Usage limit till ${clock(bot.pausedUntil)}` }
     if (bot.wakesAt !== null) return bot.wakesAt - now <= SOON_MS ? { tone: 'soon', text: 'Starting soon' } : { tone: 'waiting', text: `Starts in ${minutes(bot.wakesAt - now)}` }
     return null

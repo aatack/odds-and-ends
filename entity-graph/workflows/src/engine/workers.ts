@@ -8,6 +8,8 @@
 // `Engine.endRun` takes from there.
 
 import { spawn } from 'node:child_process'
+import { promises as dns } from 'node:dns'
+import { connect } from 'node:net'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Agent, Item, ItemInfo } from '../shared/types'
@@ -77,6 +79,34 @@ export function limitedUntil(error: string, now: number): number | null {
     return d.getTime()
   }
   return now + (/overloaded/i.test(error) ? 2 : 15) * 60_000
+}
+
+/** Whether a run's error says it could not reach its provider: the machine is offline, or the network is down. */
+export function isOffline(error: string): boolean {
+  return /connection error|unable to connect|fetch failed|getaddrinfo|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ENETUNREACH|EHOSTUNREACH|ENETDOWN|ETIMEDOUT|socket hang up|network is unreachable/i.test(error)
+}
+
+/** How long the runner first waits for the internet, and the longest it waits between checks (doubling till then). */
+export const OFFLINE_FIRST_MS = 10_000
+export const OFFLINE_MAX_MS = 10 * 60_000
+
+/**
+ * Whether this machine reaches the internet, whoever the provider: any of a TCP connection to two public resolvers, or
+ * a DNS lookup through the system's resolver (for a network that blocks the first), within a few seconds.
+ */
+export async function isOnline(timeoutMs = 4000): Promise<boolean> {
+  const tcp = (host: string) =>
+    new Promise<boolean>((res) => {
+      const s = connect({ host, port: 443, timeout: timeoutMs })
+      const done = (ok: boolean) => (s.destroy(), res(ok))
+      s.once('connect', () => done(true))
+      s.once('timeout', () => done(false))
+      s.once('error', () => done(false))
+    })
+  const lookup = dns.resolve('example.com').then(() => true, () => false)
+  const late = new Promise<boolean>((res) => setTimeout(() => res(false), timeoutMs + 500).unref())
+  const any = Promise.any([tcp('1.1.1.1'), tcp('8.8.8.8'), lookup].map((p) => p.then((ok) => (ok ? true : Promise.reject()))))
+  return Promise.race([any.catch(() => false), late])
 }
 
 export const systemFor = (agent: Agent): string =>
@@ -189,6 +219,7 @@ export class BotRunner {
     private engine: Engine,
     private mcpUrl: (runId: string) => string,
     private providers: Record<string, SpawnBot> = PROVIDERS,
+    private online: () => Promise<boolean> = isOnline,
   ) {
     engine.on('change', () => this.schedule())
     engine.onCancel = (agentId) => this.running.get(agentId)?.kill()
@@ -229,8 +260,41 @@ export class BotRunner {
     return this.engine.pausedUntil(provider)
   }
 
+  /**
+   * Offline: how long the runner last waited for the internet (0 while it is online), and whether a check since says it
+   * is back. A run that can't reach its provider is put back, as a usage limit's is, and no bot runs for 10s, then
+   * (checking first, and doubling each time it is still down) up to 10 minutes; a run that reaches it starts over.
+   */
+  private backoff = 0
+  private checked = false
+  private checking = false
+
+  private wentOffline(): void {
+    if (this.engine.offlineUntil()) return // a run that began before the first said so
+    this.backoff = Math.min(OFFLINE_MAX_MS, Math.max(OFFLINE_FIRST_MS, this.backoff * 2))
+    this.checked = false
+    this.engine.setOffline(this.engine.now() + this.backoff)
+  }
+
+  /** Whether bots may run, as far as the internet goes; checks it (once at a time) when the wait is up. */
+  private connected(): boolean {
+    if (!this.backoff || this.checked) return true
+    if (this.engine.offlineUntil() || this.checking) return false
+    this.checking = true
+    void this.online()
+      .catch(() => false)
+      .then((ok) => {
+        this.checking = false
+        if (ok) this.checked = true
+        else this.wentOffline()
+        this.schedule()
+      })
+    return false
+  }
+
   fill(): void {
     if (this.stopped) return
+    if (!this.connected()) return
     // At most `bots.max_running` at once (MAX_BOTS by default): those due longest go first, the rest wait their turn.
     const max = Number(this.engine.settings.get('bots.max_running', MAX_BOTS))
     const due = this.engine.agents().filter((a) => !this.running.has(a.id) && a.wakesAt !== null).sort((a, b) => a.wakesAt! - b.wakesAt!)
@@ -259,9 +323,13 @@ export class BotRunner {
       // A usage limit pauses the provider's bots until it resets; the run is put back as if it never began.
       const until = failure ? limitedUntil(`${failure}\n${text.join('\n')}`, this.engine.now()) : null
       if (until) this.engine.pause(agent.provider, until)
+      // Offline, likewise: put back, and the runner waits for the internet.
+      const offline = !until && !!failure && isOffline(`${failure}\n${text.join('\n')}`)
+      if (offline) this.wentOffline()
+      else if (!failure || until) this.backoff = 0
       return this.engine.endRun(runId, {
         exitCode,
-        limited: until !== null,
+        limited: until !== null || offline,
         error: failure,
         structured: result?.structured_output,
         output: text.join('\n\n'),
