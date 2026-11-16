@@ -1,7 +1,9 @@
 // Every item as text, at the sizes it is drawn at: what would appear in each view, for passing to a model, and what the
 // window's default pills and cards draw (sizes.tsx). A pill is its short title; a card, whatever text it holds; a focus,
 // its default view as text (a chat as its messages, a tree of notes as nested bullets, anything else as its values).
-// `ids` adds each item's id, for a reader that will refer to them (a bot); a person's window leaves them out.
+// `ids` adds each item's id, for a reader that will refer to them (a bot); a person's window leaves them out. `counts`
+// says, after each row of a focus, what it holds that the focus leaves out (`[2 comments, 1 pin]`), so a reader knows
+// what to open.
 
 import type { ItemInfo } from './types'
 import { focusKind } from './views'
@@ -25,7 +27,19 @@ export interface Reader {
 }
 
 export type TextOptions = { ids?: boolean; who?: Who }
-export type FocusOptions = TextOptions & { offset?: number; limit?: number }
+export type FocusOptions = TextOptions & { offset?: number; limit?: number; counts?: boolean }
+
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
+
+/**
+ * What an item holds that a focus leaves out, as ` [1 comment, 1 pin]`: its comments in a tree of notes (which walks
+ * its notes), its notes in a chat (which shows only its text); with its pins either way. Nothing if it holds neither.
+ */
+export function countsText(i: ItemInfo, of: 'comments' | 'notes'): string {
+  const n = (of === 'comments' ? i.comments : i.notes) ?? 0
+  const parts = [...(n ? [plural(n, of.slice(0, -1))] : []), ...(i.pins.length ? [plural(i.pins.length, 'pin')] : [])]
+  return parts.length ? ` [${parts.join(', ')}]` : ''
+}
 
 const cut = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s)
 
@@ -57,12 +71,13 @@ const withIds = (rows: { id: string; text: string }[]): string[] => {
  * An item's default view as text, under its pill (a topic: all its text, and its notes, whichever view it opens on). A chat: its messages' cards, the latest `limit` (`offset` skips that
  * many of the latest first), each after who wrote it given `who`; a tree of notes: nested bullets, the first `limit` rows (`offset` skips that many from the
  * top), walking into topics' notes; anything else: its values. What is left out is said, with the offset to ask for
- * it. With `ids`, each item's id in a column on the left.
+ * it. With `ids`, each item's id in a column on the left; with `counts`, what each row holds that it leaves out.
  */
 export function focusText(read: Reader, id: string, opts: FocusOptions = {}): string | null {
   const info = read.info(id)
   if (!info) return null
-  const { ids = false, who, offset = 0, limit = FOCUS_LIMIT } = opts
+  const { ids = false, who, offset = 0, limit = FOCUS_LIMIT, counts = false } = opts
+  const held = (i: ItemInfo, of: 'comments' | 'notes') => (counts ? countsText(i, of) : '')
   const body: string[] = []
   const kind = focusKind(info)
   // Its notes: every row, depth first, oldest first: a topic's text on one line, anything else as its pill.
@@ -70,7 +85,7 @@ export function focusText(read: Reader, id: string, opts: FocusOptions = {}): st
   const walk = (parent: string, depth: number) => {
     for (const k of read.notes(parent)) {
       const line = k.type === 'topic' ? `${k.params.section === true ? '# ' : ''}${mark(k)}${String(k.params.text ?? '').replace(/\n+/g, ' ')}` : pillText(k, { ids })
-      rows.push({ id: k.id, text: `${'  '.repeat(depth)}- ${line}` })
+      rows.push({ id: k.id, text: `${'  '.repeat(depth)}- ${line}${held(k, 'comments')}` })
       if (k.type === 'topic') walk(k.id, depth + 1)
     }
   }
@@ -92,7 +107,7 @@ export function focusText(read: Reader, id: string, opts: FocusOptions = {}): st
     const start = Math.max(0, end - limit)
     // Each message after who wrote it, given `who`.
     if (rows.length && all.length) body.push('Comments:')
-    const shown = all.slice(start, end).map((e) => ({ id: e.id, text: `${who ? `${who.name(e.createdBy)}: ` : ''}${cardText(e)}` }))
+    const shown = all.slice(start, end).map((e) => ({ id: e.id, text: `${who ? `${who.name(e.createdBy)}: ` : ''}${cardText(e)}${held(e, 'notes')}` }))
     if (start > 0) body.push(`... ${start} earlier messages, left out (offset ${offset + (end - start)} for them)`)
     body.push(...(ids ? withIds(shown) : shown.map((r) => r.text)))
     if (offset > 0) body.push(`... ${all.length - end} later messages, left out (offset 0 for them)`)

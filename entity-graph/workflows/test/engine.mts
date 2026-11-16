@@ -450,11 +450,13 @@ await engine.close(loose)
   const [inner] = await engine.addItems(b, [{ type: 'task', params: { title: 'Do it' } }], 'alex', 'human', 'notes')
   await engine.addItems(inner, [{ type: 'note', params: { text: 'in the task' } }], 'alex')
   assert.deepEqual(engine.subtree(root).map((i) => i.id), [root, b, a1, inner])
-  // A bot reads it at its focus (get_item): its tree under its pill as nested bullets, with ids in a column on the left.
+  // A bot reads it at its focus (get_item): its tree under its pill as nested bullets, with ids in a column on the left,
+  // and after each row what it holds that the tree leaves out (its comments and pins).
   const ctx = { engine, author: 'bot' as const, actor: 'bot', itemId: null, runId: null }
   const got = (await engine.callAction('get_item', { item_id: root }, ctx)) as { focus: string; pinnedIn: { id: string }[] }
   const w = Math.max(b.length, a1.length, inner.length)
-  assert.equal(got.focus, `[topic] Plan (${root})\n${b.padEnd(w)}  - # B\n${a1.padEnd(w)}    - [x] A1\n${inner.padEnd(w)}    - [ ] Do it`)
+  assert.equal(got.focus, `[topic] Plan (${root})\n${b.padEnd(w)}  - # B\n${a1.padEnd(w)}    - [x] A1\n${inner.padEnd(w)}    - [ ] Do it [1 comment]`)
+  assert.equal(focusText(engine, root)!.split('\n').at(-1), '  - [ ] Do it', 'counts are an option')
   assert.deepEqual(got.pinnedIn.map((p) => p.id), [t])
   await engine.addItems(a1, Array.from({ length: 5 }, (_, i) => ({ type: 'note' as const, params: { text: `n${i}` } })), 'alex', 'human', 'notes')
   // Notes: the first `limit` rows, then what is left out, with the offset to ask for it; and from an offset on.
@@ -476,6 +478,10 @@ await engine.close(loose)
   const [n1] = await engine.addItems(msg, [{ type: 'note', params: { text: 'a note' } }], 'alex', 'human', 'notes')
   await engine.addItems(n1, [{ type: 'note', params: { text: 'under it' } }], 'alex', 'human', 'notes')
   assert.equal(engine.view(msg, 'focus', { ids: false }), `${long}\nNotes:\n- a note\n  - under it`)
+  // In a chat, each message's notes and pins are counted, not its comments (nothing, if it holds neither).
+  await engine.addItems(msg, [{ type: 'note', params: { text: 'a comment' } }], 'alex')
+  await engine.pin(msg, [said], true, 'alex')
+  assert.equal(engine.view(inner, 'focus', { ids: false }), `[ ] Do it\nalex: in the task\nalex: ${long} [1 note, 1 pin]`)
   // A chat: the latest `limit` messages, the earlier ones said, to ask for with an offset.
   await engine.addItems(inner, [{ type: 'note', params: { text: 'later' } }], 'alex')
   assert.match(engine.view(inner, 'focus', { ids: false, limit: 1 })!, /\.\.\. 2 earlier messages, left out \(offset 1 for them\)\nalex: later$/)

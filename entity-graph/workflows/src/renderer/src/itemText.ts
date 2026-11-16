@@ -6,7 +6,7 @@ import { viewText, type Reader, type Size } from '../../shared/text'
 import { nameOf } from './people'
 import { api, cache } from './useWorkflows'
 
-export async function itemText(id: string, size: Size, overview: Overview): Promise<string | null> {
+export async function itemText(id: string, size: Size, overview: Overview, opts: { counts?: boolean } = {}): Promise<string | null> {
   const details = new Map<string, ItemInfoDetail>()
   const known = (i: string) => cache.get().details[i] ?? details.get(i) ?? null
   const fetch = async (i: string) => {
@@ -29,5 +29,5 @@ export async function itemText(id: string, size: Size, overview: Overview): Prom
     notes: (i) => notes.get(i) ?? [],
   }
   const who = { name: (a: string) => nameOf(overview, a.replace(/^bot:/, '')), person: (a: string) => overview.users.some((u) => u.id === a) }
-  return viewText(read, id, size, { ids: false, who })
+  return viewText(read, id, size, { ids: false, who, ...opts })
 }

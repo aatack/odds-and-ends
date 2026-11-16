@@ -233,7 +233,7 @@ export const itemActions: Action[] = [
       'lines with the ids to ask for the rest. And what is pinned to it (`pins`) and where it is pinned (`pinnedIn`), each with its id. ' +
       'With `size`, only the item as text at that size: `pill` (its type, short title and id, as `[id]()` shows it), `card` (all the text ' +
       'it holds, as a chat shows it) or `focus` (its default view: a chat as its messages, the latest 100; notes as nested bullets, the ' +
-      'first 100 rows; anything else its values), with ids in a column on the left. With `size: focus`, `limit` says how many, and ' +
+      'first 100 rows; anything else its values), with ids in a column on the left and, after each row, what it holds that is left out (`[1 comment, 1 pin]`: comments in notes, notes in a chat), to open if needed. With `size: focus`, `limit` says how many, and ' +
       '`offset` skips that many (from the latest messages, or the first rows); what is left out is said, with the offset to ask for it.',
     input: { item_id: itemId, size: z.enum(['pill', 'card', 'focus']).optional(), offset: z.number().int().min(0).optional(), limit: z.number().int().min(1).optional() },
     run: async (a, { engine }) => {

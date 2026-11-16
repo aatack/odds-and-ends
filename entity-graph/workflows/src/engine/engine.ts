@@ -1642,10 +1642,10 @@ export class Engine extends EventEmitter {
     return out
   }
 
-  /** An item at a size, as text (views.ts): for a bot unless told, with ids; an id no item has, as what it looks like. */
-  view(id: string, size: Size, opts: { ids?: boolean; offset?: number; limit?: number } = {}): string | null {
+  /** An item at a size, as text (views.ts): for a bot unless told, with ids and counts; an id no item has, as what it looks like. */
+  view(id: string, size: Size, opts: { ids?: boolean; counts?: boolean; offset?: number; limit?: number } = {}): string | null {
     const read = { info: (i: string) => this.info(i) ?? this.inferredInfo(i), children: (i: string) => this.children(i), notes: (i: string) => this.notes(i) }
-    return viewText(read, id, size, { ids: true, who: this.who(), ...opts })
+    return viewText(read, id, size, { ids: true, counts: true, who: this.who(), ...opts })
   }
 
   /**
