@@ -392,7 +392,7 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
   its values; `offset` and `limit`, saying what was left out and the offset for it). `ids` adds ids (in focus, a column
   on the left); bots always get them (`Engine.view`, `get_item` with `size`, the prompt's lines), Copy doesn't. The
   default pill and card draw these. **Status** (`status.tsx`): where it says something (a bot working and for how long
-  on what, starting soon, at a usage limit; a script running or due), a dot after the pill's name, and the dot and a
+  on what, starting soon, at a usage limit or offline; a script running or due), a dot after the pill's name, and the dot and a
   line in a card. The other assignees of an item show as cards over its chat's input. What the text and the window
   share (`displayOf`, `focusKind`) is in `shared/views.ts`: a type's text goes in step with how it is drawn.
 - **Views.** Every item, whatever its type, has the same views, chosen from its header (pressed anywhere but a button: `viewMenu`) and
