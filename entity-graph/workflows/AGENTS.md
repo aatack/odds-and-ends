@@ -107,9 +107,8 @@ window: there `window.workflows` is the preload's, as always.
   at once after a change (one refresh at a time, once more if changes came meanwhile), an item alone when it is
   opened and is not there or may have changed. `/events` is listened to once, not again per item.
 - **Next is worked out in the window** (`next` in `useWorkflows.ts`): the first of a walk (`useWalk`, kept loaded) from
-  the person signed in along `assignees` links backwards, the last given first, that the overview says is with them,
-  is not on screen, and was not viewed here in the last half hour unless someone else has since given it again or said
-  something in it. So it opens at once. The backend's `next` is asked only while that walk is not loaded yet.
+  the person signed in along `assignees` links backwards, the last given first, that the overview says is with them
+  and is not on screen. So it opens at once. The backend's `next` is asked only while that walk is not loaded yet.
 - **Changes go in an outbox.** `api()` is `withOptimism`: `send`, `create`, `close`, `reopen`, `assign`,
   `setOwner`, `rename`, `setValue`, `pin` are drawn at once (a patch over the cache), answer at once (`create` with
   its id), and are sent behind, in order. Refused by the backend: taken off, and the error shown (`cache.onError`).

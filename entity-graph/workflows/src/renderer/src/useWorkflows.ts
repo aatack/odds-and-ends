@@ -1,11 +1,11 @@
-import { groupKey, type Follow } from 'egdb-client'
+import type { Follow } from 'egdb-client'
 import { useEgdb, useWalk } from 'egdb-client/react'
 import { useAtom } from 'jotai'
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import type { Catalog, WorkflowsAPI } from '../../shared/types'
 import { browserApi, inBrowser } from './phone'
 import { Cache, withOptimism } from './state/cache'
-import { forwardAtom, HISTORY_LIMIT, sameView, VIEWED_LATELY_MS, viewedAtAtom, viewedAtom, viewsAtom, type View } from './views'
+import { forwardAtom, HISTORY_LIMIT, sameView, viewedAtom, viewsAtom, type View } from './views'
 
 declare global {
   interface Window {
@@ -83,7 +83,6 @@ export function useWorkflows() {
     }
   }, [])
 
-  const [viewedAt, setViewedAt] = useAtom(viewedAtAtom)
   /**
    * The history is two stacks, each kept to `HISTORY_LIMIT`: the views opened (the top on screen), and those Back took
    * off. Opening a view puts it on top and clears what Back took off; Back moves the top view onto the other stack;
@@ -114,12 +113,6 @@ export function useWorkflows() {
     setForwards(forwards.slice(0, -1))
   }, [views, setViews, forwards, setForwards])
 
-  // What was opened here in the last half hour, and when: Next passes over it, unless someone has changed it since.
-  const viewedLately = useCallback(() => {
-    const since = Date.now() - VIEWED_LATELY_MS
-    return Object.fromEntries(Object.entries(viewedAt).filter(([, at]) => at > since))
-  }, [viewedAt])
-
   // What is assigned to the person signed in, as the window's egdb has it: kept loaded, and up to date by its change feed.
   const egdb = useEgdb()
   // The person signed in, known before the overview is.
@@ -127,35 +120,28 @@ export function useWorkflows() {
   const assigned = useWalk({ root: [me], follow: ASSIGNED, limit: 1000 })
 
   /**
-   * Next: the next item assigned to the human that they have not looked at in the last half hour, or that someone else
-   * has changed since they did (as a bot passes over what it ran on lately), never the one on screen. None, and the list says nothing needs them.
-   * It is the first of a walk from them along `assignees` links, the last given first, read from the window's cache, so
-   * it opens at once; the backend is asked only while that walk is not loaded yet.
+   * Next: the first of a walk from the human along `assignees` links, the last given first, that is with them (not done,
+   * nothing blocking it) and is not the one on screen. None, and the list says nothing needs them. It is read from the
+   * window's cache, so it opens at once; the backend is asked only while that walk is not loaded yet.
    */
   const next = useCallback(async () => {
-    const viewed = viewedLately()
     let id: string | null
     if (assigned.atEnd && !assigned.loading) {
-      const view = egdb.view()
       const items = new Map(overview.items.map((i) => [i.id, i]))
-      // Changed by someone else since it was viewed here: given again, or something said in it, by anyone but me.
-      const changed = (id: string, given: { author: string; timestamp: number } | null) =>
-        (!!given && given.author !== me && given.timestamp > viewed[id]) ||
-        (shown.details[id]?.item?.children ?? []).some((c) => c.createdBy !== me && c.createdAt > viewed[id])
-      const mine = view.get(me)?.links[groupKey('assignees', 'inbound')] ?? []
-      const rows = assigned.rows.filter((r) => r.depth === 1).reverse()
       id =
-        rows.find((r) => {
-          const item = items.get(r.id)
-          // Done, or waiting on something: not their turn. An item the overview does not have yet: open unless it says not.
-          if (item ? !item.withYou : r.values?.open === false || r.values?.resolved === true) return false
-          if (r.id === selected) return false
-          return !(r.id in viewed) || changed(r.id, mine.find((l) => l.source === r.id)?.event ?? null)
-        })?.id ?? null
-    } else id = await api().next(selected ? [selected] : [], [], viewed)
+        assigned.rows
+          .filter((r) => r.depth === 1)
+          .reverse()
+          .find((r) => {
+            if (r.id === selected) return false
+            const item = items.get(r.id)
+            // Done, or waiting on something: not their turn. An item the overview does not have yet: open unless it says not.
+            return item ? item.withYou : r.values?.open !== false && r.values?.resolved !== true
+          })?.id ?? null
+    } else id = await api().next(selected ? [selected] : [])
     if (id) open({ kind: 'event', id })
     else setEmpty(true)
-  }, [selected, open, viewedLately, assigned, egdb, me, overview.items, shown.details])
+  }, [selected, open, assigned, overview.items])
 
   // What the finder reads as recent: what was viewed here, and who there is.
   const [viewed, setViewed] = useAtom(viewedAtom)
@@ -163,15 +149,10 @@ export function useWorkflows() {
   const markViewed = useCallback(
     (id: string) => {
       setViewed((v) => [id, ...v.filter((x) => x !== id)].slice(0, 50))
-      setViewedAt((v) => {
-        // Kept only while it still counts as lately.
-        const since = Date.now() - VIEWED_LATELY_MS
-        return { ...Object.fromEntries(Object.entries(v).filter(([, at]) => at > since)), [id]: Date.now() }
-      })
     },
-    [setViewed, setViewedAt],
+    [setViewed],
   )
-  // Every item on screen is viewed, whichever view shows it (its chat, its notes, its focus): Next passes over it.
+  // Every item on screen is viewed, whichever view shows it (its chat, its notes, its focus): the finder offers it.
   const shownId = view?.kind === 'event' ? view.id : null
   useEffect(() => {
     if (shownId) markViewed(shownId)
