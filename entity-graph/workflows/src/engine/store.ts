@@ -5,9 +5,7 @@
 //
 // In egdb every item is an entity, and nothing more is kept than it needs:
 //   - its `type`, and its params as values of their own (a note is `type` and
-//     `text`); a blocker, `resolved` (false, then true), and once resolved
-//     `cancelled` (if so) and `data`; a script, the `state` it hands on. When
-//     it resolved, and by whom, is egdb's history of `resolved`;
+//     `text`); a script, the `state` it hands on;
 //   - a `comments` or `notes` link to it from the topic it sits in (none for an
 //     item in no item), sorted by its place there; who set its `type`, and when,
 //     is who made the item, and when (egdb keeps both with every write);
@@ -42,10 +40,7 @@ export interface ItemRow {
   params: Record<string, unknown>
   created_by: string
   created_at: number
-  resolved: boolean
-  /** When it resolved, and by whom: known for what resolved since the app started (egdb keeps the rest). */
-  resolved_at: number | null
-  resolved_by: string | null
+  /** An older build's: cancelled, and what it ended with (a script's logs). Never written now. */
   cancelled: boolean
   data: Record<string, unknown> | null
   /** What a script handed on to its next run. */
@@ -55,9 +50,8 @@ export interface ItemRow {
   last_error: string | null
   /** How many times a script has run since the app started. */
   runs: number
-  /** When it was added and resolved, as moments (`Store.moment`); 0 for what was loaded. Order, where times tie. */
+  /** When it was added, as a moment (`Store.moment`); 0 for what was loaded. Order, where times tie. */
   added_n: number
-  resolved_n: number
 }
 
 /** One link, as the debug view shows it. */
@@ -126,8 +120,7 @@ export interface Sink {
 
 export const ROOT = '@root'
 /** The values an item keeps beside its params. */
-// (`resolved_at` and `resolved_by` are from a build that kept them: they are read, and never written.)
-export const STATE_KEYS = new Set(['type', 'resolved', 'resolved_at', 'resolved_by', 'cancelled', 'data', 'state', 'reactions'])
+export const STATE_KEYS = new Set(['type', 'cancelled', 'data', 'state', 'reactions'])
 
 /** One value as egdb takes it: a JSON-ish value as is, anything else (undefined) as null, which clears the key. */
 const v = (x: unknown): Value => (x === undefined ? null : (x as Value))
@@ -269,7 +262,7 @@ export class Store {
    * is pinned to it, who has it and who owns it; an entity with no `type` any more is no item, and what sat in it sits
    * in none. What memory alone keeps of an item (its runs, its next check) stays.
    */
-  reload(entities: Map<string, Reloaded>, blocking: (type: string) => boolean, known: (type: string) => boolean = () => true): void {
+  reload(entities: Map<string, Reloaded>, known: (type: string) => boolean = () => true): void {
     const rows = new Map<string, ItemRow>()
     for (const [id, r] of entities) {
       const x = legacyValues(r.values)
@@ -284,7 +277,7 @@ export class Store {
       if (x.type === undefined || x.type === null || !known(String(x.type))) continue
       const p = r.placed
       const m = r.made ?? { at: p?.at ?? 0, by: p?.by ?? 'system' }
-      rows.set(id, itemFromValues(id, x, { parent: p?.parent ?? null, via: p?.via ?? null, seq: p?.seq ?? 0, at: m.at, by: m.by }, blocking(String(x.type))))
+      rows.set(id, itemFromValues(id, x, { parent: p?.parent ?? null, via: p?.via ?? null, seq: p?.seq ?? 0, at: m.at, by: m.by }))
     }
     // Off first, everything of each: its row, and the links it holds (its pins, its assignees, its owner).
     for (const id of entities.keys()) {
@@ -294,7 +287,7 @@ export class Store {
         this.byType.get(old.type)?.delete(id)
         this.items.delete(id)
         const fresh = rows.get(id)
-        if (fresh) Object.assign(fresh, { runs: old.runs, next_check_at: old.next_check_at, last_error: old.last_error, added_n: old.added_n, resolved_n: fresh.resolved === old.resolved ? old.resolved_n : fresh.resolved ? this.moment() : 0 })
+        if (fresh) Object.assign(fresh, { runs: old.runs, next_check_at: old.next_check_at, last_error: old.last_error, added_n: old.added_n })
       }
       for (const pin of this.pins(id)) this.pinnedTo.set(pin.id, (this.pinnedTo.get(pin.id) ?? []).filter((f) => f !== id))
       this.pinsOf.delete(id)
@@ -359,12 +352,9 @@ export class Store {
   /** Adds an item: its type and params as values, and the link to it from where it sits (if anywhere), as its maker wrote them. */
   insertItem(row: ItemRow): void {
     row.added_n = this.moment()
-    if (row.resolved) row.resolved_n = row.added_n
     this.index(row)
     const ops: Op[] = [set(row.id, 'type', row.type)]
     for (const [k, value] of Object.entries(row.params)) if (value !== undefined && value !== null) ops.push(set(row.id, k, value))
-    // A blocker says it is open; a plain item says nothing, being resolved as it is made; a topic's `open` says how it stands.
-    if (!row.resolved && row.type !== 'topic') ops.push(set(row.id, 'resolved', false))
     if (row.parent_id) ops.push({ link: { source: row.parent_id, destination: row.id, link_type: row.via ?? 'comments', sort: { explicit: row.seq } } })
     this.out(ops, row.created_by, row.created_at)
   }
@@ -416,36 +406,12 @@ export class Store {
     this.out(ops, by, at)
   }
 
-  /** Resolves a blocker: `resolved` turns true (egdb keeps when, and by whom), with whether it was cancelled, and what it resolved with. */
-  resolveItem(id: string, data: Record<string, unknown>, by: string, at: number, cancelled: boolean): void {
-    const row = this.items.get(id)
-    if (!row) throw new Error(`No item ${id}.`)
-    Object.assign(row, { resolved: true, resolved_at: at, resolved_by: by, cancelled, data, next_check_at: null, resolved_n: this.moment() })
-    this.out([set(id, 'resolved', true), ...(cancelled ? [set(id, 'cancelled', true)] : []), set(id, 'data', data)], by, at)
-  }
-
-  /** Opens a resolved event again: `resolved` turns false (egdb keeps that it was), and what it resolved with is cleared. */
-  reopenItem(id: string, by: string, at: number): void {
-    const row = this.items.get(id)
-    if (!row) throw new Error(`No item ${id}.`)
-    const wasCancelled = row.cancelled
-    Object.assign(row, { resolved: false, resolved_at: null, resolved_by: null, cancelled: false, data: null, resolved_n: 0 })
-    // An older build's `resolved_at` would read as resolved still: it is cleared too.
-    this.out([set(id, 'resolved', false), set(id, 'resolved_at', null), ...(wasCancelled ? [set(id, 'cancelled', null)] : []), set(id, 'data', null)], by, at)
-  }
-
-  /**
-   * An item's status: open (true), closed (false) or none (null), as its `open` value. A topic closed reads as resolved:
-   * when, and by whom, are kept (egdb keeps them too, as the event for `open`).
-   */
+  /** An item's `open`: true, false or none (null). */
   setOpen(id: string, open: boolean | null, by: string, at: number): void {
     const row = this.items.get(id)
     if (!row) throw new Error(`No item ${id}.`)
     const { open: _o, ...rest } = row.params
     row.params = open === null ? rest : { ...rest, open }
-    const closed = open === false
-    // A topic closed reads as resolved; anything else keeps what `resolved` says of it (a plain item is resolved as it is added).
-    if (row.type === 'topic' && closed !== row.resolved) Object.assign(row, { resolved: closed, resolved_at: closed ? at : null, resolved_by: closed ? by : null, resolved_n: closed ? this.moment() : 0 })
     this.out([set(id, 'open', open)], by, at)
   }
 
@@ -596,8 +562,8 @@ export class Store {
     const row = this.items.get(id)
     if (!row) throw new Error(`No item ${id}.`)
     const values: Record<string, unknown> = { type: row.type, ...row.params }
-    // A blocker is one that was not resolved as it was added.
-    if (row.type !== 'topic' && (!row.resolved || row.resolved_n !== row.added_n)) Object.assign(values, { resolved: row.resolved }, row.cancelled ? { cancelled: true } : {}, row.resolved ? { data: row.data } : {})
+    if (row.cancelled) values.cancelled = true
+    if (row.data) values.data = row.data
     const owner = this.owner(id)
     const links: LinkView[] = [
       ...(row.parent_id ? [{ type: row.via ?? 'comments', direction: 'inbound' as const, other: row.parent_id, sort: row.seq, at: row.created_at, by: row.created_by }] : []),
@@ -640,27 +606,21 @@ export class Store {
 // ---- reading egdb back ----
 
 type Values = Record<string, unknown>
-const num = (x: unknown): number | null => (typeof x === 'number' ? x : null)
-const str = (x: unknown): string | null => (typeof x === 'string' ? x : null)
 const obj = <T>(x: unknown): T | null => (x && typeof x === 'object' && !Array.isArray(x) ? (x as T) : null)
 
 export { legacyValues } from '../shared/legacy'
 
 /**
  * An item from its values (as `legacyValues` reads them), where it sits (its parent, the link it sits by and its place),
- * and who made it when. A plain item (`blocking` false) is resolved as it was made; a blocker is resolved once its
- * `resolved` is true; a topic is resolved (closed) while its `open` is false.
+ * and who made it when.
  */
 export function itemFromValues(
   id: string,
   x: Values,
   made: { parent: string | null; via: Via | null; seq: number; at: number; by: string },
-  blocking: boolean,
 ): ItemRow {
   const params = Object.fromEntries(Object.entries(x).filter(([k]) => !STATE_KEYS.has(k)))
   const topic = x.type === 'topic'
-  const resolved = topic ? x.open === false : x.resolved === true || num(x.resolved_at) !== null
-  const held = topic ? resolved : blocking
   return {
     id,
     parent_id: made.parent,
@@ -670,9 +630,6 @@ export function itemFromValues(
     params,
     created_by: made.by,
     created_at: made.at,
-    resolved: topic ? resolved : !blocking || resolved,
-    resolved_at: held ? num(x.resolved_at) : topic ? null : made.at,
-    resolved_by: held ? str(x.resolved_by) : topic ? null : made.by,
     cancelled: !topic && x.cancelled === true,
     data: topic ? null : obj(x.data),
     memo: x.state ?? null,
@@ -681,7 +638,6 @@ export function itemFromValues(
     last_error: null,
     runs: 0,
     added_n: 0,
-    resolved_n: 0,
   }
 }
 

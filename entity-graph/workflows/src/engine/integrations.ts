@@ -54,10 +54,10 @@ export interface Action {
 
 /**
  * One kind of item: everything that differs from one kind to the next. The
- * rest (who, when, resolved or not) is the same for all; see ItemInfo.
+ * rest (who, when) is the same for all; see ItemInfo.
  *
- * A plain type (`blocking: false`) resolves as it is added. A blocker (a script,
- * bot or person) stays open while it lasts, and resolves when it is cancelled.
+ * A blocker (`blocking`: a script, bot or person) is open while it lasts, and
+ * closed (`open` false) once it ends.
  *
  * To add one: write it in itemTypes.ts, add its name to ItemKind, give it an
  * icon in the renderer's icons.tsx, and a row in docs/items.md.
@@ -68,13 +68,13 @@ export interface ItemType {
   description: string
   /** What it takes. Checked as it is added. */
   params: z.ZodRawShape
-  /** What it resolves with, in words, for the docs and the bots. */
+  /** What it ended with, in words, for the docs and the bots (an older build's: never written now). */
   data: string
   blocking: boolean
   /** One line saying what it is, from its params: its summary, and how a prompt names it. */
   describe: (params: Record<string, unknown>) => string
   /**
-   * What it says in the chat once it has resolved (not called when cancelled:
+   * What it says in the chat (for a blocker, once an older build ended it; not called when cancelled:
    * a cancel reads the same for every type). Null to say nothing, as a bot item
    * does, whose reply is a message item of its own. Left out, it says `describe`.
    */

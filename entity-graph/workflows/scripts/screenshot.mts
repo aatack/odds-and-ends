@@ -29,7 +29,6 @@ import { Changes, startPhone } from '../src/backend/http.ts'
 import { Admin } from '../src/engine/admin.ts'
 import { Engine } from '../src/engine/engine.ts'
 import { egdbServerPath, openStore, storeBranch } from '../src/engine/egdb.ts'
-import { ITEM_TYPES } from '../src/engine/itemTypes.ts'
 import type { Mcp } from '../src/engine/mcp.ts'
 import type { View } from '../src/renderer/src/views.ts'
 
@@ -57,7 +56,7 @@ const dir = mkdtempSync(join(tmpdir(), 'yawn-shot-'))
 // in memory only when there is no egdb-server binary (npm run egdb:build), and then the window's egdb reads fail.
 const bin = egdbServerPath()
 const egdbToken = 'shot'
-const opened = bin !== 'egdb-server' && existsSync(bin) ? await openStore(join(dir, 'shot.egdb'), egdbToken, (t) => Boolean(ITEM_TYPES.find((x) => x.type === t)?.blocking)) : null
+const opened = bin !== 'egdb-server' && existsSync(bin) ? await openStore(join(dir, 'shot.egdb'), egdbToken) : null
 const egdbTarget = opened ? { url: opened.egdb.url, token: egdbToken, branch: await storeBranch(opened.client) } : null
 const engine = new Engine({ dataDir: dir, exec: async () => '', ...(opened ? { store: opened.store } : {}) })
 await engine.signIn(ME)

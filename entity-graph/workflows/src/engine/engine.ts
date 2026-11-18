@@ -228,15 +228,12 @@ export class Engine extends EventEmitter {
       params,
       createdBy: r.created_by,
       createdAt: r.created_at,
-      resolved: r.resolved,
       closed: this.done(r.id),
-      resolvedAt: r.resolved_at,
-      resolvedBy: r.resolved_by,
       cancelled: r.cancelled,
       data,
-      actor: (type.blocking ? r.resolved_by : null) ?? r.created_by,
+      actor: r.created_by,
       summary,
-      message: r.type === 'topic' ? summary : !r.resolved ? null : r.cancelled ? `Cancelled: ${summary}` : type.said ? type.said(params, data ?? {}) : summary,
+      message: r.type === 'topic' ? summary : type.blocking && !r.data && !r.cancelled ? null : r.cancelled ? `Cancelled: ${summary}` : type.said ? type.said(params, data ?? {}) : summary,
       nextCheckAt: r.next_check_at,
       runs: r.runs,
       lastError: r.last_error,
@@ -261,7 +258,7 @@ export class Engine extends EventEmitter {
   children(itemId: string, open = false): ItemInfo[] {
     return this.store
       .children(itemId, 'comments')
-      .filter((r) => !open || (!r.resolved && this.blocking(r.type)))
+      .filter((r) => !open || (!this.ended(r) && this.blocking(r.type)))
       .map((r) => this.toInfo(r))
   }
 
@@ -289,12 +286,11 @@ export class Engine extends EventEmitter {
   }
 
   /**
-   * Whether an item other than a topic is closed, from its row: `open: false`. A bot, script or person an older build
-   * cancelled (its `resolved`, never written now) reads as closed too: the data is kept as it is, not rewritten. A
-   * topic's `open` is only whether the notes draw it as a checkbox.
+   * Whether an item other than a topic is closed, from its row: `open: false`. A topic's `open` is only whether the
+   * notes draw it as a checkbox.
    */
   private ended(r: ItemRow): boolean {
-    return r.type !== 'topic' && (r.params.open === false || (this.blocking(r.type) && r.resolved))
+    return r.type !== 'topic' && r.params.open === false
   }
 
   /**
@@ -399,11 +395,11 @@ export class Engine extends EventEmitter {
     const id = r.id
     const kids = this.store.children(id, 'comments')
     // Neither a script nor a topic sits in another as a dependency: a topic waits on something by being assigned to it.
-    const blockers = kids.filter((k) => !k.resolved && k.type !== 'script' && this.blocking(k.type)).map((k) => this.toInfo(k))
+    const blockers = kids.filter((k) => !this.ended(k) && k.type !== 'script' && this.blocking(k.type)).map((k) => this.toInfo(k))
     const assignees = this.assignees(id)
     const touched = Math.max(
       r.created_at,
-      ...kids.map((k) => Math.max(k.created_at, k.resolved_at ?? 0)),
+      ...kids.map((k) => k.created_at),
       ...assignees.map((a) => this.store.assignment(id, a)!.at),
     )
     const closed = this.done(id)
@@ -422,7 +418,6 @@ export class Engine extends EventEmitter {
       bot,
       since: touched,
       createdAt: r.created_at,
-      closedAt: r.resolved_at,
       ...(typeof r.params.display === 'string' ? { display: r.params.display } : {}),
     }
   }
@@ -550,7 +545,7 @@ export class Engine extends EventEmitter {
 
   /**
    * Sets one value on an item (null clears it): any key, any value (a topic's text, status or display, a bot's
-   * instructions, a script's state on a topic it holds); a type's params are advice. Not how it stands (`type`, `resolved` and the like: those
+   * instructions, a script's state on a topic it holds); a type's params are advice. Not how it stands (`type`, `state` and the like: those
    * have their own ways), nor what the app keeps for itself on a bot. egdb keeps every value it had. Whatever shows it
    * is told at once (every change is).
    */
@@ -597,7 +592,7 @@ export class Engine extends EventEmitter {
   users(): User[] {
     return this.store
       .ofType('user')
-      .filter((r) => !r.resolved)
+      .filter((r) => !this.ended(r))
       .sort((a, b) => a.created_at - b.created_at)
       .map((r) => this.user(r.id)!)
   }
@@ -890,9 +885,8 @@ export class Engine extends EventEmitter {
     const mark = this.markOn(agentId, itemId) ?? { n: 0, at: 0 }
     const own = itemId === agentId
     const first = !own && !seen.includes(itemId)
-    // What is new: what was added (or a blocker that resolved) since its mark, less what it did itself.
-    const news = (e: ItemRow) =>
-      (after(e.added_n, e.created_at, mark) && e.created_by !== self) || (e.resolved && after(e.resolved_n, e.resolved_at ?? 0, mark) && e.resolved_by !== self)
+    // What is new: what was added since its mark, less what it did itself.
+    const news = (e: ItemRow) => after(e.added_n, e.created_at, mark) && e.created_by !== self
     const children = this.store.children(itemId, 'comments').filter((e) => first || news(e)).map((e) => this.toInfo(e))
     // What is pinned to it: all of it the first time, then what was pinned since it last ran on it. Each at its focus
     // (a topic showing its notes, with its tree), but a chat as its pill: its history is long, and get_item reads it.
@@ -1228,7 +1222,7 @@ export class Engine extends EventEmitter {
 
   /**
    * Adds items, already prepared, in a topic (its comments, or its notes with `via`) or a bot's or script's own chat
-   * (or, for what may, in none). Plain ones resolve at once; blockers wait. A topic's first comments and notes are
+   * (or, for what may, in none). A topic's first comments and notes are
    * added in it, and its `assignees` assigned; neither is kept in its values. A topic whose key is already taken is left
    * out. A topic, bot or script is owned by whoever made it if a person, else by the owner of what it is in, else by the
    * owner of the bot that made it. Answers the ids added.
@@ -1242,8 +1236,7 @@ export class Engine extends EventEmitter {
     const at = this.now()
     this.store.insertItem({
       id, parent_id: null, via: null, seq: this.store.nextSeq(null), type: spec.type, params: this.prepare([spec], 'human')[0].params, created_by: createdBy, created_at: at,
-      resolved: true, resolved_at: at, resolved_by: createdBy, cancelled: false, data: null, memo: null, next_check_at: null,
-      last_error: null, runs: 0, added_n: 0, resolved_n: 0,
+      cancelled: false, data: null, memo: null, next_check_at: null, last_error: null, runs: 0, added_n: 0,
     })
   }
 
@@ -1268,13 +1261,9 @@ export class Engine extends EventEmitter {
       ids.push(id)
       const { assignees, comments, notes, detached: _d, ...params } = spec.params
       const topic = spec.type === 'topic'
-      const closed = topic && params.open === false
       this.store.insertItem({
         id, parent_id: parentId, via: parentId ? via : null, seq: seq + i, type: spec.type, params, created_by: createdBy, created_at: at,
-        resolved: topic ? closed : !type.blocking, resolved_at: topic ? (closed ? at : null) : type.blocking ? null : at,
-        resolved_by: topic ? (closed ? createdBy : null) : type.blocking ? null : createdBy, cancelled: false,
-        data: null, memo: null, next_check_at: null, last_error: null,
-        runs: 0, added_n: 0, resolved_n: 0,
+        cancelled: false, data: null, memo: null, next_check_at: null, last_error: null, runs: 0, added_n: 0,
       })
       // A topic given to someone as it is made is a task: owned (by whoever is to close it out) and theirs to action.
       // Anything else a person or a bot may own (a bot, a script) is owned as it is made. A topic given to nobody (a
@@ -1301,15 +1290,6 @@ export class Engine extends EventEmitter {
     if (specs.some((s) => s.type === 'script')) queueMicrotask(() => void this.checkDue())
     this.emit('change')
     return ids
-  }
-
-  /** Resolves a blocker, as `by`. */
-  private resolve(itemId: string, data: Record<string, unknown>, by: string, cancelled = false): void {
-    const r = this.row(itemId)
-    if (!r || r.resolved) return
-    this.store.resolveItem(itemId, data, by, this.now(), cancelled)
-    // A script cancelled lets go of the topics it still has: each goes back to its owner, if nobody else has it.
-    if (r.type === 'script') for (const t of this.assignedTo(itemId)) this.handBack(t, itemId, null, 'script')
   }
 
   /**
@@ -1408,7 +1388,7 @@ export class Engine extends EventEmitter {
    * - `set` on an entity no item has, with a `type`: a new item, of that id, with the batch's other values for it, in
    *   the item its `comments` or `notes` link in the batch comes from (else in none). Its id is a new UUID, or a web
    *   address for the item of that address (a link, a Slack message…: what a paste makes).
-   * - `set` on an item: its value (`open`, a param), or its `type`; never a state key (`resolved`, a bot's own state).
+   * - `set` on an item: its value (`open`, a param), or its `type`; never a state key (`state`, a bot's own state).
    * - links: `comments`/`notes` (where it sits: added, it moves there; removed, it sits in none), `assignees`, `owns`
    *   (one owner: a new one takes it from the last), `pins`. `sort: 'removed'` takes one off.
    * Nothing touches settings (`wf.*`), and an item is never archived (close it). Answers the ids made.
@@ -1494,7 +1474,7 @@ export class Engine extends EventEmitter {
   async undo(seq: number, actor = this.me()): Promise<[number, number] | null> {
     const undone = await this.store.undo(actor, seq)
     if (!undone) return null
-    this.store.reload(undone.entities, this.blocking, (type) => !!this.typeOrNull(type))
+    this.store.reload(undone.entities, (type) => !!this.typeOrNull(type))
     this.emit('change')
     return undone.removed
   }
@@ -1574,9 +1554,9 @@ export class Engine extends EventEmitter {
   /**
    * Once, for a store from before tasks were what someone owns: an older build made whoever wrote a topic its owner, so
    * every comment and note was owned. Takes the owner off each topic that was no task then (never given a status, its
-   * `open`, and nobody has it), so only tasks are owned. And an older build's close was `open: false` (or `resolved`,
-   * read as that) and could leave its owner and assignees on: each topic closed so (one not in a tree of notes, where
-   * `open: false` is a ticked box) has them taken off, so it stays done. The lists stay as they were. Answers how many
+   * `open`, and nobody has it), so only tasks are owned. And an older build's close was `open: false`, and could leave
+   * its owner and assignees on: each topic closed so (one not in a tree of notes, where `open: false` is a ticked box)
+   * has them taken off, so it stays done. The lists stay as they were. Answers how many
    * of each. A person's.
    */
   async disownComments(actor = this.me()): Promise<{ comments: number; closed: number }> {
@@ -1605,8 +1585,6 @@ export class Engine extends EventEmitter {
     if (!this.done(itemId)) return
     this.store.batch(() => {
       if (row.type !== 'topic' && row.params.open === false) this.store.setOpen(itemId, true, actor, this.now())
-      // What an older build cancelled (its `resolved`) is open again only by clearing that.
-      else if (row.resolved && row.type !== 'topic' && this.blocking(row.type)) this.store.reopenItem(itemId, actor, this.now())
       if (this.isUser(actor)) {
         if (this.owner(itemId) !== actor) this.store.setOwner(itemId, actor, actor, this.now())
         if (!this.assignees(itemId).includes(actor)) this.setAssignee(itemId, actor, true, actor)
@@ -1687,8 +1665,7 @@ export class Engine extends EventEmitter {
     const at = this.now()
     return this.toInfo({
       id, parent_id: null, via: null, seq: 0, type: got.type, params: got.params, created_by: 'system', created_at: at,
-      resolved: true, resolved_at: at, resolved_by: 'system', cancelled: false, data: null, memo: null, next_check_at: null,
-      last_error: null, runs: 0, added_n: 0, resolved_n: 0,
+      cancelled: false, data: null, memo: null, next_check_at: null, last_error: null, runs: 0, added_n: 0,
     })
   }
 

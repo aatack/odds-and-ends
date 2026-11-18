@@ -8,7 +8,7 @@ import { isTask } from '../../shared/views'
  * a task (someone owns or has it: `isTask`) and a tick once it is done. `find` is marked in its title.
  */
 export function TaskCard({ info: e, find }: { info: ItemInfo; find?: string }) {
-  const [Icon, label, tone] = isTask(e) ? [CircleDashed, 'Open', 'pending'] : [CircleCheck, 'Closed', 'resolved']
+  const [Icon, label, tone] = isTask(e) ? [CircleDashed, 'Open', 'pending'] : [CircleCheck, 'Closed', 'closed']
   return (
     <span className={`task-card ${tone}`}>
       <Icon className="icon" aria-label={label} />

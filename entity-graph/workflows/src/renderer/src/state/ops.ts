@@ -10,7 +10,7 @@ import { uuid, type Shown, type Write } from './cache'
 
 /** Values the engine keeps for itself (engine STATE_KEYS and OWN_KEYS): never written as ops. */
 const NOT_WRITTEN = new Set([
-  'type', 'resolved', 'resolved_at', 'resolved_by', 'cancelled', 'data', 'state', 'reactions',
+  'type', 'cancelled', 'data', 'state', 'reactions',
   'session_id', 'seen', 'last_run', 'last_wake', 'last_seen', 'handoff', 'key', 'last_owner', 'last_assignees',
 ])
 

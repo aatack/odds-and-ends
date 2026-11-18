@@ -305,7 +305,6 @@ export class Cache {
       type: item.type,
       owner: item.owner,
       params: { text: item.title, ...(item.open !== null ? { open: item.open } : {}), ...(item.display ? { display: item.display } : {}) },
-      resolved: item.closed,
       closed: item.closed,
       summary: item.title,
     }
@@ -330,10 +329,7 @@ const infoBase = (id: string, parentId: string | null, at: number, me: string): 
   params: {},
   createdBy: me,
   createdAt: at,
-  resolved: true,
   closed: false,
-  resolvedAt: at,
-  resolvedBy: me,
   cancelled: false,
   data: null,
   actor: me,
@@ -373,9 +369,9 @@ const patchCreate =
     if (!s.overview || s.overview.items.some((i) => i.id === id)) return s
     const item: Item = {
       id, type: 'topic', title, parentId, open: null, closed: false, owner: me, blockers: [], assignees: [me], withYou: true, bot: null,
-      since: at, createdAt: at, closedAt: null,
+      since: at, createdAt: at,
     }
-    const info: ItemInfo = { ...infoBase(id, parentId, at, me), owner: me, assignees: [me], params: { text: title }, resolved: false, resolvedAt: null, resolvedBy: null, summary: title }
+    const info: ItemInfo = { ...infoBase(id, parentId, at, me), owner: me, assignees: [me], params: { text: title }, summary: title }
     const withIt: Shown = {
       ...s,
       overview: { ...s.overview, items: [...s.overview.items, item] },
@@ -420,7 +416,7 @@ function patchFor(w: Write, me: string): Patch {
       const [id] = a as [string]
       return patchItem(
         id,
-        (i) => ({ ...i, closed: true, open: i.type === 'topic' ? i.open : false, assignees: [], owner: null, withYou: false, closedAt: at }),
+        (i) => ({ ...i, closed: true, open: i.type === 'topic' ? i.open : false, assignees: [], owner: null, withYou: false }),
         (i) => ({ ...i, closed: true, owner: null, assignees: [] }),
       )
     }
@@ -429,7 +425,7 @@ function patchFor(w: Write, me: string): Patch {
       return patchItem(
         id,
         // Whoever reopens it has it (engine `reopen`).
-        (i) => ({ ...i, closed: false, open: i.type === 'topic' ? i.open : true, closedAt: null, owner: me, assignees: [me], withYou: !i.blockers.length }),
+        (i) => ({ ...i, closed: false, open: i.type === 'topic' ? i.open : true, owner: me, assignees: [me], withYou: !i.blockers.length }),
         (i) => ({ ...i, closed: false, owner: me, assignees: [me] }),
       )
     }

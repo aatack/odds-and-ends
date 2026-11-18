@@ -148,7 +148,7 @@ export function useWorkflows() {
         rows.find((r) => {
           const item = items.get(r.id)
           // Done, or waiting on something: not their turn. An item the overview does not have yet: open unless it says not.
-          if (item ? !item.withYou : r.values?.open === false || r.values?.resolved === true) return false
+          if (item ? !item.withYou : r.values?.open === false) return false
           if (r.id === selected) return false
           return !(r.id in viewed) || changed(r.id, mine.find((l) => l.source === r.id)?.event ?? null)
         })?.id ?? null

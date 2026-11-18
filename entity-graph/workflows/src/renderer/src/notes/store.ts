@@ -24,7 +24,7 @@ const GROUPS: LinkPair[] = [
 ]
 const key = ([t, d]: LinkPair) => `${t}\u0000${d}`
 /** The values an item's params leave out: how it stands, not what it was given (as engine/store.ts's STATE_KEYS). */
-const STATE_KEYS = new Set(['type', 'resolved', 'resolved_at', 'resolved_by', 'cancelled', 'data', 'state', 'reactions'])
+const STATE_KEYS = new Set(['type', 'cancelled', 'data', 'state', 'reactions'])
 
 let error: string | null = null
 const listeners = new Set<() => void>()
@@ -118,11 +118,11 @@ function infoOf(view: EntityView, id: string): ItemInfo | undefined {
   const owner = others(view, id, ['owns', 'inbound'])[0] ?? null
   const assignees = others(view, id, ['assignees', 'outbound'])
   // Done as the engine says (`done`): a topic nobody owns or has; anything else closed.
-  const closed = type === 'topic' ? !owner && !assignees.length : x.open === false || x.resolved === true
+  const closed = type === 'topic' ? !owner && !assignees.length : x.open === false
   const summary = describe(type, params)
   return {
     id, parentId: place?.parent ?? null, via: place?.via ?? null, owner, type, params,
-    createdBy: made?.author ?? '', createdAt: made?.timestamp ?? 0, resolved: closed, closed, resolvedAt: null, resolvedBy: null,
+    createdBy: made?.author ?? '', createdAt: made?.timestamp ?? 0, closed,
     cancelled: false, data: null, actor: made?.author ?? '', summary, message: type === 'topic' ? summary : null,
     nextCheckAt: null, lastError: null, runs: 0, pins: others(view, id, ['pins', 'outbound']), pinnedIn: others(view, id, ['pins', 'inbound']),
     comments: others(view, id, ['comments', 'outbound']).length, notes: others(view, id, ['notes', 'outbound']).length,

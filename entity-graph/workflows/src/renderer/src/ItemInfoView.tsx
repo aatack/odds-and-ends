@@ -1,6 +1,5 @@
 import type { Catalog, ItemInfoDetail, ItemInfo } from '../../shared/types'
-import { minutes, time } from './Chat'
-import { Elapsed } from './time'
+import { time } from './Chat'
 import { TYPE_NAME } from './icons'
 import { SlackMessages } from './SlackView'
 import { fenced, Markdown } from './components/ui/Markdown'
@@ -35,7 +34,6 @@ export function ItemInfoView({
       </div>
 
       <section className="card">
-        <p><Status e={e} /></p>
         {e.message && !e.cancelled && <Markdown className="item-message" text={e.message} />}
         {e.lastError && <p className="error-text">{e.lastError}</p>}
       </section>
@@ -69,14 +67,6 @@ export function ItemInfoView({
   )
 }
 
-/** Open or how it ended, by whom, and for how long: `Open · 4m 02s` or `Cancelled · human · 12s`. */
-function Status({ e }: { e: ItemInfo }) {
-  if (!e.resolved) return <>Open · {e.createdBy} · <Elapsed from={e.createdAt} /></>
-  // When and by whom are known for what resolved since the app started; egdb's history of `resolved` has the rest.
-  const how = e.cancelled ? 'Cancelled' : 'Resolved'
-  return <>{e.resolvedAt === null ? how : `${how} · ${e.resolvedBy} · ${minutes(Math.max(0, e.resolvedAt - e.createdAt))}`}</>
-}
-
 /** What only some types have to show. */
 function Special({ detail }: { detail: ItemInfoDetail; onOpen: (id: string) => void }) {
   const e = detail.info
@@ -86,7 +76,7 @@ function Special({ detail }: { detail: ItemInfoDetail; onOpen: (id: string) => v
       <h2>Script</h2>
       <p className="muted">
         {`every ${e.params.cycle_minutes ?? 15} min while it holds topics`} · run {e.runs}×
-        {!e.resolved && e.nextCheckAt && ` · next ${new Date(e.nextCheckAt).toLocaleTimeString()}`}
+        {!e.closed && e.nextCheckAt && ` · next ${new Date(e.nextCheckAt).toLocaleTimeString()}`}
       </p>
       <Markdown text={fenced(String(e.params.source ?? ''), 'js')} />
       {Array.isArray(e.data?.logs) && (e.data!.logs as string[]).length > 0 && <pre className="output">{(e.data!.logs as string[]).join('\n')}</pre>}
@@ -118,24 +108,16 @@ function Values({ values }: { values: Record<string, unknown> }) {
   )
 }
 
-/** When an item was added and resolved, and by whom. */
+/** When an item was added, and by whom. */
 export function Timeline({ e }: { e: ItemInfo }) {
-  const rows: [string, number | null, string | null][] = [
-    ['Added', e.createdAt, e.createdBy],
-    ['Resolved', e.resolved ? e.resolvedAt : null, e.resolvedBy],
-  ]
   return (
     <table className="timeline">
       <tbody>
-        {rows
-          .filter(([, at]) => at !== null)
-          .map(([label, at, by]) => (
-            <tr key={label}>
-              <td className="muted">{label}</td>
-              <td>{time(at!)}</td>
-              <td className="muted">{by}</td>
-            </tr>
-          ))}
+        <tr>
+          <td className="muted">Added</td>
+          <td>{time(e.createdAt)}</td>
+          <td className="muted">{e.createdBy}</td>
+        </tr>
       </tbody>
     </table>
   )

@@ -177,8 +177,8 @@ shrink.
   status), `section`, and `display` (which view it opens on: see **Views** under UI). Its comments are its history; its notes a tree of topics. A topic is a
   **task** while someone owns it (who is to close it out), **blocked** while someone has it (who is to action it now),
   and done with neither (`Engine.done`; `isTask` in `shared/views.ts`); closing a topic takes both off and writes
-  nothing else, and topics never write `resolved`. Open notes mark what still needs working on. Some items resolve as they are added (a comment); **blockers** (scripts, bots,
-  people) stay open while they last, though none blocks a topic in practice now (a script never does; bots and people
+  nothing else. Open notes mark what still needs working on. **Blockers** (scripts, bots, people) stay open while they
+  last (until closed: `open` false), though none blocks a topic in practice now (a script never does; bots and people
   sit in no item): to wait, a topic is given to a script. Topics don't depend on, or attach to, each other: a task in another is
   a card in its chat, and blocks nothing. There are nine types: `topic`, `script`, `link`, `github_pr`, `file`, `slack_message`,
   `slack_channel`, `bot` and `user` (a person). An older build's `widget`, `process`, `search` and `approval` items are left out on load.
@@ -497,7 +497,7 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
   screen: its first line becomes a text box, `renameAtom`) and its actions. `[id]()` references in text (topics, bots,
   people) have the same menu on right-click.
 - **The Types page** (`TypesPage`) lists every item type: what it is for, whether it blocks, its fields (the
-  Fields button: its params' schema and what it resolves with), its actions (the app's own, in `itemActions.ts`), and
+  Fields button: its params' schema and its data), its actions (the app's own, in `itemActions.ts`), and
   the **scripts it owns** (`typeScripts`), as cards that open them; **New script** makes one owned by the type. Every
   item of the type offers those scripts in its right pane. Bots add them as any script (`set_owner` to the type).
 - **Starting** (`Start`, before anything else): a username and a source, both needed. Opening the source
@@ -538,13 +538,12 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
 ## Rules
 
 - **The engine is the only writer.** Every change goes through `Engine` and emits
-  `change`. Items are added in `add` and resolved in `resolve`, and a
-  script's runs go one at a time (`serial`).
+  `change`. Items are added in `add`, and a script's runs go one at a time
+  (`serial`).
 - **egdb is the history.** Every write is an egdb event, with its author and time, and egdb keeps every value an
   entity had and every state a link had. So the app keeps no trace, runs or transcripts of its own:
-  - An item's values are its params (a topic's `open` is only its checkbox); a blocker's (a script, bot or person) also
-    `resolved` (false, then true, once it ends), and `cancelled`, `data` and `state` once they apply. When it resolved, and by whom,
-    is egdb's event for that value (the newest such event in egdb's log, read as a store loads; the debug view shows each value's). Who
+  - An item's values are its params (a topic's `open` is only its checkbox; a script, bot or person is closed by `open`
+    false), and a script's `state`. An older build's `resolved` is read once, as `open` false (`legacyValues`). Who
     made it and when is egdb's event for its `type`; who has it, its `assignees` links; who owns it, its `owns` link.
   - A bot keeps only its `last_run` (`{ id, startedAt, endedAt, items, costUsd, turns, error, output }`); the
     earlier runs are its old values. Claude Code keeps its own session files.

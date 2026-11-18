@@ -241,8 +241,7 @@ interface Placed {
 }
 
 /**
- * A store read back from egdb, which writes its changes there from now on. `blocking(type)` says which items are
- * blockers (resolved only once they say so); the rest resolved as they were made. A source written by an earlier build
+ * A store read back from egdb, which writes its changes there from now on. A source written by an earlier build
  * (its items' params in one value) is refused: start a new one.
  *
  * An older build's links are read into this build's as it loads, by adding links and never rewriting any (so the older
@@ -250,7 +249,6 @@ interface Placed {
  */
 export async function loadStore(
   client: EgdbClient,
-  blocking: (type: string) => boolean,
   onError?: (message: string) => void,
   /** Whether an item type is known: what is not (a type since removed) is left out. */
   known: (type: string) => boolean = () => true,
@@ -321,7 +319,7 @@ export async function loadStore(
     if (!known(String(x.type))) continue
     const p = placed.get(id)
     const m = made.get(id) ?? { at: p?.at ?? 0, by: p?.by ?? 'system' }
-    rows.push(itemFromValues(id, x, { parent: p && stored.has(p.parent) ? p.parent : null, via: p?.via ?? null, seq: p?.seq ?? 0, at: m.at, by: m.by }, blocking(String(x.type))))
+    rows.push(itemFromValues(id, x, { parent: p && stored.has(p.parent) ? p.parent : null, via: p?.via ?? null, seq: p?.seq ?? 0, at: m.at, by: m.by }))
   }
   const store = new Store(sink)
   const kept = new Set(rows.map((r) => r.id))
@@ -407,7 +405,7 @@ function migrate(m: {
   }
   for (const id of made.keys()) {
     const x = stored.get(id) ?? {}
-    const doneTask = typeOf(id) === 'task' && (x.resolved === true || x.open === false)
+    const doneTask = typeOf(id) === 'task' && legacyValues(x).open === false
     if (ownerMap.has(id) || !['task', 'bot', 'script'].includes(typeOf(id)) || doneTask) continue
     const owner = ownerOf(id)
     if (!owner) continue
@@ -462,11 +460,11 @@ export function startEgdb(file: string, token: string, bin = egdbServerPath()): 
 }
 
 /** An egdb-server on `file`, and the store in it. */
-export async function openStore(file: string, token: string, blocking: (type: string) => boolean, onError?: (message: string) => void, known?: (type: string) => boolean) {
+export async function openStore(file: string, token: string, onError?: (message: string) => void, known?: (type: string) => boolean) {
   const egdb = await startEgdb(file, token)
   const client = new EgdbClient({ url: egdb.url, token })
   try {
-    const { store, sink } = await loadStore(client, blocking, onError, known)
+    const { store, sink } = await loadStore(client, onError, known)
     return { store, sink, client, egdb }
   } catch (e) {
     egdb.stop()

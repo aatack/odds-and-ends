@@ -276,7 +276,7 @@ if (qrencode) {
 {
   const item = (id: string, over: Partial<Item> = {}): Item => ({
     id, type: 'topic', title: id, parentId: null, open: true, closed: false, owner: 'human', blockers: [], assignees: ['human'],
-    withYou: true, bot: null, since: 0, createdAt: 0, closedAt: null, ...over,
+    withYou: true, bot: null, since: 0, createdAt: 0, ...over,
   })
   let server: Overview = { me: { id: 'human', name: 'human' }, items: [item('a'), item('b')], bots: [], users: [], recentAssignees: [], scripts: [] }
   const detailOf = (id: string): ItemInfoDetail | null => {

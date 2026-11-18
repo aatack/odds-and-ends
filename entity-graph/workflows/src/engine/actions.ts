@@ -374,7 +374,7 @@ export const itemActions: Action[] = [
       '- close X: unlink its owner (`link(owner, X, owns, removed)`) and each assignee. That is all closing a topic is (a bot or script: also `set(X, open, false)`). Only a person reopens.',
       '- own: `link(person, X, owns)`. Pin P to X: `link(X, P, pins)`. Move X into Y\'s notes: `link(Y, X, notes)`.',
       '- rename a topic: set its `text` (its first line is its name). Change how it opens: set `display`.',
-      'get_item shows an item\'s owner and assignees, to unlink. Never: settings (`wf.*`), state keys (`resolved`…), archiving (`type` null).',
+      'get_item shows an item\'s owner and assignees, to unlink. Never: settings (`wf.*`), state keys (`state`…), archiving (`type` null).',
     ].join('\n'),
     input: {
       ops: z
@@ -404,7 +404,7 @@ export const itemActions: Action[] = [
     description:
       "Set one value on an item (null clears it): any key, any value (a type's params, in item_types, are only advice), e.g. a " +
       "topic's text, open (its checkbox in the notes) or display, or a script's state on a topic it holds. Bots are items too: this is how to change a bot's instructions, name or cycle_minutes, keeping its session and topics. " +
-      'Not how it stands (type, resolved…: those have their own tools). ' +
+      'Not how it stands (type, state…: those have their own tools). ' +
       'Whatever shows it is told at once.',
     input: { item_id: itemId, key: z.string(), value: z.unknown() },
     run: async (a, ctx) => {

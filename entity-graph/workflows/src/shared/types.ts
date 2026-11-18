@@ -57,24 +57,18 @@ export interface ItemInfo {
   createdBy: string
   createdAt: number
 
-  /** It has happened (or was cancelled; for an item, closed). A plain item is resolved as it is added. */
-  resolved: boolean
-  /** Done (`Engine.done`): a topic nobody owns or has; anything else closed (`open` false, or an older build's `resolved`). */
+  /** Done (`Engine.done`): a topic nobody owns or has; anything else closed (`open` false). */
   closed: boolean
-  /** When, known for what resolved since the app started: egdb's history of `resolved` has the rest. */
-  resolvedAt: number | null
-  /** Who resolved it: whoever cancelled it, or as createdBy for a plain item. */
-  resolvedBy: string | null
-  /** Resolved without happening. */
+  /** An older build's: ended without happening. Never written now. */
   cancelled: boolean
-  /** What it resolved with, as its type's data says; null while open. */
+  /** What an older build's blocker ended with, as its type's data says (a script's logs); else null. */
   data: Record<string, unknown> | null
 
-  /** Who made it happen: resolvedBy for a blocker, createdBy for a plain item. The chat puts the human's on the right. */
+  /** Who made it: createdBy. The chat puts the human's on the right. */
   actor: string
   /** One line saying what it is, from its type's `describe`: a blocker's row while open, and how prompts name it. */
   summary: string
-  /** What it says in the chat once resolved, from its type's `said`; null while open, or when it says nothing. */
+  /** What it says in the chat, from its type's `said`; null for a blocker that never ended, or when it says nothing. */
   message: string | null
 
   /** For the blockers the loop checks: when next, and what went wrong last. */
@@ -116,10 +110,9 @@ export interface Item {
   withYou: boolean
   /** The bot running on it now, if one is. Held in memory only. */
   bot: string | null
-  /** Since when it has been as it is: the last child added or resolved. */
+  /** Since when it has been as it is: the last child added, or the last assigned. */
   since: number
   createdAt: number
-  closedAt: number | null
   /** Its `display` value, if it has one: which view it opens on (shared/views.ts). */
   display?: string
 }

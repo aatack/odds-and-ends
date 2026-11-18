@@ -15,9 +15,8 @@ and *item* is the general word for one; *topic* is the `topic` type.
   links) and its **notes** (a tree of topics: `notes` links). Its `display` says
   which its view shows (`comments`, the default, or `notes`). A bot's or script's
   own chat is its comments too. The items form one tree.
-- A plain item resolves as it is added: a comment.
-- A **blocker** is an item, among another's comments, that stays unresolved
-  while it lasts. Nothing blocks a topic in practice now: topics don't block
+- A **blocker** is an item, among another's comments, that stays open while it
+  lasts (until it is closed: `open` false). Nothing blocks a topic in practice now: topics don't block
   each other (a task in another is a card in its chat), a script never does, and
   bots and people, the other blocking types, sit in no item. To wait, a topic is
   given to a script.
@@ -30,8 +29,8 @@ and *item* is the general word for one; *topic* is the `topic` type.
 - There are no top-level items as such. An item may sit in none, but every list
   shows every item, at any depth.
 
-A blocker resolves when it is cancelled (a bot deleted, a person removed), and
-keeps its **data**.
+A blocker is closed (`open` false) when it ends (a bot deleted, a person
+removed). An older build's kept **data** when it ended; nothing writes it now.
 
 ## The interface
 
@@ -49,13 +48,12 @@ how it reads (`summary`, `message`), and whether it blocks.
 | `type` | Its type: one of the table below. |
 | `params` | What it was given, as its type's params schema says. |
 | `createdBy`, `createdAt` | Who added it, and when (the author and time of the write that set its `type`; a move changes neither): a person's username, `bot:<id>` (a bot's run), `bot` (an agent acting as a bot), `system`, `script`, `script:bot`, or `mcp`. |
-| `resolved`, `resolvedAt`, `resolvedBy` | Whether it has happened, when, and who resolved it. A plain event is resolved by whoever added it, as it is added. Only `resolved` is stored; when and by whom are egdb's event for it. |
-| `closed` | Done, as the lists show it (`Engine.done`): a topic when nobody owns it or has it; a bot, script or person once closed (`open` false, or an older build's `resolved`). |
-| `cancelled` | Resolved without happening. |
-| `data` | What it resolved with, as its type's data says. Null while it is open. |
-| `actor` | Who made it happen: `resolvedBy` for a blocker, `createdBy` for a plain item. The chat puts the signed-in person's on the right. |
+| `closed` | Done, as the lists show it (`Engine.done`): a topic when nobody owns it or has it; a bot, script or person once closed (`open` false). |
+| `cancelled` | An older build's: ended without happening. Never written now. |
+| `data` | What an older build's blocker ended with, as its type's data says (a script's logs). Never written now; else null. |
+| `actor` | Who made it: `createdBy`. The chat puts the signed-in person's on the right. |
 | `summary` | One line saying what it is, from its type's `describe`. This is a blocker's row while it is open, and how prompts name it. |
-| `message` | What it says in the chat once resolved, from its type's `said`, or `Cancelled: …` when cancelled. Null while open, or when it says nothing. A topic's is its text. |
+| `message` | What it says in the chat, from its type's `said`, or `Cancelled: …` when cancelled. Null for a blocker that never ended (an older build's), or when it says nothing. A topic's is its text. |
 | `nextCheckAt`, `lastError`, `runs` | For scripts: when it is next due, what went wrong on its last run, and how many runs since the app started. |
 
 Items are ordered within their topic by when they were added. Items added
@@ -89,11 +87,11 @@ Defined in `src/engine/integrations.ts` and written in `src/engine/itemTypes.ts`
 | --- | --- |
 | `type`, `description` | Its name, and what it is for (shown to bots by `item_types`, and on the MCP page). |
 | `params` | A zod shape. Params are checked against it as the item is added. |
-| `data` | What it resolves with, in words. |
-| `blocking` | False: it resolves as it is added. True: it stays open while it lasts (a script, bot or person). |
+| `data` | What an older build's item of it ended with, in words. |
+| `blocking` | True: it stays open while it lasts (a script, bot or person), until it is closed. |
 | `bots` | A bot may add it in its output. |
 | `describe(params)` | Its `summary`. |
-| `said(params, data)` | Its `message` once resolved; null for nothing. Left out, it says its summary. Not called when the item is cancelled. |
+| `said(params, data)` | Its `message`; null for nothing. Left out, it says its summary. Not called when the item is cancelled. |
 | `expand(params, author)` | Optional: turns it into the items actually added. |
 
 **To add a type:** write it in `itemTypes.ts` and add its name to `ItemKind`.
@@ -228,9 +226,8 @@ What a person types goes through a **preset**, which turns the text into items
   egdb-server (`egdb.ts`, `EgdbSink`), each write with its author and time: an
   entity per item, setting and custom action. An item's values are its `type`
   and its params (a comment's are just `type` and `text`; a topic's `open` is only
-  its checkbox in the notes); a blocker also has `resolved` (false, then true: when it turned true,
-  and by whom, is egdb's event for that value, the newest in its log), and
-  `cancelled`, `data` and `state` once they apply. It is linked from the topic it
+  its checkbox in the notes); a bot, script or person is closed by `open` false,
+  and a script has the `state` it hands on. It is linked from the topic it
   sits in by a `comments` or `notes` link (sorted by its place; an item in none
   has none), and who made it and when is the author and time of its `type`. Who
   has an item is an `assignees` link per assignee, and its owner an `owns` link
@@ -243,7 +240,8 @@ What a person types goes through a **preset**, which turns the text into items
   and `assigned_to` links) is read, never rewritten, so that build still reads it
   as before. A stored task or note reads as a topic, keeping its id
   (`legacyValues` in `store.ts`: a task's `title` is its text, open till its
-  `resolved` turned true; a note shows its notes). Its links are read in by
+  `resolved` turned true; a note shows its notes; a bot, script or person whose
+  `resolved` is true is closed, as `open` false). Its links are read in by
   `migrate` (`egdb.ts`) as the store loads, adding links only: an item's first
   `contains` becomes a `comments` link (`notes` if the parent was a note), a later
   one (the old `link_items`) a `pins` link, each `assigned_to` an `assignees`

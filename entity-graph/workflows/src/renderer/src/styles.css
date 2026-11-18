@@ -233,7 +233,7 @@ button[data-ui].avatar:hover { background: var(--color-gray-300); filter: none; 
 /* A task where another mentions it: its title, and how it stands. */
 .task-card { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--ink); }
 .task-card .icon { width: 15px; height: 15px; flex: none; }
-.task-card.resolved .icon { color: var(--color-success-600); }
+.task-card.closed .icon { color: var(--color-success-600); }
 .task-card.cancelled .icon { color: var(--muted); }
 .task-card.cancelled .task-card-title { color: var(--muted); text-decoration: line-through; }
 .task-card.pending .icon { color: var(--muted); }

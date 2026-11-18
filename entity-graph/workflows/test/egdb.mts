@@ -27,11 +27,10 @@ if (bin === 'egdb-server' || !existsSync(bin)) {
 
 const dir = mkdtempSync(join(tmpdir(), 'workflows-egdb-'))
 const token = 'test-token'
-const blocking = (type: string) => ITEM_TYPES.find((t) => t.type === type)?.blocking ?? true
 const open = async (file: string) => {
   const egdb = await startEgdb(file, token)
   const client = new EgdbClient({ url: egdb.url, token })
-  const { store, sink } = await loadStore(client, blocking)
+  const { store, sink } = await loadStore(client)
   return { egdb, client, store, sink }
 }
 
@@ -94,9 +93,9 @@ const file = join(dir, 'round-trip.egdb')
     before.overview.bots.map((b) => [b.id, b.name, b.instructions, b.model, b.cycleMinutes, b.sessionId]))
   assert.equal(after.overview.bots[0].instructions, 'Be very polite.')
   // Items keep their params, data, memo and order; waits are checked again at once.
-  assert.deepEqual(after.detail.children.map((e) => [e.id, e.type, e.params, e.data, e.resolved, e.createdBy]),
-    before.detail.children.map((e) => [e.id, e.type, e.params, e.data, e.resolved, e.createdBy]))
-  assert.ok(after.detail.children.filter((e) => !e.resolved && e.type !== 'topic' && e.type !== 'script').every((e) => e.nextCheckAt === clock))
+  assert.deepEqual(after.detail.children.map((e) => [e.id, e.type, e.params, e.data, e.closed, e.createdBy]),
+    before.detail.children.map((e) => [e.id, e.type, e.params, e.data, e.closed, e.createdBy]))
+  assert.ok(after.detail.children.filter((e) => !e.closed && e.type !== 'topic' && e.type !== 'script').every((e) => e.nextCheckAt === clock))
   assert.equal(again.store.items.get(after.detail.children.filter((e) => e.type === 'script').at(-1)!.id)!.memo, 41)
   assert.equal(after.detail.children.find((e) => e.id === hi)!.params.colour, 'blue')
   assert.deepEqual([engine2.info('https://example.com/a?b=1#c')!.type, engine2.info('https://example.com/a?b=1#c')!.parentId], ['link', null], 'an item whose id is a URL reads back, in no task')
@@ -129,7 +128,7 @@ const file = join(dir, 'round-trip.egdb')
   assert.equal(engine2.owner(bot), 'alex', 'a bot is owned by whoever made it')
   // A closed topic is one nobody owns or has: its `owns` and `assignees` links taken off; its `open` (a checkbox) untouched.
   const closed = await engine2.inspect(done)
-  assert.ok(!('open' in closed.values) && !('resolved' in closed.values) && !('resolved_at' in closed.values))
+  assert.ok(!('open' in closed.values))
   assert.deepEqual([engine2.owner(done), engine2.assignees(done), engine2.info(done)!.closed], [null, [], true])
   assert.equal(engine2.settings.mcpPort(), 1234)
   const branch = (await again.client.branches())[0].id
@@ -145,28 +144,28 @@ const file = join(dir, 'round-trip.egdb')
   await again.store.flush()
   await again.client.write({ branch, author: 'alex', timestamp: Date.now() + 1000, ops: [{ link: { source: older, destination: note.id, link_type: 'contains', sort: { explicit: Date.now() + 1000 } } }] })
   await again.store.flush()
-  const third = await loadStore(again.client, blocking)
+  const third = await loadStore(again.client)
   assert.equal(third.store.items.get(note.id)!.parent_id, id)
   assert.deepEqual(third.store.pins(linkedTo).map((p) => p.id), [note.id])
   assert.deepEqual(third.store.pinnedIn(note.id), [linkedTo, older])
   third.store.unpin(older, note.id, 'alex', Date.now())
   third.store.unpin(linkedTo, note.id, 'alex', Date.now())
   await third.store.flush()
-  const fourth = await loadStore(again.client, blocking)
+  const fourth = await loadStore(again.client)
   assert.deepEqual(fourth.store.pinnedIn(note.id), [], 'unpinned, both stay unpinned')
   assert.equal(fourth.store.items.get(note.id)!.parent_id, id)
   assert.equal(third.store.owner(done)?.owner, 'alex', 'a reopened task reads back owned')
   // A move is a link removed and another added: read back, the item sits where it went (made when and by whom it was).
   const notes = fourth.store
   const [moved, into] = ['n-moved', 'n-into'].map((nid, i) => {
-    notes.insertItem({ id: nid, parent_id: id, via: 'notes', seq: notes.nextSeq(id) + i, type: 'topic', params: { text: nid }, created_by: 'alex', created_at: Date.now(), resolved: true, resolved_at: null, resolved_by: null, cancelled: false, data: null, memo: null, next_check_at: null, last_error: null, runs: 0, added_n: 0, resolved_n: 0 })
+    notes.insertItem({ id: nid, parent_id: id, via: 'notes', seq: notes.nextSeq(id) + i, type: 'topic', params: { text: nid }, created_by: 'alex', created_at: Date.now(), cancelled: false, data: null, memo: null, next_check_at: null, last_error: null, runs: 0, added_n: 0 })
     return nid
   })
   const movedAt = Date.now() + 5000
   notes.move(moved, into, 'notes', 'bea', movedAt)
   notes.move(into, null, 'notes', 'bea', movedAt)
   await notes.flush()
-  const fifth = await loadStore(again.client, blocking)
+  const fifth = await loadStore(again.client)
   assert.deepEqual([fifth.store.items.get(moved)!.parent_id, fifth.store.items.get(moved)!.via, fifth.store.items.get(moved)!.created_by], [into, 'notes', 'alex'])
   assert.equal(fifth.store.items.get(into)!.parent_id, null)
   assert.deepEqual(fifth.store.pinnedIn(moved), [], 'a move is not read back as a pin')
@@ -191,6 +190,7 @@ const file = join(dir, 'round-trip.egdb')
     ...set('old-done', { type: 'task', title: 'Old done', resolved: true }), contains('@root', 'old-done', 3),
     ...set('old-plan', { type: 'note', text: 'Plan' }), contains('@root', 'old-plan', 4),
     ...set('old-step', { type: 'note', text: 'Step', open: true }), contains('old-plan', 'old-step', 0),
+    ...set('old-gone', { type: 'script', source: 'return {}', resolved: true, cancelled: true }),
     { link: { source: 'old-task', destination: 'old-bot', link_type: 'assigned_to', sort: { explicit: t0 } } },
   ] })
   await client.write({ branch, author: 'bot:old-bot', timestamp: t0 + 1, ops: [
@@ -209,7 +209,7 @@ const file = join(dir, 'round-trip.egdb')
   const count = async (type: string) => Object.values(await client.links(branch, ids, [[type, 'outbound']])).flat().reduce((n, g) => n + g.links.length, 0)
 
   const known = (type: string) => ITEM_TYPES.some((t) => t.type === type)
-  const first = await loadStore(client, blocking, undefined, known)
+  const first = await loadStore(client, undefined, known)
   await first.store.flush()
   const engine = new Engine({ store: first.store, now: () => Date.now(), dataDir: dir })
   await engine.signIn('alex')
@@ -220,6 +220,7 @@ const file = join(dir, 'round-trip.egdb')
   assert.equal(engine.info('old-plan')!.params.display, 'notes', 'and a note shows them')
   assert.equal(engine.info('old-step')!.params.open, true, 'its checkbox is its status')
   assert.deepEqual(engine.assignees('old-task'), ['old-bot'])
+  assert.deepEqual([engine.isClosed('old-gone'), engine.info('old-gone')!.params.open, 'resolved' in engine.info('old-gone')!.params], [true, false, false], 'a script an older build ended (`resolved`) is closed')
   assert.deepEqual(['old-task', 'old-sub', 'old-bot', 'old-plan', 'old-done'].map((i) => engine.owner(i)), ['alex', 'alex', 'alex', null, null], "owners, by the older build's rule, of what is still a task (a note, or a done task, is none)")
   assert.deepEqual(await olds(), before, "the older build's values and links are as they were")
   const added = { comments: await count('comments'), notes: await count('notes'), assignees: await count('assignees'), owns: await count('owns') }
@@ -227,7 +228,7 @@ const file = join(dir, 'round-trip.egdb')
 
   // Loaded again, nothing is added twice; what the older build adds since is read in.
   await client.write({ branch, author: 'alex', timestamp: Date.now() + 10, ops: [...set('old-later', { type: 'note', text: 'Later' }), contains('old-task', 'old-later', 2)] })
-  const second = await loadStore(client, blocking, undefined, known)
+  const second = await loadStore(client, undefined, known)
   await second.store.flush()
   const engine2 = new Engine({ store: second.store, now: () => Date.now(), dataDir: dir })
   assert.deepEqual(engine2.children('old-task').map((c) => c.id), ['old-comment', 'old-sub', 'old-later'])
