@@ -394,6 +394,10 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
   - `SchemaForm` and `SchemaBuilder` are copied from entity-graph
     (`components/schema/`, with the `ui/` primitives they need and its `index.css`
     tokens). Keep them in step with entity-graph rather than editing them here.
+- **Rule: show anything at one of the four sizes.** Whenever the app shows an item (or anything else: a person, a
+  bot, a result), draw it as its avatar, pill, card or focus from `sizes.tsx`, not with markup of its own. An exception
+  needs a good reason: weigh it first, mark it in the code with a comment saying why, and say so plainly in the task
+  or commit that adds it.
 - **Four sizes.** Anything is drawn as an avatar (its picture in the chat), a pill (inline in text, as `[id]()` is),
   a card (in a chat or list, by its type: `CARDS`) or its view (filling the window: see Views).
   They are all in `sizes.tsx`: a new type's views go there. Each but the avatar has a text version, what would appear
