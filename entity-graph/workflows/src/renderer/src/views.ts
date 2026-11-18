@@ -86,6 +86,11 @@ export const findFocusAtom = atom(0)
 /** The tasks the person here has had on screen lately, the most recent first: the finder's "Recently viewed". Kept here, not in the store. */
 export const viewedAtom = atomWithStorage<string[]>('workflows.viewed', [], createJSONStorage(() => localStorage), { getOnInit: true })
 
+
+/** When each task was last opened here (kept across reloads): Next passes over those seen in the last `VIEWED_LATELY_MS`. */
+export const viewedAtAtom = atomWithStorage<Record<string, number>>('workflows.viewedAt', {}, createJSONStorage(() => localStorage), { getOnInit: true })
+export const VIEWED_LATELY_MS = 30 * 60 * 1000
+
 /**
  * An item's other view, opened from a chat's or a tree's margin: over the page, its top left at the right of the icon
  * pressed (`button`; beneath its row, `anchor`, on a phone), as a comment thread opens beside a document: it has the
