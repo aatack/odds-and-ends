@@ -1106,11 +1106,16 @@ export class Engine extends EventEmitter {
         return
       }
       const broken = new Set<string>()
-      // What a person said in a task while the run went on, the run did not see: a run's update can't hand that task
-      // away from the bot. The bot keeps it (beside whoever the update gave it to), and wakes again for it.
+      // What a person said in a task while the run went on, or someone else giving the bot it again then, the run did
+      // not see: a run's update can't hand that task away from the bot. The bot keeps it (beside whoever the update gave
+      // it to), and wakes again for it. What the run itself did (its own assign calls) is not news to it.
       const mark = run.mark
+      const givenAgain = (itemId: string) => {
+        const given = this.store.assignment(itemId, agentId)
+        return !!given && given.by !== actor && after(given.n, given.at, mark)
+      }
       const heard = (itemId: string) =>
-        run.assigned.has(itemId) || this.store.children(itemId).some((e) => after(e.added_n, e.created_at, mark) && this.isUser(e.created_by))
+        givenAgain(itemId) || this.store.children(itemId).some((e) => after(e.added_n, e.created_at, mark) && this.isUser(e.created_by))
       for (const u of updates) {
         if (this.isClosed(u.item)) continue
         try {

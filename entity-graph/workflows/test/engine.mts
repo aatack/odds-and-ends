@@ -289,6 +289,21 @@ await engine.close(loose)
   await engine.close(other)
 }
 
+// A bot that hands a task on with the assign tool, and says so in its update too, lets go of it: its own calls are not news.
+{
+  const handed = (await engine.create('Handed'))!
+  behaviours.push(async ({ call }) => {
+    await call('assign', { item_id: handed, to: engine.me() })
+    await call('assign', { item_id: handed, to: threepio, on: false })
+    return out({ item: handed, message: 'Summarised.', assign: [engine.me()] })
+  })
+  await toBot(handed, 'Summarise this')
+  await settle()
+  assert.equal(behaviours.length, 0)
+  assert.deepEqual(engine.assignees(handed), [engine.me()], 'the bot did not give it back to itself')
+  await engine.close(handed)
+}
+
 // What a person says while a run goes on isn't lost: the run's update can't hand that task away, and the bot wakes for it.
 {
   const busy = (await engine.create('Busy'))!
