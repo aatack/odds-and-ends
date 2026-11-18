@@ -1,3 +1,5 @@
+import { groupKey, type Follow } from 'egdb-client'
+import { useEgdb, useWalk } from 'egdb-client/react'
 import { useAtom } from 'jotai'
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import type { Catalog, WorkflowsAPI } from '../../shared/types'
@@ -23,6 +25,9 @@ export const cache = new Cache(rawApi, inBrowser ? localStorage : null)
 export const api = (): WorkflowsAPI => (wrapped ??= withOptimism(rawApi(), cache))
 
 const CATALOG_KEY = 'workflows.catalog'
+
+/** The walk Next reads: from a person, along `assignees` links backwards, to what is assigned to them. */
+const ASSIGNED: Follow = { user: [['assignees', 'inbound', null]] }
 
 /** Everything the app shows, kept in step with the main process. */
 export function useWorkflows() {
@@ -115,15 +120,42 @@ export function useWorkflows() {
     return Object.fromEntries(Object.entries(viewedAt).filter(([, at]) => at > since))
   }, [viewedAt])
 
+  // What is assigned to the person signed in, as the window's egdb has it: kept loaded, and up to date by its change feed.
+  const egdb = useEgdb()
+  // The person signed in, known before the overview is.
+  const me = egdb.author
+  const assigned = useWalk({ root: [me], follow: ASSIGNED, limit: 1000 })
+
   /**
    * Next: the next item assigned to the human that they have not looked at in the last half hour, or that someone else
    * has changed since they did (as a bot passes over what it ran on lately), never the one on screen. None, and the list says nothing needs them.
+   * It is the first of a walk from them along `assignees` links, the last given first, read from the window's cache, so
+   * it opens at once; the backend is asked only while that walk is not loaded yet.
    */
   const next = useCallback(async () => {
-    const id = await api().next(selected ? [selected] : [], [], viewedLately())
+    const viewed = viewedLately()
+    let id: string | null
+    if (assigned.atEnd && !assigned.loading) {
+      const view = egdb.view()
+      const items = new Map(overview.items.map((i) => [i.id, i]))
+      // Changed by someone else since it was viewed here: given again, or something said in it, by anyone but me.
+      const changed = (id: string, given: { author: string; timestamp: number } | null) =>
+        (!!given && given.author !== me && given.timestamp > viewed[id]) ||
+        (shown.details[id]?.item?.children ?? []).some((c) => c.createdBy !== me && c.createdAt > viewed[id])
+      const mine = view.get(me)?.links[groupKey('assignees', 'inbound')] ?? []
+      const rows = assigned.rows.filter((r) => r.depth === 1).reverse()
+      id =
+        rows.find((r) => {
+          const item = items.get(r.id)
+          // Done, or waiting on something: not their turn. An item the overview does not have yet: open unless it says not.
+          if (item ? !item.withYou : r.values?.open === false || r.values?.resolved === true) return false
+          if (r.id === selected) return false
+          return !(r.id in viewed) || changed(r.id, mine.find((l) => l.source === r.id)?.event ?? null)
+        })?.id ?? null
+    } else id = await api().next(selected ? [selected] : [], [], viewed)
     if (id) open({ kind: 'event', id })
     else setEmpty(true)
-  }, [selected, open, viewedLately])
+  }, [selected, open, viewedLately, assigned, egdb, me, overview.items, shown.details])
 
   // What the finder reads as recent: what was viewed here, and who there is.
   const [viewed, setViewed] = useAtom(viewedAtom)
