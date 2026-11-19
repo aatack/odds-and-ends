@@ -19,6 +19,12 @@ const openSource = (path: string) => ipcRenderer.invoke('openSource', path)
 const closeSource = () => ipcRenderer.invoke('closeSource')
 const copyFile = (itemId: string) => ipcRenderer.invoke('copyFile', itemId, user)
 
-const api = { ...calls, setUser, openSource, closeSource, copyFile, onBack: on('back'), onForward: on('forward'), onChange: on('changed') } as unknown as WorkflowsAPI
+const onLinkStatus = (cb: (guestId: number, code: number, status: string) => void) => {
+  const listener = (_e: unknown, guestId: number, code: number, status: string) => cb(guestId, code, status)
+  ipcRenderer.on('linkStatus', listener)
+  return () => ipcRenderer.removeListener('linkStatus', listener)
+}
+
+const api = { ...calls, setUser, openSource, closeSource, copyFile, onLinkStatus, onBack: on('back'), onForward: on('forward'), onChange: on('changed') } as unknown as WorkflowsAPI
 
 contextBridge.exposeInMainWorld('workflows', api)

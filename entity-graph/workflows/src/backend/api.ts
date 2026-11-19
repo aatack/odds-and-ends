@@ -11,7 +11,7 @@ import type { Engine } from '../engine/engine'
 import { catalog } from '../engine/mcp'
 import { egdbCall, type EgdbTarget } from './egdbProxy'
 
-type Methods = Omit<WorkflowsAPI, 'onChange' | 'onBack' | 'onForward' | 'setUser' | 'openSource' | 'closeSource' | 'setToken' | 'token' | 'copyFile'>
+type Methods = Omit<WorkflowsAPI, 'onChange' | 'onBack' | 'onForward' | 'onLinkStatus' | 'setUser' | 'openSource' | 'closeSource' | 'setToken' | 'token' | 'copyFile'>
 type Handlers = { [K in keyof Methods]: (...args: Parameters<Methods[K]>) => unknown }
 
 /** Calls that need nobody signed in: signing in, seeing who there is to sign in as, and which source it is (the phone asks first). */

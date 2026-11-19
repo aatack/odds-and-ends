@@ -531,6 +531,11 @@ export interface WorkflowsAPI {
   onBack: (cb: () => void) => () => void
   /** Alt+Right: put the view last taken off the stack back on. */
   onForward: (cb: () => void) => () => void
+  /**
+   * The app on this machine only: each page a link's webview goes to, with its HTTP status (main/index.ts), by the
+   * guest's webContents id. The webview's own events don't say the status.
+   */
+  onLinkStatus?: (cb: (guestId: number, code: number, status: string) => void) => () => void
 }
 
 /** What the edit log keeps: each filter left out keeps everything. */
@@ -573,6 +578,6 @@ export const API_METHODS = [
   'source', 'phone', 'setPhoneTailnet', 'setPhonePort', 'setPhoneTailnetPort', 'regeneratePhoneToken',
 ] as const satisfies readonly ApiMethod[]
 
-type ApiMethod = Exclude<keyof WorkflowsAPI, 'onChange' | 'onBack' | 'onForward' | 'setUser' | 'openSource' | 'closeSource' | 'setToken' | 'token' | 'copyFile'>
+type ApiMethod = Exclude<keyof WorkflowsAPI, 'onChange' | 'onBack' | 'onForward' | 'onLinkStatus' | 'setUser' | 'openSource' | 'closeSource' | 'setToken' | 'token' | 'copyFile'>
 /** Fails to compile while a call is left out of API_METHODS. */
 export const API_METHODS_COMPLETE: Exclude<ApiMethod, (typeof API_METHODS)[number]> extends never ? true : never = true

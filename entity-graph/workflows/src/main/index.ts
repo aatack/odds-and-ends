@@ -64,6 +64,8 @@ async function main(): Promise<void> {
       if (/^https?:/.test(url)) void shell.openExternal(url)
       return { action: 'deny' }
     })
+    // Each page it goes to, with its HTTP status, for LinkFocus to show an error page where Chrome would.
+    guest.on('did-navigate', (_e, _url, code, status) => !win.isDestroyed() && win.webContents.send('linkStatus', guest.id, code, status))
     // The view's keys still work while the page has the keyboard.
     guest.on('before-input-event', (event, input) => navKeys(win.webContents, event, input))
   })
