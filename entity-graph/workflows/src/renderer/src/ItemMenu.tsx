@@ -38,7 +38,8 @@ const SUGGESTED = 5
  * (`mnemonics`), and the keys work it as Windows' do (`menuKey`). No tooltips: they got in the way.
  * - **Open** (its focus; hover for its other views: Comments, Notes, Assignments, Debug, Edit log); Edit, for what can
  *   be edited where it was pressed (`useItemMenu`'s `edit`); and Rename for a topic on screen.
- * - **Copy** (its card, as text; hover for its pill, card, focus or id).
+ * - **Copy** (its card, as text; hover for its pill, card, focus or id, and a file item's file itself, in the app on
+ *   this machine).
  * - **Links**: Pin to, Assign to and Set owner, each with suggestions, Choose… (the picker) and the links it has
  *   now, to take off.
  * - **Its actions** (`itemActions`: Close or Reopen, its type's own, the custom ones), as the right pane has them.
@@ -174,6 +175,8 @@ export function ItemMenu({ act, overview, recent }: { overview: Overview; recent
       label: 'Copy',
       run: done(() => copy(itemText(id, 'card', overview))),
       sub: [
+        // As the file's focus copies it: for pasting into Slack or a file manager.
+        ...(info?.type === 'file' && api().copyFile ? [{ key: 'file', label: 'File', run: done(() => void act(() => api().copyFile!(id))) }] : []),
         { key: 'pill', label: 'Pill text', run: done(() => copy(itemText(id, 'pill', overview))) },
         { key: 'card', label: 'Card text', run: done(() => copy(itemText(id, 'card', overview))) },
         { key: 'focus', label: 'Focus text', run: done(() => copy(itemText(id, 'focus', overview))) },
