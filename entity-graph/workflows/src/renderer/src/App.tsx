@@ -42,7 +42,7 @@ import { api, cache, useWorkflows } from './useWorkflows'
 import { opsFor } from './state/ops'
 import { findAtom, findFocusAtom, forwardAtom, menuAtom, previewAtom, renameAtom, searchFocusAtom, viewedAtom, viewsAtom, type View } from './views'
 import { FindLine } from './FindLine'
-import { AssigneePill, OwnerPill, PickPill } from './Assignees'
+import { AssignMeButton, AssigneePill, OwnerPill, PickPill, toggleMe } from './Assignees'
 import { BotsPage, botStatus } from './BotsPage'
 import { BotView } from './BotView'
 import { Bot, SquareCode, User as UserIcon } from 'lucide-react'
@@ -215,6 +215,19 @@ export function App({ mobile, onSignOut, onCloseSource }: { mobile: boolean; onS
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
   }, [next, act, selected])
+  // Ctrl+U assigns the person signed in to the task on screen, or takes them off it; anywhere, even in a text box.
+  const task = items.detail?.item?.item
+  const me = items.overview.me.id
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== 'u' || !e.ctrlKey || e.altKey || e.shiftKey || e.metaKey) return
+      e.preventDefault()
+      e.stopPropagation()
+      if (task && me) void toggleMe(task, me, act)
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [task, me, act])
   // `[itemId]()` in any text is drawn as the pill of the item it refers to; `[botId]()` and `[username]()` as the bot's or person's.
   const byId = useMemo(() => new Map(items.overview.items.map((i) => [i.id, i])), [items.overview.items])
   const { bots, users } = items.overview
@@ -618,6 +631,7 @@ function ItemSide({ detail: d, act, pins }: { detail: ItemInfoDetail; act: Act; 
           <div className="side-row">
             <span className="side-label">Assignees</span>
             <AssigneePill item={d.item.item} overview={w.overview} act={act} />
+            <AssignMeButton item={d.item.item} overview={w.overview} act={act} />
           </div>
         )}
         <div className="side-row">

@@ -436,7 +436,8 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
   (only in the app), Edit log), views on the stack like any other; below them, a menu with Sign out, Close source and
   the look (style, mode, serif). **Middle**: the view, under its header: Back, the item as its pill, and Next; pressed
   anywhere else, an item's header opens its views (and Debug, and Rename for a topic). **Right** (`side-pane`): for an
-  item, its assignees and owner (`AssigneePill`, `OwnerPill`) and its actions as buttons, then its pins
+  item, its assignees and owner (`AssigneePill`, `OwnerPill`; beside the assignees, `AssignMeButton` adds or takes
+  off the person signed in, as Ctrl+U does anywhere) and its actions as buttons, then its pins
   (`Pins`); for Home, whose it is. On a phone the header has the assignees and actions instead.
   The middle is its full width: the header always spans it and every scroller reaches the right pane. A chat, the
   finder, notes and pages keep to a reading column by padding (`--gutter` in styles.css); a focus that wants the
