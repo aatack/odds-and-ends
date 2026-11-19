@@ -631,7 +631,6 @@ export class Engine extends EventEmitter {
     return this.user(id) ?? this.saveUser(id, '', id)
   }
 
-  /** A person or a bot, by a username, a bot's name, or an id; or an error saying who there is. */
   /**
    * Who can hold a task, by any name for it: the id of an open item that can (a person by username, a bot by name, with or
    * without the @, or id; an open script by id); null if there is none. Which of them it is doesn't matter to holding.
@@ -658,7 +657,7 @@ export class Engine extends EventEmitter {
     if (id) return id
     const gone = this.goneHolder(ref)
     if (gone) throw new Error(`${gone} (${ref}) is ${gone.startsWith('@') ? 'cancelled' : 'closed'}, so it can't have tasks now.`)
-    throw new Error(`Nobody is called ${ref}, to assign. People: ${this.users().map((u) => u.id).join(', ') || 'none'}; bots: ${this.agents().map((a) => a.name).join(', ') || 'none'}.`)
+    throw new Error(`Nobody is called ${ref}, to assign. People: ${this.users().map((u) => u.id).join(', ') || 'none'}; bots: ${this.agents().map((a) => a.name).join(', ') || 'none'}; scripts: ${this.store.ofType('script').filter((x) => !this.ended(x) && x.params.name).map((x) => String(x.params.name)).join(', ') || 'none'}.`)
   }
 
   /** Whether an id is a script that is still open: one that can have tasks. */
@@ -1114,6 +1113,9 @@ export class Engine extends EventEmitter {
         if (this.isClosed(u.item)) continue
         try {
           // Each update is checked on its own: one that is wrong fails only its task.
+          // What it adds goes in first, so it can give the task to a script or bot it makes in the same update, by name.
+          const specs: ItemSpec[] = [...(u.message ? [{ type: 'topic' as const, params: { text: u.message } }] : []), ...this.prepare(u.items ?? [], 'bot')]
+          if (specs.length) this.add(u.item, specs, actor)
           // Handing a task to a bot or script that is gone (cancelled since) drops it from the list, rather than failing the update.
           const gone = (u.assign ?? []).filter((a) => !this.holder(a) && this.goneHolder(a))
           const kept = (u.assign ?? []).filter((a) => !gone.includes(a))
@@ -1126,8 +1128,6 @@ export class Engine extends EventEmitter {
             to.add(agentId)
             this.setMark(agentId, u.item, { ...mark, again: true })
           }
-          const specs: ItemSpec[] = [...(u.message ? [{ type: 'topic' as const, params: { text: u.message } }] : []), ...this.prepare(u.items ?? [], 'bot')]
-          if (specs.length) this.add(u.item, specs, actor)
           if (to) {
             const now = this.assignees(u.item)
             for (const a of to) if (!now.includes(a)) this.setAssignee(u.item, a, true, actor, runId)

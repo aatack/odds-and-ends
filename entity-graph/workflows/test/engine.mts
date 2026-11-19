@@ -352,6 +352,15 @@ await engine.close(loose)
   assert.ok(!said.some((t) => /failed/.test(t)), 'nothing failed')
   assert.deepEqual(engine.assignees(t1), [engine.me()], 'the task goes back to its owner')
   await assert.rejects(engine.assign(t1, other, true), /is cancelled, so it can't have tasks now/)
+  // A script it makes in the same update can have the task, by its name.
+  behaviours.push(async () => out({ item: t1, items: [{ type: 'script', params: { name: 'Watch t1', source: 'return null' } }], assign: ['Watch t1'] }))
+  await engine.send(t1, `assign:${threepio}`, 'w')
+  await settle()
+  const watcher = engine.children(t1).find((e) => e.type === 'script' && e.params.name === 'Watch t1')
+  assert.ok(watcher, 'the script is made')
+  assert.deepEqual(engine.assignees(t1), [watcher!.id], 'and has the task')
+  await engine.assign(t1, watcher!.id, false)
+  await engine.assign(t1, engine.me(), true)
   engine.settings.set('scripts.max_running', 1)
   const [s1, s2] = await engine.addItems(null, [
     { type: 'script', params: { source: 'return null' } },
