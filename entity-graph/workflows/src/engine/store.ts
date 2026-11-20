@@ -1,7 +1,10 @@
 // The store. The engine reads and writes it synchronously, in memory; every
-// change is also queued as egdb ops and written, in order, to an egdb server
-// (`EgdbSink`), which is where it lasts. On start the whole store is read back
-// from egdb (`loadStore`). The tests use it with no sink, in memory only.
+// change is also written as egdb ops through egdb-client's `Egdb` (`EgdbSink`),
+// in order, to an egdb server, which is where it lasts. On start everything is
+// loaded into that `Egdb`'s cache and the store is built from it (`loadStore`).
+// The tests use it with no sink, in memory only. (Being replaced by reads from
+// the `Egdb` itself: see AGENTS.md, "Read the store only through egdb's
+// primitives".)
 //
 // In egdb every item is an entity, and nothing more is kept than it needs:
 //   - its `type`, and its params as values of their own (a note is `type` and

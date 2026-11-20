@@ -1,12 +1,13 @@
-// The store's home: an egdb server. `EgdbSink` writes the store's changes to it
-// in order, one batch at a time; `loadStore` reads a whole store back; and
-// `startEgdb` runs an egdb-server of the backend's own on a file.
+// The store's home: an egdb server, read and written through egdb-client's
+// `Egdb` (its cache). `loadStore` loads everything into that cache and builds
+// the store from it; `EgdbSink` writes the store's changes through it, in
+// order; and `startEgdb` runs an egdb-server of the backend's own on a file.
 
 import type { LogEntry, LogQuery } from '../shared/types'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { EgdbClient, UNDO_WINDOW_MS, type Filter, type Op } from 'egdb-client'
+import { Egdb, EgdbClient, groupKey, UNDO_WINDOW_MS, type LinkPair, type Op, type WriteResult } from 'egdb-client'
 import {
   itemFromValues, legacyValues, ROOT, Store, type ItemRow, type Inspection, type Landed, type LinkView, type Reloaded, type Sink, type Undone, type Via,
 } from './store'
@@ -19,7 +20,7 @@ const OWN_TYPES = ['wf.root', 'wf.setting', 'wf.custom_action']
 const LINK_TYPES = ['comments', 'notes', 'pins', 'assignees', 'owns', 'contains', 'assigned_to'] as const
 /** The setting that says up to when an older build's links have been read into this build's (`migrate`). */
 const MIGRATED = 'migration.links_until'
-/** Bytes per write, about: egdb-server takes requests of 2 MB at most, so a big change goes in several. */
+/** Bytes per request, about: egdb-server takes requests of 2 MB at most, so `Egdb` sends a big change in several. */
 const MAX_BYTES = 1_000_000
 
 /** The branch the store lives on: made the first time. */
@@ -28,101 +29,75 @@ export async function storeBranch(client: EgdbClient): Promise<string> {
   return found?.id ?? (await client.createBranch(BRANCH_NAME, []))
 }
 
-interface Queued {
-  ops: Op[]
-  author: string
-  at: number
-  /** Never joined by a later write, so that it lands as a batch of its own (one an undo can name). */
-  alone: boolean
-  /** Who waits to hear where it landed. */
-  landed: ((at: Landed | null) => void)[]
-  /** Written in more than one batch, or with another write's ops: no one batch is it, so it can't be named. */
-  shared: boolean
-}
+/** Bytes an op may be at most: egdb-server takes requests of 2 MB at most, so one bigger can never land. */
+const MAX_OP_BYTES = 1_900_000
+
+/** The link groups the backend's `Egdb` holds for every item: this build's links, both ways; an older build's, outbound (read in once: `migrate`). */
+export const LOADED_GROUPS = [
+  ...(['comments', 'notes', 'pins', 'assignees', 'owns'] as const).flatMap((t) => [[t, 'outbound'], [t, 'inbound']] as const),
+  ['contains', 'outbound'],
+  ['assigned_to', 'outbound'],
+] as const satisfies readonly LinkPair[]
 
 /** The link types an undo reads back, for each entity it touched (this build's: an older build's are read in on load). */
 const RELOAD_LINKS = ['comments', 'notes', 'pins', 'assignees', 'owns'] as const
 
+/**
+ * Where the store's changes go: egdb-client's `Egdb` (its cache, which shows each write at once, then the server), with
+ * writes sent in order (`ordered`) and a big one split (`maxBytes`). A write that fails is sent again, after a while,
+ * until it lands; an op too big for egdb on its own is left out, and said so.
+ */
 export class EgdbSink implements Sink {
-  private queue: Queued[] = []
-  private writing: Promise<void> | null = null
+  /** Writes not landed yet, retries included. */
+  private pending = new Set<Promise<unknown>>()
   /** The last write that failed, while its ops wait to go again. */
   error: string | null = null
   /** The batches written lately (undo's window), by their first seq: their ops, so an undo knows what it touched. */
   private recent = new Map<number, { ops: Op[]; author: string; wrote: number }>()
 
   constructor(
-    private client: EgdbClient,
-    private branch: string,
+    readonly egdb: Egdb,
     private onError: (message: string) => void = (m) => console.error(m),
   ) {}
 
-  write(ops: Op[], author: string, at: number, alone = false): Promise<Landed | null> {
-    const last = this.queue.at(-1)
-    return new Promise((landed) => {
-      // Writes by the same author at the same moment go as one.
-      if (!alone && last && !last.alone && last.author === author && last.at === at) {
-        last.ops.push(...ops)
-        last.shared = true
-        last.landed.push(landed)
-      } else this.queue.push({ ops: [...ops], author, at, alone, landed: [landed], shared: false })
-      this.writing ??= this.drain()
+  write(inOps: Op[], author: string, at: number): Promise<Landed | null> {
+    const ops = inOps.filter((o) => {
+      const bytes = Buffer.byteLength(JSON.stringify(o))
+      if (bytes <= MAX_OP_BYTES) return true
+      this.onError(`Left out an op too big for egdb (${bytes} bytes): ${JSON.stringify(o).slice(0, 200)}`)
+      return false
     })
+    if (!ops.length) return Promise.resolve(null)
+    // Split into several batches: no one batch is it, so an undo can't name it.
+    const split = Buffer.byteLength(JSON.stringify(ops)) > MAX_BYTES
+    const landed = this.send(ops, author, at).then((wrote) => {
+      if (!wrote || wrote.first_seq > wrote.last_seq || split) return null
+      this.remember(wrote.first_seq, ops, author)
+      return { first: wrote.first_seq, last: wrote.last_seq, timestamp: wrote.timestamp }
+    })
+    this.pending.add(landed)
+    void landed.finally(() => this.pending.delete(landed))
+    return landed
   }
 
-  /**
-   * Writes what is queued, in order, each batch as its author at its time; a
-   * write that fails is tried again, after a while, until it lands. One op too
-   * big for egdb on its own can never land, so it is left out, and said so,
-   * rather than holding up everything after it.
-   */
-  private async drain(): Promise<void> {
-    await new Promise((r) => setImmediate(r))
+  private async send(ops: Op[], author: string, at: number): Promise<WriteResult | null> {
     let wait = 250
-    while (this.queue.length) {
-      const head = this.queue[0]
-      let bytes = 0
-      let n = 0
-      for (; n < head.ops.length; n++) {
-        const size = Buffer.byteLength(JSON.stringify(head.ops[n]))
-        if (n && bytes + size > MAX_BYTES) break
-        bytes += size
-      }
-      const ops = head.ops.slice(0, n)
+    for (;;) {
       try {
-        const wrote = ops.length ? await this.client.write({ branch: this.branch, author: head.author, timestamp: head.at, ops }) : null
-        head.ops.splice(0, ops.length)
-        if (wrote && wrote.first_seq <= wrote.last_seq) this.remember(wrote.first_seq, ops, head.author)
-        if (head.ops.length) head.shared = true
-        else {
-          this.queue.shift()
-          const at = wrote && !head.shared && wrote.first_seq <= wrote.last_seq ? { first: wrote.first_seq, last: wrote.last_seq, timestamp: wrote.timestamp } : null
-          for (const l of head.landed) l(at)
-        }
+        const wrote = await this.egdb.write(ops, { author, timestamp: at })
         this.error = null
-        wait = 250
+        return wrote
       } catch (e) {
         this.error = `Could not write to egdb: ${(e as Error).message}`
         this.onError(this.error)
-        if (n === 1 && /length limit|too large|413/i.test((e as Error).message)) {
-          this.onError(`Left out an op too big for egdb (${bytes} bytes): ${JSON.stringify(ops[0]).slice(0, 200)}`)
-          head.ops.shift()
-          head.shared = true
-          if (!head.ops.length) {
-            this.queue.shift()
-            for (const l of head.landed) l(null)
-          }
-          continue
-        }
         await new Promise((r) => setTimeout(r, wait))
         wait = Math.min(wait * 2, 10_000)
       }
     }
-    this.writing = null
   }
 
   async flush(): Promise<void> {
-    while (this.writing) await this.writing
+    while (this.pending.size) await Promise.allSettled([...this.pending])
   }
 
   /** Keeps a batch's ops for undo's window, and forgets those older. */
@@ -141,15 +116,18 @@ export class EgdbSink implements Sink {
     await this.flush()
     const batch = this.recent.get(seq)
     if (!batch || batch.author !== author) throw new Error('That change was not written by this backend lately, so it cannot be undone here.')
-    const outcome = await this.client.undo(this.branch, author, seq)
+    const { client, branch } = this.egdb
+    const outcome = await client.undo(branch, author, seq)
     if (!outcome) return null
     this.recent.delete(seq)
     const ids = [...new Set(batch.ops.flatMap((o) => ('set' in o ? [o.set.entity] : [o.link.source, o.link.destination])))]
     const groups = RELOAD_LINKS.flatMap((t) => [[t, 'outbound'], [t, 'inbound']] as const)
     const [values, events, links] = await Promise.all([
-      this.client.values(this.branch, ids),
-      setBy(this.client, this.branch, ['type'], ids),
-      this.client.linksIncludingArchived(this.branch, ids, groups),
+      client.values(branch, ids),
+      setBy(client, branch, ['type'], ids),
+      client.linksIncludingArchived(branch, ids, groups),
+      // egdb's cache reads them again too.
+      this.egdb.load(ids, LOADED_GROUPS),
     ])
     const entities = new Map<string, Reloaded>()
     for (const id of ids) {
@@ -176,7 +154,7 @@ export class EgdbSink implements Sink {
     await this.flush()
     const limit = query.limit ?? 200
     // One read of egdb's log: values and links together, the newest first.
-    const { events } = await this.client.log(this.branch, { ...query, limit })
+    const { events } = await this.egdb.client.log(this.egdb.branch, { ...query, limit })
     return events.map((c) =>
       c.kind === 'value'
         ? { at: c.event.timestamp, by: c.event.author, kind: 'value' as const, entity: c.entity, key: c.key, value: c.value, other: null, removed: false }
@@ -185,10 +163,11 @@ export class EgdbSink implements Sink {
   }
 
   async inspect(id: string): Promise<Inspection> {
-    const values = (await this.client.values(this.branch, [id]))[id] ?? {}
-    const set = (await setBy(this.client, this.branch, null, [id])).get(id) ?? {}
+    const { client, branch } = this.egdb
+    const values = (await client.values(branch, [id]))[id] ?? {}
+    const set = (await setBy(client, branch, null, [id])).get(id) ?? {}
     const groups = LINK_TYPES.flatMap((t) => [[t, 'outbound'], [t, 'inbound']] as const)
-    const got = (await this.client.linksIncludingArchived(this.branch, [id], groups))[id] ?? []
+    const got = (await client.linksIncludingArchived(branch, [id], groups))[id] ?? []
     const links: LinkView[] = got.flatMap((g) =>
       g.links.map((l) => ({
         type: g.link_type,
@@ -222,16 +201,6 @@ async function setBy(client: EgdbClient, branch: string, keys: string[] | null, 
   return out
 }
 
-/** Every entity that matches, page by page. */
-async function findAll(client: EgdbClient, branch: string, filter: Filter, each: (id: string, values: Record<string, unknown>) => void): Promise<void> {
-  let cursor: string | null = null
-  do {
-    const page = await client.find(branch, filter, { limit: 2000, cursor, order: 'insertion' })
-    for (const row of page.rows) each(row.id, row.values)
-    cursor = page.next
-  } while (cursor)
-}
-
 interface Placed {
   parent: string
   via: Via
@@ -255,20 +224,28 @@ export async function loadStore(
   now: () => number = Date.now,
 ): Promise<{ store: Store; sink: EgdbSink }> {
   const branch = await storeBranch(client)
+  // egdb's cache, in the backend: everything is loaded into it now, and every write goes through it.
+  const egdb = new Egdb({ client, branch, author: 'system', ordered: true, maxBytes: MAX_BYTES, onError: (e) => onError?.(`egdb: ${(e as Error)?.message ?? e}`) })
   const stored = new Map<string, Record<string, unknown>>()
   const settings: [string, unknown][] = []
-  await findAll(client, branch, { and: [{ not_null: { key: 'type' } }, { not: { in: { key: 'type', values: OWN_TYPES } } }] }, (id, x) => {
+  const itemIds = await egdb.loadAll({ and: [{ not_null: { key: 'type' } }, { not: { in: { key: 'type', values: OWN_TYPES } } }] }, LOADED_GROUPS)
+  const settingIds = await egdb.loadAll({ eq: { key: 'type', value: 'wf.setting' } })
+  await egdb.load([ROOT], LOADED_GROUPS)
+  const view = egdb.view()
+  for (const id of itemIds) {
+    const x = view.get(id)?.values ?? {}
     if ('params' in x && 'created_by' in x) throw new Error('This source was made by an earlier build of the app, which kept items differently: start a new source.')
     stored.set(id, x)
-  })
-  await findAll(client, branch, { eq: { key: 'type', value: 'wf.setting' } }, (_id, x) => {
+  }
+  for (const id of settingIds) {
+    const x = view.get(id)?.values ?? {}
     try {
       settings.push([String(x.key), JSON.parse(String(x.value))])
     } catch {
       // A setting that does not read is left out, as if it were never set.
     }
-  })
-  const sink = new EgdbSink(client, branch, onError)
+  }
+  const sink = new EgdbSink(egdb, onError)
   const at = now()
   const migratedUntil = Number(settings.find(([k]) => k === MIGRATED)?.[1] ?? 0)
 
@@ -280,32 +257,30 @@ export async function loadStore(
   const owners: { item: string; owner: string; at: number; by: string }[] = []
   const old = { contains: new Map<string, (Placed & { sort: number })[]>(), assigned: [] as { item: string; to: string; at: number; by: string }[] }
   let newest = migratedUntil
-  const ids = [ROOT, ...stored.keys()]
-  for (let i = 0; i < ids.length; i += 500) {
-    const got = await client.links(branch, ids.slice(i, i + 500), LINK_TYPES.map((t) => [t, 'outbound'] as [string, 'outbound']))
-    for (const groups of Object.values(got))
-      for (const g of groups)
-        for (const l of g.links) {
-          const meta = { at: l.event?.timestamp ?? 0, by: l.event?.author ?? 'system' }
-          // Assignments, pins and ownership are sorted by when they were made: that is their time (a write's own time can't go back).
-          const when = typeof l.sort === 'number' ? l.sort : meta.at
-          if (g.link_type === 'comments' || g.link_type === 'notes') {
-            const p = { parent: l.source, via: g.link_type as Via, seq: Number(l.sort ?? 0), ...meta }
-            const had = placed.get(l.destination)
-            if (!had || had.at > p.at) placed.set(l.destination, p)
-          } else if (g.link_type === 'pins') pinned.push({ from: l.source, id: l.destination, at: when, by: meta.by })
-          else if (g.link_type === 'assignees') assigned.push({ item: l.source, to: l.destination, at: when, by: meta.by })
-          else if (g.link_type === 'owns') owners.push({ item: l.destination, owner: l.source, at: when, by: meta.by })
-          else if (meta.at > migratedUntil) {
-            // An older build's, not read in yet.
-            newest = Math.max(newest, meta.at)
-            if (g.link_type === 'contains') {
-              const list = old.contains.get(l.destination) ?? []
-              list.push({ parent: l.source, via: 'comments', seq: Number(l.sort ?? 0), sort: Number(l.sort ?? 0), ...meta })
-              old.contains.set(l.destination, list)
-            } else old.assigned.push({ item: l.source, to: l.destination, at: when, by: meta.by })
-          }
+  for (const id of [ROOT, ...stored.keys()]) {
+    const record = view.get(id)
+    for (const linkType of LINK_TYPES)
+      for (const l of record?.links[groupKey(linkType, 'outbound')] ?? []) {
+        const meta = { at: l.event?.timestamp ?? 0, by: l.event?.author ?? 'system' }
+        // Assignments, pins and ownership are sorted by when they were made: that is their time (a write's own time can't go back).
+        const when = typeof l.sort === 'number' ? l.sort : meta.at
+        if (linkType === 'comments' || linkType === 'notes') {
+          const p = { parent: l.source, via: linkType as Via, seq: Number(l.sort ?? 0), ...meta }
+          const had = placed.get(l.destination)
+          if (!had || had.at > p.at) placed.set(l.destination, p)
+        } else if (linkType === 'pins') pinned.push({ from: l.source, id: l.destination, at: when, by: meta.by })
+        else if (linkType === 'assignees') assigned.push({ item: l.source, to: l.destination, at: when, by: meta.by })
+        else if (linkType === 'owns') owners.push({ item: l.destination, owner: l.source, at: when, by: meta.by })
+        else if (meta.at > migratedUntil) {
+          // An older build's, not read in yet.
+          newest = Math.max(newest, meta.at)
+          if (linkType === 'contains') {
+            const list = old.contains.get(l.destination) ?? []
+            list.push({ parent: l.source, via: 'comments', seq: Number(l.sort ?? 0), sort: Number(l.sort ?? 0), ...meta })
+            old.contains.set(l.destination, list)
+          } else old.assigned.push({ item: l.source, to: l.destination, at: when, by: meta.by })
         }
+      }
   }
   const migrating = old.contains.size > 0 || old.assigned.length > 0
   if (migrating) migrate({ stored, placed, pinned, assigned, owners, old, sink, at })
@@ -465,7 +440,10 @@ export async function openStore(file: string, token: string, onError?: (message:
   const client = new EgdbClient({ url: egdb.url, token })
   try {
     const { store, sink } = await loadStore(client, onError, known)
-    return { store, sink, client, egdb }
+    // egdb's cache follows the change feed: what is written elsewhere reaches it too (a new entity, whole).
+    const unfollow = sink.egdb.follow({ loadNew: LOADED_GROUPS })
+    const stop = egdb.stop
+    return { store, sink, client, egdb: { ...egdb, stop: () => (unfollow(), stop()) } }
   } catch (e) {
     egdb.stop()
     throw e

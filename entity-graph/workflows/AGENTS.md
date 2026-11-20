@@ -191,9 +191,10 @@ When in doubt, remove the check and handle the bad value where it is read.
 - **Missing in egdb?** Add it to egdb (ask Chromie, who builds it) rather than working around it here: the `*` follow
   key and `includeAncestors` came about this way.
 - **Known exceptions, to remove, not to copy:**
-  - The engine loads the whole store into its own in-memory `Store` (engine/store.ts) and indexes it (children,
-    assignees, owners, pins) for the bots' loop and the MCP tools. Its walks go through `shared/walk.ts` (egdb's
-    `computeWindow`), but the indexes are its own.
+  - The engine still reads its own in-memory `Store` (engine/store.ts) and its indexes (children, assignees, owners,
+    pins) for the bots' loop and the MCP tools. The backend already holds egdb-client's `Egdb` (`EgdbSink.egdb`):
+    everything is loaded into it on start (`loadAll`), every write goes through it, and it follows the change feed;
+    the `Store` is built from it. What is left is moving the reads onto it (`shared/reads.ts`) and deleting `Store`.
   - The window reads most of what it shows from the backend's derived views (`overview`, `itemInfoDetail`, `next`,
     `finder`…), worked out from that `Store`, rather than from egdb's hooks. The notes view, the editing it does and
     "copy as text" are on egdb's hooks.
@@ -594,8 +595,8 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
     `seen` and `last_seen` values are left as they are; only `last_seen` is read, once, as the app loads.
 - **The store is egdb.** The backend runs an egdb-server of its own on the
   source's file (loopback, a token). The engine keeps the store in memory
-  (`store.ts`) and reads it synchronously; every change is also queued as egdb ops
-  and written in order (`EgdbSink`). The tests use the store with no sink.
+  (`store.ts`) and reads it synchronously; every change is also written as egdb ops
+  through egdb-client's `Egdb`, in order (`EgdbSink`). The tests use the store with no sink.
 - **The backend is one process.** It holds the store, the loop (every minute; scripts checked each second),
   the bots' runner and the MCP server; the app is a window onto it, over HTTP
   (`/rpc/<method>` and `/events`, loopback, a token), and so is the phone (its own listener and token: see The phone). Every call the renderer

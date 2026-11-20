@@ -8,14 +8,14 @@ import { spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
-import { EgdbClient, type Op } from 'egdb-client'
+import { EgdbClient, groupKey, type Op } from 'egdb-client'
 import { newEgdb } from '../src/renderer/src/egdb.ts'
 import { Cache, withOptimism } from '../src/renderer/src/state/cache.ts'
 import { opsFor, pasteThrough } from '../src/renderer/src/state/ops.ts'
 import { httpApi, TOKEN_KEY } from '../src/renderer/src/transport.ts'
 import { PHONE_REFUSED } from '../src/backend/http.ts'
 import { API_METHODS, type WorkflowsAPI } from '../src/shared/types.ts'
-import { egdbServerPath, loadStore, startEgdb, storeBranch } from '../src/engine/egdb.ts'
+import { egdbServerPath, loadStore, LOADED_GROUPS, startEgdb, storeBranch } from '../src/engine/egdb.ts'
 import { Engine } from '../src/engine/engine.ts'
 import { ITEM_TYPES } from '../src/engine/itemTypes.ts'
 import { walk } from '../src/shared/walk.ts'
@@ -45,7 +45,7 @@ let clock = Date.now()
 const now = () => clock
 const file = join(dir, 'round-trip.egdb')
 {
-  const { egdb, store } = await open(file)
+  const { egdb, store, sink, client } = await open(file)
   const engine = new Engine({ store, now, dataDir: dir })
   await engine.signIn('alex')
   const bot = await engine.saveAgent({ name: 'Threepio', instructions: 'Be polite.', provider: 'claude', model: 'opus', cycleMinutes: 2 })
@@ -84,6 +84,20 @@ const file = join(dir, 'round-trip.egdb')
   const done = (await engine.create('Done'))!
   await engine.close(done)
   await store.flush()
+  // Every write went through egdb's cache (`Egdb`), which holds what the store holds.
+  const cached = sink.egdb.view()
+  assert.equal(cached.get(id)?.values?.text, 'Round trip')
+  assert.equal(cached.get(hi)?.values?.colour, 'blue')
+  assert.ok(cached.get(id)?.links[groupKey('comments', 'outbound')]?.some((l) => l.destination === hi), 'its links too')
+  // Following the change feed, what is written elsewhere reaches the cache, a new entity whole.
+  const unfollow = sink.egdb.follow({ loadNew: LOADED_GROUPS, wait: 200 })
+  for (let i = 0; i < 50 && sink.egdb.store.get(sink.egdb.headAtom) === null; i++) await new Promise((r) => setTimeout(r, 20))
+  await client.write({ branch: sink.egdb.branch, author: 'elsewhere', ops: [{ set: { entity: 'from-elsewhere', key: 'type', value: 'topic' } }, { set: { entity: 'from-elsewhere', key: 'text', value: 'hello' } }] })
+  for (let i = 0; i < 50 && sink.egdb.view().get('from-elsewhere')?.values?.type !== 'topic'; i++) await new Promise((r) => setTimeout(r, 50))
+  assert.equal(sink.egdb.view().get('from-elsewhere')?.values?.type, 'topic')
+  assert.equal(sink.egdb.view().get('from-elsewhere')?.values?.text, 'hello')
+  unfollow()
+  await client.write({ branch: sink.egdb.branch, author: 'elsewhere', ops: [{ set: { entity: 'from-elsewhere', key: 'type', value: null } }] })
   const before = { overview: engine.overview(), detail: engine.detail(id)!, bot: engine.agent(bot)! }
   egdb.stop()
   await new Promise((r) => setTimeout(r, 300))

@@ -221,7 +221,7 @@ What a person types goes through a **preset**, which turns the text into items
 ## The store
 
 - The engine holds the store in memory (`store.ts`) and reads it synchronously.
-  Every change is also queued as egdb ops and written, in order, to an
+  Every change is also written as egdb ops, through egdb-client's `Egdb`, in order, to an
   egdb-server (`egdb.ts`, `EgdbSink`), each write with its author and time: an
   entity per item, setting and custom action. An item's values are its `type`
   and its params (a comment's are just `type` and `text`; a topic's `open` is only
