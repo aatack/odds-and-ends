@@ -51,6 +51,13 @@ export interface EntityRecord {
   /** The link groups that are loaded, sorted. An absent group is not loaded. */
   readonly links: Readonly<Record<GroupKey, readonly CachedLink[]>>
   /**
+   * The event that set each value, for the keys whose event is known: from
+   * this client's writes, the change feed, or `Egdb.loadSetBy`. A key with no
+   * entry is not known (a plain load brings values without their events). A
+   * pending write's event has `seq` 0.
+   */
+  readonly set?: Readonly<Record<string, EventRef>>
+  /**
    * Made by a local write to an entity that the cache did not know: a new
    * entity, as far as the browser can tell. Its absent link groups count as
    * empty rather than not loaded.
@@ -63,6 +70,10 @@ export interface PendingWrite {
   readonly ops: readonly Op[]
   /** The local clock when the write was made: the sort of `timestamp` links. */
   readonly timestamp: number
+  /** Who writes it: the author of its links' and values' events while pending. */
+  readonly author?: string
+  /** The branch it goes to, for those events. */
+  readonly branch?: string
 }
 
 export interface CacheState {
@@ -82,7 +93,10 @@ export function viewOf(state: CacheState): EntityView {
   const overlay = new Map<EntityId, EntityRecord>()
   const read = (id: EntityId) => overlay.get(id) ?? state.base.get(id)
   for (const write of state.pending) {
-    for (const op of write.ops) applyOp(read, (r) => overlay.set(r.id, r), op, write.timestamp)
+    // Until it lands, its events have seq 0.
+    const event: EventRef | null =
+      write.author === undefined ? null : { branch: write.branch ?? '', seq: 0, timestamp: write.timestamp, author: write.author }
+    for (const op of write.ops) applyOp(read, (r) => overlay.set(r.id, r), op, write.timestamp, event)
   }
   return { get: read }
 }
@@ -135,6 +149,8 @@ export function applyOp(
   write: (record: EntityRecord) => void,
   op: Op,
   now: number,
+  /** The op's event, when known: kept on the link, or as who set the value. */
+  event: EventRef | null = null,
 ): void {
   if ('set' in op) {
     const { entity, key, value } = op.set
@@ -144,12 +160,12 @@ export function applyOp(
     const values = { ...record.values }
     if (value === null) delete values[key]
     else values[key] = value
-    write({ ...record, values })
+    write({ ...record, values, set: withSet(record.set, key, value === null ? null : event) })
     return
   }
   const { source, destination, link_type, sort = 'timestamp' } = op.link
   const key = sort === 'removed' ? null : sort === 'timestamp' ? now : sort.explicit
-  const link: CachedLink = { source, destination, link_type, sort: key ?? 0, event: null }
+  const link: CachedLink = { source, destination, link_type, sort: key ?? 0, event }
   for (const [id, direction, other] of [
     [source, 'outbound', destination],
     [destination, 'inbound', source],
@@ -239,11 +255,29 @@ export function pinTimestamps(ops: readonly Op[], timestamp: number): Op[] {
   )
 }
 
-/** Apply a batch of ops to `base` directly (used when a write is confirmed but cannot be read back). */
-export function applyOps(base: ReadonlyMap<EntityId, EntityRecord>, ops: readonly Op[], now: number) {
+/**
+ * Apply a batch of ops to `base` directly (a write confirmed and not read
+ * back). `eventOf(i)` gives op `i`'s event, when known.
+ */
+export function applyOps(
+  base: ReadonlyMap<EntityId, EntityRecord>,
+  ops: readonly Op[],
+  now: number,
+  eventOf: (index: number) => EventRef | null = () => null,
+) {
   const next = new Map(base)
-  for (const op of ops) applyOp((id) => next.get(id), (r) => next.set(r.id, r), op, now)
+  ops.forEach((op, i) => applyOp((id) => next.get(id), (r) => next.set(r.id, r), op, now, eventOf(i)))
   return next
+}
+
+/** `set` with `key`'s event replaced (`null`: removed, as for a clear or an unknown event). */
+function withSet(set: EntityRecord['set'], key: string, event: EventRef | null): EntityRecord['set'] {
+  if (event === null) {
+    if (!set || !(key in set)) return set
+    const { [key]: _, ...rest } = set
+    return rest
+  }
+  return { ...set, [key]: event }
 }
 
 /**
@@ -264,7 +298,7 @@ export function applyChanges(
       const values = { ...record.values }
       if (change.value === null) delete values[change.key]
       else values[change.key] = change.value
-      next.set(record.id, { ...record, values })
+      next.set(record.id, { ...record, values, set: withSet(record.set, change.key, change.value === null ? null : change.event) })
       touched.add(record.id)
       continue
     }
@@ -316,7 +350,10 @@ export function mergeLoaded(
   for (const [id, values] of Object.entries(loaded.values ?? {})) {
     if (skip(id)) continue
     const record = next.get(id)
-    next.set(id, { id, values, links: record?.links ?? {} })
+    // Events stay for the keys that still have a value (a load has none of its own).
+    let set = record?.set
+    if (set) set = Object.fromEntries(Object.entries(set).filter(([key]) => key in values))
+    next.set(id, { id, values, links: record?.links ?? {}, ...(set && { set }) })
   }
   for (const [id, groups] of Object.entries(loaded.links ?? {})) {
     if (skip(id)) continue

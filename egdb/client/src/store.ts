@@ -16,17 +16,20 @@ import {
   pinTimestamps,
   viewOf,
   type CacheState,
+  type EntityRecord,
   type EntityView,
   type GroupKey,
   type Loaded,
   type PendingWrite,
 } from './cache.js'
 import type { EgdbClient } from './client.js'
+import { compareText, matches } from './filter.js'
 import {
   UNDO_WINDOW_MS,
   type BranchId,
   type Direction,
   type EntityId,
+  type EventRef,
   type Filter,
   type FindOptions,
   type FindOrder,
@@ -34,6 +37,8 @@ import {
   type Op,
   type Path,
   type UndoOutcome,
+  type Value,
+  type Values,
   type WriteResult,
 } from './types.js'
 import { pathKey, type WalkQuery } from './walk.js'
@@ -93,8 +98,11 @@ interface Batch {
   /** Settles with the server's answer (its seqs and timestamp), or rejects if the write failed. */
   sent: Promise<WriteResult>
   /** The server's answer to each request, when the write was split (else one). */
-  parts: Promise<WriteResult[]>
+  parts: Promise<Sent[]>
 }
+
+/** The server's answer to one request of a write, and how many of the write's ops it held. */
+type Sent = WriteResult & { ops: number }
 
 /** One `useFind` query's results so far. */
 export interface FindState {
@@ -306,6 +314,90 @@ export class Egdb {
     return ids
   }
 
+  /**
+   * Read who set each value, and when, from the branch's log, into the loaded
+   * records' `set`: for `keys` (all when left out) of `entities` (every one
+   * when left out), the newest event per key. Only records with loaded values
+   * take them, and an event never replaces a newer one already there.
+   */
+  async loadSetBy(options: { keys?: readonly string[]; entities?: readonly EntityId[]; pageSize?: number } = {}): Promise<void> {
+    const limit = options.pageSize ?? 10_000
+    const batches = options.entities ? chunks(options.entities, 500) : [undefined]
+    try {
+      for (const entities of batches) {
+        const newest = new Map<EntityId, Map<string, { event: EventRef; cleared: boolean }>>()
+        let after = 0
+        for (;;) {
+          const page = await this.client.log(this.branch, {
+            after,
+            limit,
+            kind: 'values',
+            ...(options.keys && { keys: [...options.keys] }),
+            ...(entities && { entities }),
+          })
+          for (const e of page.events) {
+            if (e.kind !== 'value') continue
+            const keys = newest.get(e.entity) ?? new Map()
+            keys.set(e.key, { event: e.event, cleared: e.value === null })
+            newest.set(e.entity, keys)
+          }
+          if (page.events.length < limit || page.head <= after) break
+          after = page.head
+        }
+        this.store.set(this.cacheAtom, (state) => {
+          const base = new Map(state.base)
+          for (const [id, keys] of newest) {
+            const record = base.get(id)
+            if (!record?.values) continue
+            const set: Record<string, EventRef> = { ...record.set }
+            for (const [key, { event, cleared }] of keys) {
+              if ((set[key]?.seq ?? 0) > event.seq) continue
+              if (cleared || !(key in record.values)) delete set[key]
+              else set[key] = event
+            }
+            base.set(id, { ...record, set })
+          }
+          return { ...state, base }
+        })
+      }
+    } catch (error) {
+      this.fail(error)
+      throw error
+    }
+  }
+
+  /**
+   * The loaded entities that `filter` matches, as the server's `find` would
+   * give them from what the cache holds (pending writes included): only
+   * typed ones, unless `include_archived`. Orders: by id (the default, and
+   * for `insertion`, which the cache does not know), or by a key's value
+   * (numbers, with booleans as 0 and 1, before text; only entities with the
+   * key; ties by id). No request is made: what is not loaded is not found.
+   */
+  findLoaded(filter: Filter, options: { order?: FindOrder; include_archived?: boolean } = {}): EntityId[] {
+    const state = this.store.get(this.cacheAtom)
+    const view = this.view()
+    const ids = new Set<EntityId>(state.base.keys())
+    for (const write of state.pending) for (const id of entitiesOf(write.ops)) ids.add(id)
+    const order = options.order ?? 'entity_id'
+    const key = typeof order === 'object' ? ('value_asc' in order ? order.value_asc : order.value_desc) : null
+    const rows: { id: EntityId; values: Values }[] = []
+    for (const id of ids) {
+      const values = view.get(id)?.values
+      if (!values) continue
+      if (!options.include_archived && (values.type === undefined || values.type === null)) continue
+      if (key !== null && (values[key] === undefined || values[key] === null)) continue
+      if (matches(filter, id, values)) rows.push({ id, values })
+    }
+    const byId = (a: { id: EntityId }, b: { id: EntityId }) => compareText(a.id, b.id)
+    if (key === null) rows.sort(byId)
+    else {
+      const sign = typeof order === 'object' && 'value_desc' in order ? -1 : 1
+      rows.sort((a, b) => sign * compareValues(a.values[key]!, b.values[key]!) || byId(a, b))
+    }
+    return rows.map((r) => r.id)
+  }
+
   // --- writing ---------------------------------------------------------------
 
   /**
@@ -341,7 +433,7 @@ export class Egdb {
     author: string = this.author,
     timestamp?: number,
   ): Promise<WriteResult> {
-    const pending: PendingWrite = { id: ++this.pendingId, ops: batch, timestamp: timestamp ?? Date.now() }
+    const pending: PendingWrite = { id: ++this.pendingId, ops: batch, timestamp: timestamp ?? Date.now(), author, branch: this.branch }
     const drop = (state: CacheState) => state.pending.filter((p) => p !== pending)
     const inverse = inverseOf(this.view(), batch)
     this.store.set(this.cacheAtom, (state) => ({ ...state, pending: [...state.pending, pending] }))
@@ -349,15 +441,16 @@ export class Egdb {
     // `ordered`, after the writes already sent too.
     const before = this.ordered ? Promise.all([this.undoing, this.sending]) : this.undoing
     const parts = before.then(async () => {
-      const out: WriteResult[] = []
+      const out: Sent[] = []
       // A big write goes as several batches, in order.
       for (const ops of splitOps(await wire(), this.maxBytes)) {
-        out.push(await this.client.write({ branch: this.branch, author, ops, ...(timestamp !== undefined && { timestamp }) }))
+        const result = await this.client.write({ branch: this.branch, author, ops, ...(timestamp !== undefined && { timestamp }) })
+        out.push({ ...result, ops: ops.length })
       }
       return out
     })
     if (this.ordered) this.sending = parts.catch(() => undefined)
-    const sent = parts.then(joinResults)
+    const sent = parts.then((all) => joinResults(all.map(({ ops: _, ...result }) => result)))
     const entry: Batch = { ops: batch, author, inverse, at: Date.now(), sent, parts }
     // Undoable at once: an undo before the server answers waits for the answer.
     this.prune()
@@ -380,7 +473,7 @@ export class Egdb {
     // No events of its own (the server wrote it some other way): nothing to undo.
     if (result.first_seq > result.last_seq) forget()
     if (this.readsBack) await this.readBack(batch, () => drop, pending.timestamp)
-    else this.settle(batch, drop, result.timestamp)
+    else this.settle(batch, drop, author, await parts)
     return result
   }
 
@@ -392,11 +485,24 @@ export class Egdb {
   }
 
   /** A landed write, with no read back: its ops go into the confirmed cache at the server's time. */
-  private settle(batch: Op[], drop: (state: CacheState) => readonly PendingWrite[], timestamp: number) {
+  private settle(batch: Op[], drop: (state: CacheState) => readonly PendingWrite[], author: string, parts: Sent[]) {
     const since = ++this.writes
     for (const id of entitiesOf(batch)) this.stamps.set(id, since)
     this.preloads.clear()
-    this.store.set(this.cacheAtom, (state) => ({ base: applyOps(state.base, batch, timestamp), pending: drop(state) }))
+    this.store.set(this.cacheAtom, (state) => {
+      let base: ReadonlyMap<EntityId, EntityRecord> = state.base
+      let at = 0
+      for (const part of parts) {
+        const ops = batch.slice(at, at + part.ops)
+        at += part.ops
+        // One event per op, in order; unless middleware changed the batch, when they can't be matched.
+        const matched = part.last_seq - part.first_seq + 1 === ops.length
+        const eventOf = (i: number): EventRef | null =>
+          matched ? { branch: this.branch, seq: part.first_seq + i, timestamp: part.timestamp, author } : null
+        base = applyOps(base, ops, part.timestamp, eventOf)
+      }
+      return { base, pending: drop(state) }
+    })
   }
 
   /**
@@ -766,4 +872,23 @@ function joinResults(parts: WriteResult[]): WriteResult {
   const landed = parts.filter((r) => r.first_seq <= r.last_seq)
   if (landed.length === 0) return parts[parts.length - 1]!
   return { ...landed[0]!, last_seq: landed[landed.length - 1]!.last_seq }
+}
+
+/** `items` in runs of `size`. */
+function chunks<T>(items: readonly T[], size: number): T[][] {
+  const out: T[][] = []
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size))
+  return out
+}
+
+/** The server's value order: numbers (booleans as 0 and 1) before text (JSON as its text). */
+function compareValues(a: Value, b: Value): number {
+  const num = (v: Value) => (typeof v === 'number' ? v : typeof v === 'boolean' ? (v ? 1 : 0) : null)
+  const x = num(a)
+  const y = num(b)
+  if (x !== null && y !== null) return Math.sign(x - y)
+  if (x !== null) return -1
+  if (y !== null) return 1
+  const text = (v: Value) => (typeof v === 'string' ? v : JSON.stringify(v))
+  return compareText(text(a), text(b))
 }

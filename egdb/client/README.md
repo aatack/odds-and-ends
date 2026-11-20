@@ -65,6 +65,8 @@ await egdb.loadAll(f.notNull('type'), groups)        // every match, with those 
 const stop = egdb.follow({ loadNew: groups })        // and entities made elsewhere from now on
 await egdb.write(ops, { author: 'bot:x' })           // in order; split above `maxBytes`
 await egdb.undo({ author: 'bot:x' })                 // that author's newest batch
+await egdb.loadSetBy({ keys: ['type'] })             // who set each type, and when (record.set)
+egdb.findLoaded(f.eq('type', 'bot'))                 // find, over the cache only
 ```
 
 ## Hooks

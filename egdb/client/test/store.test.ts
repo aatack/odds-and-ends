@@ -154,4 +154,70 @@ describe.skipIf(!haveServer)('Egdb against egdb-server', () => {
     expect(await egdb.undo()).not.toBeNull()
     expect(egdb.view().get('rb.1')?.values?.text).toBeUndefined()
   })
+
+  it("a write's links and values carry its event, pending and once landed", async () => {
+    const egdb = fresh({ readBack: false })
+    await egdb.load(['root'], groups)
+    const ops = [op.set('ev.1', 'type', 'list'), op.set('ev.1', 'text', 'x'), op.link('root', 'ev.1', 'child')]
+    let sent!: ReturnType<Egdb['write']>
+    sent = egdb.write(ops, { author: 'bob' })
+    const linkOf = () => egdb.view().get('root')!.links['child\u0000outbound']!.find((l) => l.destination === 'ev.1')!
+    // Pending: the author and the local time, seq 0.
+    expect(linkOf().event).toMatchObject({ author: 'bob', seq: 0, branch })
+    expect(egdb.view().get('ev.1')!.set?.text).toMatchObject({ author: 'bob', seq: 0 })
+    const result = await sent
+    // Landed: the server's seq per op, and its time.
+    expect(linkOf().event).toEqual({ branch, author: 'bob', seq: result.first_seq + 2, timestamp: result.timestamp })
+    const set = egdb.view().get('ev.1')!.set!
+    expect(set.type).toEqual({ branch, author: 'bob', seq: result.first_seq, timestamp: result.timestamp })
+    expect(set.text!.seq).toBe(result.first_seq + 1)
+    // As the server has them.
+    const served = (await server.client.links(branch, ['root'], [['child', 'outbound']]))['root']![0]!.links.find((l) => l.destination === 'ev.1')!
+    expect(linkOf().event).toEqual(served.event)
+    // A clear drops the key's event.
+    await egdb.write(op.set('ev.1', 'text', null))
+    expect(egdb.view().get('ev.1')!.set?.text).toBeUndefined()
+  })
+
+  it('the feed and loadSetBy say who set each value', async () => {
+    const egdb = fresh()
+    await egdb.loadAll(f.eq('type', 'list'), groups)
+    expect(egdb.view().get('root.0')!.set).toBeUndefined()
+    await egdb.loadSetBy({ keys: ['type'], pageSize: 5 })
+    expect(egdb.view().get('root.0')!.set?.type).toMatchObject({ author: 'test' })
+    expect(egdb.view().get('root.0')!.set?.text).toBeUndefined()
+    await egdb.loadSetBy({ entities: ['root.1'] })
+    expect(egdb.view().get('root.1')!.set?.text).toMatchObject({ author: 'test' })
+    const stop = egdb.follow({ wait: 200 })
+    try {
+      await new Promise((r) => setTimeout(r, 300))
+      const result = await server.client.write({ branch, author: 'elsewhere', ops: [op.set('root.0', 'text', 'changed')] })
+      for (let i = 0; i < 100 && egdb.view().get('root.0')!.set?.text?.author !== 'elsewhere'; i++) await new Promise((r) => setTimeout(r, 50))
+      expect(egdb.view().get('root.0')!.set?.text).toEqual({ branch, author: 'elsewhere', seq: result.first_seq, timestamp: result.timestamp })
+      // An older event read later does not replace it.
+      await egdb.loadSetBy({ entities: ['root.0'], keys: ['text'] })
+      expect(egdb.view().get('root.0')!.set?.text?.author).toBe('elsewhere')
+    } finally {
+      stop()
+    }
+  })
+
+  it('findLoaded gives what find would, from the cache', async () => {
+    const egdb = fresh()
+    await egdb.loadAll(f.notNull('type'), groups)
+    for (const [filter, order] of [
+      [f.eq('type', 'list'), undefined],
+      [f.eq('type', 'task'), { value_asc: 'text' }],
+      [f.containsIgnoreCase('text', 'ROOT.1'), { value_desc: 'text' }],
+    ] as const) {
+      const served = await server.client.find(branch, filter, { limit: 10_000, ...(order && { order }) })
+      expect(egdb.findLoaded(filter, { ...(order && { order }) })).toEqual(served.rows.map((r) => r.id))
+    }
+    // Pending writes count; what is not loaded is not found.
+    const fresh2 = fresh()
+    expect(fresh2.findLoaded(f.eq('type', 'list'))).toEqual([])
+    void egdb.write(op.set('fl.1', 'type', 'odd'))
+    expect(egdb.findLoaded(f.eq('type', 'odd'))).toEqual(['fl.1'])
+    expect(egdb.findLoaded(f.eq('type', 'odd'), { include_archived: true })).toEqual(['fl.1'])
+  })
 })

@@ -91,6 +91,10 @@ A write to an entity that the cache does not know makes a new local entity. Its 
 
 **Loading a whole set.** `loadAll(filter, groups)` loads every entity that the filter matches, with its values and those link groups, page by page (`find`, then `links` in batches). It answers the ids. With the feed (`loadNew`), the cache then holds the set and stays current, so reads from it need no requests.
 
+**Who wrote what.** Each cached link keeps its event (`event`: branch, seq, timestamp, author), and each record keeps the event that set each value, where it is known (`set`: per key). A pending write's links and values carry its author and the local time, with `seq` 0; once it lands without a read back (`readBack: false`), the server's seq for each op and the server's time. The feed brings the events of writes from elsewhere. A plain load brings values without their events (links have theirs), so `set` lacks those keys until `loadSetBy({ keys, entities })` reads them from the branch's log. An older event never replaces a newer one, and a clear drops the key's event.
+
+**Finding in the cache.** `findLoaded(filter, { order, include_archived })` answers as `find` would, from what is loaded (pending writes included), with no request: typed entities only by default; ordered by id, or by a key's value (numbers before text, ties by id). The cache does not know insertion order, so `insertion` orders by id. With `loadAll` and the feed, the cache holds the whole set, and this is the whole answer.
+
 **Writes from elsewhere: the feed.** `follow()` keeps the cache up to date with writes that other clients, bots or the server make.
 
 1. It reads the branch's head, then holds `/log` open with `after: head` and `wait`. The server answers when a write lands (or the wait runs out).
