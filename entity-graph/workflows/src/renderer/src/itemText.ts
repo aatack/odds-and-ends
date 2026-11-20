@@ -1,18 +1,19 @@
-// An item as text (shared/text.ts, as bots read it), worked out here from what the window already has: to copy it
-// without waiting for the backend. Only what isn't here yet (an item not opened, a tree not read) is fetched first.
+// An item as text (shared/text.ts, as bots read it), worked out here from the window's egdb: to copy it without asking
+// the backend. What the cache lacks is loaded first, with egdb's own reads.
 
 import type { ItemInfoDetail, Overview } from '../../shared/types'
 import { viewText, type Reader, type Size } from '../../shared/text'
 import { nameOf } from './people'
-import { api, cache } from './useWorkflows'
-import { loadNotes } from '../../shared/reads'
+import { loadDetail, loadNotes } from '../../shared/reads'
+import { infoOf } from '../../shared/model'
 import type { Egdb } from 'egdb-client'
 
 export async function itemText(egdb: Egdb, id: string, size: Size, overview: Overview, opts: { counts?: boolean } = {}): Promise<string | null> {
+  // Each item read with egdb's own loads into the window's cache (shared/reads.ts `loadDetail`).
   const details = new Map<string, ItemInfoDetail>()
-  const known = (i: string) => cache.get().details[i] ?? details.get(i) ?? null
+  const known = (i: string) => details.get(i) ?? null
   const fetch = async (i: string) => {
-    const d = known(i) ?? (await api().itemInfoDetail(i))
+    const d = known(i) ?? (await loadDetail(egdb, i, overview.me.id || egdb.author))
     if (d) details.set(i, d)
     return d
   }
@@ -22,7 +23,7 @@ export async function itemText(egdb: Egdb, id: string, size: Size, overview: Ove
   // whichever view it opens on.
   const tree = size === 'focus' && root.info.type === 'topic' ? await loadNotes(egdb, id) : null
   const read: Reader = {
-    info: (i) => known(i)?.info ?? null,
+    info: (i) => known(i)?.info ?? infoOf(egdb.view(), i) ?? null,
     children: (i) => known(i)?.item?.children ?? [],
     notes: (i) => tree?.notes(i) ?? [],
   }

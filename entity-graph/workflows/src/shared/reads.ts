@@ -3,8 +3,8 @@
 // window (its `Egdb`) and the backend alike.
 
 import { computeWindow, pathKey, WILDCARD, type Egdb, type EntityView, type EventRef, type WalkQuery } from 'egdb-client'
-import type { ItemInfo } from './types'
-import { ended, GROUPS, infoOf, key, others } from './model'
+import type { ItemInfo, ItemInfoDetail } from './types'
+import { detailNeeds, detailOf, ended, GROUPS, inferredDetailOf, infoOf, key, others } from './model'
 
 /** The walk down a tree of notes: `notes` links out of any item. */
 export const NOTES_FOLLOW = { [WILDCARD]: [['notes', 'outbound', null]] } as const
@@ -83,3 +83,16 @@ export function changesTo(view: EntityView, id: string): Stamp[] {
 
 /** The items of a type the cache holds, by id. */
 export const ofType = (egdb: Egdb, type: string): string[] => egdb.findLoaded({ eq: { key: 'type', value: type } })
+
+/**
+ * Any item with what its views need (the shared model's `detailOf`), loaded into the cache first with egdb's `load`
+ * (`detailNeeds`); an id no item has, as what it looks like. For a one-off read outside React (`useItemDetail` is the hook).
+ */
+export async function loadDetail(egdb: Egdb, id: string, viewer: string): Promise<ItemInfoDetail | null> {
+  for (let round = 0; round < 10; round++) {
+    const needs = detailNeeds(egdb.view(), id)
+    if (!needs.length) break
+    await Promise.all(needs.map((n) => egdb.load(n.ids, n.groups)))
+  }
+  return detailOf(egdb.view(), id, viewer) ?? inferredDetailOf(id)
+}

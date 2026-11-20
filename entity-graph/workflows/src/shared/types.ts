@@ -136,8 +136,6 @@ export interface ItemInfoDetail {
   item: ItemDetail | null
   /** The open scripts its type owns (an `owns` link from the type's name, `topic`, `bot`…): run from its right pane. */
   typeScripts: ItemInfo[]
-  /** Drawn by the app from what the overview says of it, while the rest is fetched (never from the backend). */
-  loading?: boolean
 }
 
 /**
@@ -221,6 +219,10 @@ export interface Overview {
   recentAssignees: string[]
   /** The open scripts that have tasks: who they are, as an assignee. */
   scripts: ScriptOwner[]
+  /** What only the backend's memory holds, which the window lays over what it reads from egdb: the bot running on each item, by item. */
+  running?: Record<string, string>
+  /** And each script's runs since the backend started: how many, what went wrong last, and when it runs next. */
+  scriptRuns?: Record<string, { runs: number; lastError: string | null; nextCheckAt: number | null }>
 }
 
 /** A script that has tasks: its description as its name, when it runs next, and whether it is running now. */
@@ -385,9 +387,6 @@ export interface PhoneView {
 /** The renderer's whole view of the main process. */
 export interface WorkflowsAPI {
   overview: () => Promise<Overview>
-  detail: (id: string) => Promise<ItemDetail | null>
-  /** Any item, item or not, with what its views need. */
-  itemInfoDetail: (id: string) => Promise<ItemInfoDetail | null>
   catalog: () => Promise<Catalog>
   /** The item most recently touched that needs the human, those in `later` after the rest; or null. */
   next: (skip: string[], later?: string[], viewed?: Record<string, number>) => Promise<string | null>
@@ -571,7 +570,7 @@ export interface LogEntry {
 
 /** WorkflowsAPI's calls (all but the subscriptions), by name: each goes to the backend as it is. */
 export const API_METHODS = [
-  'overview', 'detail', 'itemInfoDetail', 'inspect', 'catalog', 'next', 'create', 'send', 'cancel', 'runNow', 'close', 'reopen', 'write', 'egdb', 'addItems', 'uploadFile', 'paste', 'keepFile', 'fileData', 'fileText', 'saveFileText', 'runTool', 'pin', 'setValue', 'setOpen', 'moveItem', 'newNotes', 'setInferredType', 'finder', 'items', 'setOwner', 'editLog',
+  'overview', 'inspect', 'catalog', 'next', 'create', 'send', 'cancel', 'runNow', 'close', 'reopen', 'write', 'egdb', 'addItems', 'uploadFile', 'paste', 'keepFile', 'fileData', 'fileText', 'saveFileText', 'runTool', 'pin', 'setValue', 'setOpen', 'moveItem', 'newNotes', 'setInferredType', 'finder', 'items', 'setOwner', 'editLog',
   'typeScripts', 'rename', 'saveBot', 'deleteBot',
   'assign', 'wakeBot', 'users', 'saveUser', 'signIn', 'integrations', 'addSlack', 'removeSlack', 'setIntegrationValue', 'clearSlackCache', 'trustBotFolders', 'slackView', 'slackConversations', 'setDeepgramKey', 'deepgramKey', 'hasDeepgram', 'mcp', 'regenerateMcpToken', 'setMcpPort',
   'source', 'phone', 'setPhoneTailnet', 'setPhonePort', 'setPhoneTailnetPort', 'regeneratePhoneToken',

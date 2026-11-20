@@ -2,7 +2,8 @@ import { autoUpdate, flip, offset, shift, useFloating } from '@floating-ui/react
 import { useAtom, useSetAtom } from 'jotai'
 import { ChevronRight, X } from 'lucide-react'
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
-import type { ItemInfoDetail, Overview } from '../../shared/types'
+import type { Overview } from '../../shared/types'
+import { useItemDetail } from './state/detail'
 import { DISPLAYS, type Display } from '../../shared/views'
 import { ItemPicker } from './ItemPicker'
 import type { Recent } from './sections'
@@ -51,8 +52,8 @@ export function ItemMenu({ act, overview, recent }: { overview: Overview; recent
   const [views, setViews] = useAtom(viewsAtom)
   const setForwards = useSetAtom(forwardAtom)
   const setRename = useSetAtom(renameAtom)
-  // The item itself, read as the menu opens: its actions, and the links it has.
-  const [detail, setDetail] = useState<ItemInfoDetail | null>(null)
+  // The item itself, read from the window's egdb (state/detail.ts): its actions, and the links it has.
+  const { detail } = useItemDetail(menu?.id ?? null, overview.me.id || egdb.author, overview)
   // Which submenu is open (one at a time, by its row).
   const [sub, setSub] = useState<string | null>(null)
   // Which row has the keys, if any yet (none until a key or the mouse picks one).
@@ -76,10 +77,8 @@ export function ItemMenu({ act, overview, recent }: { overview: Overview; recent
     })
   }, [menu, refs])
   useEffect(() => {
-    setDetail(null)
     setSub(null)
     setAt({ top: null, sub: null })
-    if (menu) void api().itemInfoDetail(menu.id).then(setDetail)
   }, [menu])
   useEffect(() => {
     if (!menu) return
@@ -310,12 +309,9 @@ type MenuKeys = { top: Entry[]; at: At; setAt: (at: At) => void; sub: string | n
  * someone gives it to them.
  */
 function LinkPicker({ kind, id, overview, recent, act, onClose }: { kind: LinkKind; id: string; overview: Overview; recent: Recent; act: Act; onClose: () => void }) {
-  const [value, setValue] = useState<string[] | null>(null)
-  useEffect(() => {
-    void api().itemInfoDetail(id).then((d) =>
-      setValue(!d ? [] : kind === 'pin' ? d.info.pinnedIn : kind === 'assign' ? (d.item?.item.assignees ?? []) : d.info.owner ? [d.info.owner] : []),
-    )
-  }, [id, kind])
+  const egdb = useEgdb()
+  const { detail: d, loading } = useItemDetail(id, overview.me.id || egdb.author, overview)
+  const value = loading ? null : !d ? [] : kind === 'pin' ? d.info.pinnedIn : kind === 'assign' ? (d.item?.item.assignees ?? []) : d.info.owner ? [d.info.owner] : []
   if (!value) return null
   const people = everyone(overview).map((p) => ({ ...p, name: p.id === overview.me.id ? `${p.name} (you)` : p.name }))
   if (kind === 'owner')
@@ -347,7 +343,6 @@ function LinkPicker({ kind, id, overview, recent, act, onClose }: { kind: LinkKi
       setValue={(next) => {
         const on = next.filter((o) => !value.includes(o))
         const off = value.filter((o) => !next.includes(o))
-        setValue(next)
         void act(async () => {
           for (const o of on) await (kind === 'pin' ? api().pin(o, [id], true) : api().assign(id, o, true))
           for (const o of off) await (kind === 'pin' ? api().pin(o, [id], false) : api().assign(id, o, false))

@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEntity, useEntityView } from 'egdb-client/react'
 import type { Item } from '../../shared/types'
 import { pillText } from '../../shared/text'
 import { ItemIcon } from './icons'
 import { Pill } from './sizes'
-import { api } from './useWorkflows'
+import { inferredInfoOf, infoOf } from '../../shared/model'
 
 /**
  * A reference to an item in text (`[itemId]()`, as `@` inserts): its pill (`Pill`), its icon and
@@ -11,11 +11,11 @@ import { api } from './useWorkflows'
  * is looked up for its title.
  */
 export function ItemRef({ id, item, label, onOpen }: { id: string; item: Item | undefined; label?: string; onOpen: (id: string) => void }) {
-  // undefined: not looked up yet; null: no such item.
-  const [found, setFound] = useState<string | null | undefined>(undefined)
-  useEffect(() => {
-    if (!item) void api().itemInfoDetail(id).then((d) => setFound(d ? pillText(d.info) : null))
-  }, [id, item])
+  // Read from the window's egdb: undefined while it loads; null: no such item, nor anything it looks like.
+  const record = useEntity(id)
+  const view = useEntityView()
+  const info = record.status === 'ready' ? (infoOf(view, id) ?? inferredInfoOf(id)) : undefined
+  const found = item || info === undefined ? undefined : info && pillText(info)
   // A URL that is no item (one in text no note brought in) is a link, as it was; anything else that is no item, its text.
   if (!item && found === null && /^https?:/.test(id))
     return (

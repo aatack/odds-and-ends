@@ -1,9 +1,8 @@
-// What the app shows, kept here rather than asked for each time it is drawn: the overview and each item's detail,
-// as the backend last said them, with the changes made here and not yet answered laid over them. A view draws
-// whatever is here at once (an item not fetched yet, from what the overview says of it, its chat Loading…), and the
-// backend is asked in the background: after a change it says, an item opened, and every change made here. On the
-// phone (a browser) it is also kept in local storage, so the app opens onto what it last showed, and the open items
-// in the person's lists are fetched ahead, so opening one is instant.
+// What the app shows of the backend's overview (the lists), kept here rather than asked for each time it is drawn, as
+// the backend last said it, with the changes made here and not yet answered laid over it. A view draws whatever is
+// here at once, and the backend is asked in the background: after a change it says, and every change made here. On
+// the phone (a browser) it is also kept in local storage, so the app opens onto what it last showed. An item's details
+// are not here: they are read from the window's egdb (state/detail.ts).
 //
 // Changes made here go in the outbox (`withOptimism`, on api()'s calls): drawn at once, the call answered at once,
 // and sent to the backend in order behind. One the backend refuses is taken off, and says why (`onError`). One that
@@ -16,8 +15,6 @@ import { isOffline } from '../transport'
 
 export interface Shown {
   overview: Overview | null
-  /** Each item's detail: undefined not fetched yet, null not there. */
-  details: Record<string, ItemInfoDetail | null | undefined>
   /** Changes made here the backend has not taken yet. */
   unsent: number
   /** The last try to send them could not reach the backend. */
@@ -32,23 +29,15 @@ export interface Write {
 }
 
 const EMPTY_OVERVIEW: Overview = { me: { id: '', name: '' }, items: [], bots: [], users: [], recentAssignees: [], scripts: [] }
-/** Where it is kept, in a browser; and how many details are kept with it (the latest shown). */
+/** Where it is kept, in a browser. */
 const KEEP_KEY = 'workflows.cache'
 const OUTBOX_KEY = 'workflows.outbox'
-const KEEP_DETAILS = 40
-/** How many of the person's items are fetched ahead, and how many at once. */
-const AHEAD = 40
-const AHEAD_AT_ONCE = 3
 /** Waits between tries to send, once the backend can't be reached. */
 const RETRY_MS = [1000, 2000, 5000, 10_000]
 
 export class Cache {
   /** What the backend last said. */
-  private server: Omit<Shown, 'unsent' | 'offline'> = { overview: null, details: {} }
-  /** The order of each detail as fetched (the fetch's number): an older fetch landing later is dropped. */
-  private fetchedAt = new Map<string, number>()
-  /** Details fetched before the latest change: shown, and fetched afresh when opened. */
-  private stale = new Set<string>()
+  private server: Omit<Shown, 'unsent' | 'offline'> = { overview: null }
   /** Changes made here: sent in order; each drawn until a refresh begun after it landed has landed. */
   private outbox: { write: Write; patch: Patch; settled: number | null }[] = []
   private sending = false
@@ -63,9 +52,7 @@ export class Cache {
   private landed = 0
   private running: Promise<void> | null = null
   private again = false
-  private current: string | null = null
   private user: string | null = null
-  private ahead = new Set<string>()
   private keepTimer: ReturnType<typeof setTimeout> | null = null
   /** How a write is drawn: set by `withOptimism`. */
   patchFor: (w: Write) => Patch = () => (s) => s
@@ -109,17 +96,12 @@ export class Cache {
   setUser(user: string | null): void {
     if (user === this.user) return
     this.user = user
-    this.server = { overview: null, details: {} }
-    this.fetchedAt.clear()
-    this.stale.clear()
+    this.server = { overview: null }
     this.outbox = []
     if (user && this.keep) {
       try {
         const kept = JSON.parse(this.keep.getItem(KEEP_KEY) ?? 'null') as ({ user: string } & Shown) | null
-        if (kept?.user === user) {
-          this.server = { overview: kept.overview, details: kept.details }
-          for (const id of Object.keys(kept.details)) this.stale.add(id)
-        }
+        if (kept?.user === user) this.server = { overview: kept.overview }
         const unsent = JSON.parse(this.keep.getItem(OUTBOX_KEY) ?? 'null') as { user: string; writes: Write[] } | null
         if (unsent?.user === user) this.outbox = unsent.writes.map((write) => ({ write, patch: this.patchFor(write), settled: null }))
       } catch {
@@ -130,15 +112,9 @@ export class Cache {
     void this.send()
   }
 
-  /** The item on screen: shown from here at once, and fetched if it is not here or may have changed. */
-  show(id: string | null): void {
-    this.current = id
-    if (id && (this.server.details[id] === undefined || this.stale.has(id))) void this.fetchDetail(id)
-  }
-
   // ---- asking the backend ----
 
-  /** The overview and the item on screen, afresh; asked again once more if something changes meanwhile. */
+  /** The overview, afresh; asked again once more if something changes meanwhile. */
   refresh = (): Promise<void> => {
     // A refresh is a sign the backend is there: what waits to be sent goes now.
     if (this.offline) this.retryNow()
@@ -155,60 +131,15 @@ export class Cache {
       do {
         this.again = false
         const n = ++this.seq
-        const id = this.current
-        const [overview, detail] = await Promise.all([this.api().overview(), id ? this.api().itemInfoDetail(id) : Promise.resolve(undefined)])
+        const overview = await this.api().overview()
         this.server = { ...this.server, overview }
-        // Everything else may have changed: shown as it is, and fetched afresh when opened.
-        for (const k of Object.keys(this.server.details)) this.stale.add(k)
-        if (id && detail !== undefined) this.landDetail(id, detail, n)
         this.landed = n
         this.outbox = this.outbox.filter((o) => o.settled === null || o.settled >= this.landed)
         this.emit()
-        this.fetchAhead()
       } while (this.again)
     } catch {
       // Offline, or the backend is restarting: what is here stays shown, and the next change asks again.
     }
-  }
-
-  private landDetail(id: string, detail: ItemInfoDetail | null, n: number): void {
-    if ((this.fetchedAt.get(id) ?? 0) > n) return
-    this.fetchedAt.set(id, n)
-    this.stale.delete(id)
-    this.server = { ...this.server, details: { ...this.server.details, [id]: detail } }
-  }
-
-  private async fetchDetail(id: string): Promise<void> {
-    const n = ++this.seq
-    try {
-      const detail = await this.api().itemInfoDetail(id)
-      this.landDetail(id, detail, n)
-      this.emit()
-    } catch {
-      // Shown as it was; asked again with the next change.
-    }
-  }
-
-  /** On the phone: the open items in the person's lists (theirs first), not fetched yet, so opening one is instant. */
-  private fetchAhead(): void {
-    if (!this.keep) return
-    const o = this.server.overview
-    if (!o) return
-    const me = o.me.id
-    const mine = (i: Item) => (i.withYou ? 0 : i.assignees.includes(me) ? 1 : i.owner === me ? 2 : 3)
-    const todo = o.items
-      .filter((i) => !i.closed && mine(i) < 3 && this.server.details[i.id] === undefined && !this.ahead.has(i.id))
-      .sort((a, b) => mine(a) - mine(b) || b.since - a.since)
-      .slice(0, AHEAD)
-    const next = async (): Promise<void> => {
-      const item = todo.shift()
-      if (!item) return
-      this.ahead.add(item.id)
-      await this.fetchDetail(item.id)
-      this.ahead.delete(item.id)
-      return next()
-    }
-    for (let i = 0; i < AHEAD_AT_ONCE; i++) void next()
   }
 
   private scheduleKeep(): void {
@@ -220,12 +151,7 @@ export class Cache {
         // What is not sent yet first: it is what matters.
         this.keep.setItem(OUTBOX_KEY, JSON.stringify({ user: this.user, writes: this.outbox.filter((o) => o.settled === null).map((o) => o.write) }))
         if (!this.server.overview) return
-        // The details shown lately: the item on screen, then the person's own.
-        const ids = [...new Set([this.current, ...this.server.overview.items.filter((i) => i.withYou).map((i) => i.id), ...Object.keys(this.server.details)])].filter(
-          (id): id is string => !!id && !!this.server.details[id],
-        )
-        const details = Object.fromEntries(ids.slice(0, KEEP_DETAILS).map((id) => [id, this.server.details[id]]))
-        this.keep.setItem(KEEP_KEY, JSON.stringify({ user: this.user, overview: this.server.overview, details }))
+        this.keep.setItem(KEEP_KEY, JSON.stringify({ user: this.user, overview: this.server.overview }))
       } catch {
         // Full: it is only a head start.
       }
@@ -296,20 +222,6 @@ export class Cache {
     return this.server.overview?.me.id || this.user || ''
   }
 
-  /** An item not fetched yet, as far as the overview says it: drawn while its detail is fetched. */
-  placeholder(id: string): ItemInfoDetail | null {
-    const item = this.shown.overview?.items.find((i) => i.id === id)
-    if (!item) return null
-    const info: ItemInfo = {
-      ...infoBase(id, item.parentId, item.createdAt, ''),
-      type: item.type,
-      owner: item.owner,
-      params: { text: item.title, ...(item.open !== null ? { open: item.open } : {}), ...(item.display ? { display: item.display } : {}) },
-      closed: item.closed,
-      summary: item.title,
-    }
-    return { info, parent: null, pins: [], pinnedIn: [], typeScripts: [], item: { item, parent: null, children: [] }, loading: true }
-  }
 }
 
 /** What a refused change says: which it was (a message, its text) and why. */
@@ -320,49 +232,12 @@ function describe(w: Write, why: string): string {
 
 // ---- patches ----
 
-const infoBase = (id: string, parentId: string | null, at: number, me: string): ItemInfo => ({
-  id,
-  parentId,
-  via: parentId ? 'comments' : null,
-  owner: null,
-  type: 'topic',
-  params: {},
-  createdBy: me,
-  createdAt: at,
-  closed: false,
-  cancelled: false,
-  data: null,
-  actor: me,
-  summary: '',
-  message: null,
-  nextCheckAt: null,
-  lastError: null,
-  runs: 0,
-  pins: [],
-  pinnedIn: [],
-})
-
-/** Changes an item wherever it is shown: in the overview's list and in its own detail. */
+/** Changes an item in the overview's list. (Its details are read from the window's egdb, where the write shows at once.) */
 export const patchItem =
-  (id: string, item: (i: Item) => Item, info: (i: ItemInfo) => ItemInfo = (i) => i): Patch =>
-  (s) => ({
-    ...s,
-    overview: s.overview && { ...s.overview, items: s.overview.items.map((i) => (i.id === id ? item(i) : i)) },
-    details: Object.fromEntries(
-      Object.entries(s.details).map(([k, d]) => [k, d && (k === id ? { ...d, info: info(d.info), item: d.item && { ...d.item, item: item(d.item.item) } } : d)]),
-    ),
-  })
+  (id: string, item: (i: Item) => Item): Patch =>
+  (s) => ({ ...s, overview: s.overview && { ...s.overview, items: s.overview.items.map((i) => (i.id === id ? item(i) : i)) } })
 
-/** Adds a comment to the end of an item's chat. */
-export const patchComment =
-  (parentId: string, comment: ItemInfo): Patch =>
-  (s) => {
-    const d = s.details[parentId]
-    if (!d?.item || d.item.children.some((c) => c.id === comment.id)) return s
-    return { ...s, details: { ...s.details, [parentId]: { ...d, item: { ...d.item, children: [...d.item.children, comment] } } } }
-  }
-
-/** A new topic: in the lists, in its parent's chat, and its own (empty) view, so it opens at once. */
+/** A new topic, in the lists. */
 const patchCreate =
   (id: string, title: string, parentId: string | null, me: string, at: number): Patch =>
   (s) => {
@@ -371,13 +246,7 @@ const patchCreate =
       id, type: 'topic', title, parentId, open: null, closed: false, owner: me, blockers: [], assignees: [me], withYou: true, bot: null,
       since: at, createdAt: at,
     }
-    const info: ItemInfo = { ...infoBase(id, parentId, at, me), owner: me, assignees: [me], params: { text: title }, summary: title }
-    const withIt: Shown = {
-      ...s,
-      overview: { ...s.overview, items: [...s.overview.items, item] },
-      details: s.details[id] ? s.details : { ...s.details, [id]: { info, parent: null, pins: [], pinnedIn: [], typeScripts: [], item: { item, parent: null, children: [] } } },
-    }
-    return parentId ? patchComment(parentId, info)(withIt) : withIt
+    return { ...s, overview: { ...s.overview, items: [...s.overview.items, item] } }
   }
 
 const compose =
@@ -385,7 +254,6 @@ const compose =
   (s) =>
     patches.reduce((acc, p) => p(acc), s)
 
-const firstLine = (text: string, title: string) => [title, ...text.split('\n').slice(1)].join('\n')
 /** A new id, in a secure context or not (the phone over plain http has no randomUUID). */
 export const uuid = (): string =>
   typeof crypto.randomUUID === 'function'
@@ -401,12 +269,8 @@ function patchFor(w: Write, me: string): Patch {
       const [itemId, presetId, text, commentId] = a as [string, string, string, string | undefined]
       const to = presetId.startsWith('assign:') ? presetId.slice('assign:'.length) : null
       const said = presetId === 'note' || to ? text.trim() : ''
-      const comment = { ...infoBase(commentId ?? `pending:${at}`, itemId, at, me), params: { text: said }, summary: said.split('\n')[0] }
-      return compose(
-        said ? patchComment(itemId, comment) : (s) => s,
-        // Handed on: to them, and off whoever sent it.
-        to ? patchItem(itemId, (i) => ({ ...i, assignees: [...i.assignees.filter((x) => x !== me && x !== to), to], withYou: false })) : (s) => s,
-      )
+      // The comment shows in the chat as egdb's pending write; here, only handing it on: to them, and off whoever sent it.
+      return to ? patchItem(itemId, (i) => ({ ...i, assignees: [...i.assignees.filter((x) => x !== me && x !== to), to], withYou: false })) : (s) => s
     }
     case 'create': {
       const [title, parentId, id] = a as [string, string | null, string]
@@ -417,7 +281,6 @@ function patchFor(w: Write, me: string): Patch {
       return patchItem(
         id,
         (i) => ({ ...i, closed: true, open: i.type === 'topic' ? i.open : false, assignees: [], owner: null, withYou: false }),
-        (i) => ({ ...i, closed: true, owner: null, assignees: [] }),
       )
     }
     case 'reopen': {
@@ -426,7 +289,6 @@ function patchFor(w: Write, me: string): Patch {
         id,
         // Whoever reopens it has it (engine `reopen`).
         (i) => ({ ...i, closed: false, open: i.type === 'topic' ? i.open : true, owner: me, assignees: [me], withYou: !i.blockers.length }),
-        (i) => ({ ...i, closed: false, owner: me, assignees: [me] }),
       )
     }
     case 'assign': {
@@ -439,20 +301,16 @@ function patchFor(w: Write, me: string): Patch {
     }
     case 'setOwner': {
       const [id, owner] = a as [string, string | null]
-      return patchItem(id, (i) => ({ ...i, owner }), (i) => ({ ...i, owner }))
+      return patchItem(id, (i) => ({ ...i, owner }))
     }
     case 'rename': {
       const [id, title] = a as [string, string]
-      return patchItem(
-        id,
-        (i) => ({ ...i, title }),
-        (i) => ({ ...i, summary: firstLine(i.summary, title), params: { ...i.params, text: firstLine(String(i.params.text ?? ''), title) } }),
-      )
+      return patchItem(id, (i) => ({ ...i, title }))
     }
     case 'setValue': {
       const [id, key, value] = a as [string, string, unknown]
       if (key !== 'display') return (s) => s
-      return patchItem(id, (i) => ({ ...i, display: String(value) }), (i) => ({ ...i, params: { ...i.params, display: value } }))
+      return patchItem(id, (i) => ({ ...i, display: String(value) }))
     }
     default:
       return (s) => s

@@ -1,9 +1,10 @@
 // The outbox's changes as egdb ops (the `write` tool's "Actions, as ops"), so they go through the window's egdb and
-// are on its undo stack. Each is worked out from what is shown (the overview and the details fetched): the item's
+// are on its undo stack. Each is worked out from what is shown (the window's egdb, else the overview): the item's
 // type, owner and assignees, as the engine would read them. Null: this one goes to the backend's own call as before
 // (a bot or script closed or reopened, an owner that is an item type, an item not shown, a value only the engine sets).
 
-import { op, type Egdb, type LinkPair, type Op, type Value } from 'egdb-client'
+import { op, type Egdb, type EntityView, type LinkPair, type Op, type Value } from 'egdb-client'
+import { GROUPS, infoOf, key } from '../../../shared/model'
 import { inferPasted } from '../../../shared/infer'
 import { titleKey } from '../../../shared/views'
 import type { Pasted, PasteTarget } from '../../../shared/types'
@@ -27,10 +28,12 @@ interface Known {
   text: string | null
 }
 
-/** An item as shown: its detail if fetched, else what the overview says of it. */
-function known(s: Shown, id: string): Known | null {
-  const d = s.details[id]
-  if (d) return { type: d.info.type, owner: d.info.owner, assignees: d.info.assignees ?? [], closed: d.info.closed, text: typeof d.info.params.text === 'string' ? d.info.params.text : null }
+/** An item as shown: as the window's egdb has it (the shared model's `infoOf`), else what the overview says of it. */
+function known(s: Shown, id: string, view: EntityView | null): Known | null {
+  // Only once its links are loaded too: who owns it and has it are links.
+  const r = view?.get(id)
+  const d = view && r && (r.local || GROUPS.every((g) => r.links[key(g)])) ? infoOf(view, id) : undefined
+  if (d) return { type: d.type, owner: d.owner, assignees: d.assignees ?? [], closed: d.closed, text: typeof d.params.text === 'string' ? d.params.text : null }
   const i = s.overview?.items.find((x) => x.id === id)
   return i ? { type: i.type, owner: i.owner, assignees: i.assignees, closed: i.closed, text: null } : null
 }
@@ -43,12 +46,12 @@ class Refused extends Error {}
 export const isRefused = (e: unknown): boolean => e instanceof Refused
 
 /** The ops for one change made here, or null to send it as the backend's own call. Throws what the engine would refuse. */
-export function opsFor(w: Write, s: Shown, me: string): Op[] | null {
+export function opsFor(w: Write, s: Shown, me: string, view: EntityView | null = null): Op[] | null {
   const a = w.args
   switch (w.method) {
     case 'send': {
       const [itemId, presetId, text, commentId] = a as [string, string, string, string]
-      const item = known(s, itemId)
+      const item = known(s, itemId, view)
       if (!item || !me) return null
       const assignTo = presetId.startsWith('assign:') ? presetId.slice('assign:'.length) : null
       if (presetId !== 'note' && !assignTo) return null
@@ -68,7 +71,7 @@ export function opsFor(w: Write, s: Shown, me: string): Op[] | null {
     }
     case 'create': {
       const [title, parentId, id] = a as [string, string | null, string]
-      const parent = parentId ? known(s, parentId) : null
+      const parent = parentId ? known(s, parentId, view) : null
       if (!me || (parentId && !parent)) return null
       // Given to whoever made it, so theirs (assigning one nobody owns owns it); a task in a topic's chat is pinned there.
       return [
@@ -80,26 +83,26 @@ export function opsFor(w: Write, s: Shown, me: string): Op[] | null {
     }
     case 'close': {
       const [id] = a as [string]
-      const item = known(s, id)
+      const item = known(s, id, view)
       if (!item || item.type !== 'topic') return null
       return [...item.assignees.map((x) => op.unlink(id, x, 'assignees')), ...(item.owner ? [op.unlink(item.owner, id, 'owns')] : [])]
     }
     case 'reopen': {
       const [id] = a as [string]
-      const item = known(s, id)
+      const item = known(s, id, view)
       if (!item || item.type !== 'topic' || !me) return null
       // Whoever reopens it has it.
       return [...(item.owner !== me ? [op.link(me, id, 'owns')] : []), ...(!item.assignees.includes(me) ? [op.link(id, me, 'assignees')] : [])]
     }
     case 'assign': {
       const [id, who, on] = a as [string, string, boolean]
-      const item = known(s, id)
+      const item = known(s, id, view)
       if (!item || (on && !holders(s).has(who))) return null
       return [on ? op.link(id, who, 'assignees') : op.unlink(id, who, 'assignees')]
     }
     case 'setOwner': {
       const [id, owner] = a as [string, string | null]
-      const item = known(s, id)
+      const item = known(s, id, view)
       // An item type owning a script is the engine's to check.
       if (!item || (owner !== null && !holders(s).has(owner))) return null
       if (owner === item.owner) return []
@@ -107,7 +110,7 @@ export function opsFor(w: Write, s: Shown, me: string): Op[] | null {
     }
     case 'rename': {
       const [id, title] = a as [string, string]
-      const item = known(s, id)
+      const item = known(s, id, view)
       const t = title.trim()
       if (item && item.type !== 'topic') return [op.set(id, titleKey(item.type), t || null)]
       if (!item || item.text === null) return null
@@ -117,14 +120,14 @@ export function opsFor(w: Write, s: Shown, me: string): Op[] | null {
     }
     case 'setValue': {
       const [id, key, value] = a as [string, string, unknown]
-      const item = known(s, id)
+      const item = known(s, id, view)
       // Anything but a topic is closed and reopened by `open`: the engine's.
       if (!item || NOT_WRITTEN.has(key) || (key === 'open' && item.type !== 'topic')) return null
       return [op.set(id, key, (value ?? null) as Value)]
     }
     case 'pin': {
       const [itemId, itemIds, on] = a as [string, string[], boolean]
-      if (!known(s, itemId)) return null
+      if (!known(s, itemId, view)) return null
       return itemIds.filter((x) => x !== itemId).map((x) => (on === false ? op.unlink(itemId, x, 'pins') : op.link(itemId, x, 'pins')))
     }
     default:

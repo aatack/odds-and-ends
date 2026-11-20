@@ -12,6 +12,7 @@ import { EgdbClient, groupKey, type Op } from 'egdb-client'
 import { newEgdb } from '../src/renderer/src/egdb.ts'
 import { Cache, withOptimism } from '../src/renderer/src/state/cache.ts'
 import { opsFor, pasteThrough } from '../src/renderer/src/state/ops.ts'
+import { loadDetail } from '../src/shared/reads.ts'
 import { httpApi, TOKEN_KEY } from '../src/renderer/src/transport.ts'
 import { PHONE_REFUSED } from '../src/backend/http.ts'
 import { API_METHODS, type WorkflowsAPI } from '../src/shared/types.ts'
@@ -323,7 +324,8 @@ const file = join(dir, 'round-trip.egdb')
   assert.ok(Number(wrote.result?.first_seq) <= Number(wrote.result?.last_seq))
   // In egdb by the time the write answers, so egdb-client's read-back has it.
   assert.equal(((await egdb('values', { entities: [raw] })).result as Record<string, Record<string, unknown>>)[raw].text, 'Raw', 'a write is read back through egdb')
-  assert.deepEqual((await call('detail', id) as { children: { id: string }[] }).children.map((c) => c.id).slice(-1), [raw], 'and the engine has it')
+  const read = newEgdb(() => ({ egdb: (route: string, body: unknown) => call('egdb', route, body) }) as unknown as WorkflowsAPI, 'tester')
+  assert.deepEqual((await loadDetail(read, id, 'tester'))?.item?.children.map((c) => c.id).slice(-1), [raw], 'and egdb has it in the chat')
   const found = JSON.stringify((await egdb('find', { filter: { key: 'type', op: 'eq', value: 'wf.setting' } })).result ?? {})
   assert.doesNotMatch(found, /"wf\./, 'settings never come back')
   assert.match(String((await egdb('values', { entities: ['wf.setting.phone.token'] })).error), /not read this way/)
@@ -402,7 +404,7 @@ const file = join(dir, 'round-trip.egdb')
     const cache = new Cache(() => direct, null)
     const opt = withOptimism(direct, cache)
     cache.writeVia = async (w, before) => {
-      const ops = opsFor(w, before, cache.me())
+      const ops = opsFor(w, before, cache.me(), win.view())
       if (!ops) return false
       if (ops.length) await win.write(ops)
       return true
@@ -414,7 +416,8 @@ const file = join(dir, 'round-trip.egdb')
       assert.equal(cache.get().unsent, 0, 'the outbox has sent it')
     }
     type Detail = { info: { owner: string | null; assignees?: string[] }; pins: { id: string }[]; item: { children: { id: string; params: { text?: string } }[] } }
-    const detail = async (x: string) => (await call('itemInfoDetail', x)) as Detail
+    // Read as the window reads it: egdb's loads into a cache of its own, worked out by the shared model.
+    const detail = async (x: string) => (await loadDetail(newEgdb(() => direct, 'tester'), x, 'tester')) as unknown as Detail
     // A task, made in a topic's chat: theirs, and pinned there, as `create` makes it.
     const task = (await opt.create('A task', id)) as string
     await sent()
@@ -438,7 +441,6 @@ const file = join(dir, 'round-trip.egdb')
     assert.deepEqual((await detail(task)).item.children.map((c) => c.params.text), [], 'an undone comment is gone')
     // Closing, undone: its owner and who had it come back.
     await cache.refresh()
-    cache.show(task)
     await cache.refresh()
     await opt.close(task)
     await sent()
@@ -487,9 +489,14 @@ const file = join(dir, 'round-trip.egdb')
   const again = spawn(process.execPath, ['--import', 'tsx', 'src/backend/index.ts', '--file', typed], { stdio: ['ignore', 'pipe', 'pipe'] })
   for (let i = 0; i < 200 && !existsSync(join(data, 'backend.json')); i++) await new Promise((r) => setTimeout(r, 100))
   const info2 = JSON.parse(readFileSync(join(data, 'backend.json'), 'utf8')) as { url: string; token: string }
-  const res = await fetch(`${info2.url}/rpc/detail`, { method: 'POST', headers: { authorization: `Bearer ${info2.token}`, 'x-workflows-user': 'tester' }, body: JSON.stringify([id]) })
-  const detail = ((await res.json()) as { result: { children: { params: { text?: string } }[] } }).result
-  assert.equal(detail.children[0].params.text, 'A note')
+  const call2 = async (route: string, body: unknown) => {
+    const res = await fetch(`${info2.url}/rpc/egdb`, { method: 'POST', headers: { authorization: `Bearer ${info2.token}`, 'x-workflows-user': 'tester' }, body: JSON.stringify([route, body]) })
+    const got = (await res.json()) as { result?: unknown; error?: string }
+    if (got.error) throw new Error(got.error)
+    return got.result
+  }
+  const detail = await loadDetail(newEgdb(() => ({ egdb: call2 }) as unknown as WorkflowsAPI, 'tester'), id, 'tester')
+  assert.equal(detail?.item?.children[0].params.text, 'A note')
   again.kill('SIGTERM')
   await new Promise((r) => again.on('exit', r))
 }

@@ -5,6 +5,8 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 
 import type { Catalog, WorkflowsAPI } from '../../shared/types'
 import { browserApi, inBrowser } from './phone'
 import { Cache, withOptimism } from './state/cache'
+import { useItemDetail } from './state/detail'
+import { GROUPS, others } from '../../shared/model'
 import { forwardAtom, HISTORY_LIMIT, sameView, VIEWED_LATELY_MS, viewedAtAtom, viewedAtom, viewsAtom, type View } from './views'
 
 declare global {
@@ -38,10 +40,9 @@ export function useWorkflows() {
   const view = views[views.length - 1] ?? null
   // Home (the items view, or nothing on the stack) is the person signed in: their item, as any other is shown.
   const selected = view && 'id' in view ? view.id : overview.me.id || null
-  // What is here for it at once; fetched the first time, it is drawn from what the overview says of it meanwhile.
-  const known = selected ? shown.details[selected] : null
-  const detail = known === undefined && selected ? cache.placeholder(selected) : (known ?? null)
-  const loading = known === undefined
+  // Read from the window's egdb as it renders (state/detail.ts): changes made here show at once.
+  const egdb = useEgdb()
+  const { detail, loading } = useItemDetail(selected ?? null, overview.me.id || egdb.author, shown.overview)
   const [error, setError] = useState<string | null>(null)
   const [empty, setEmpty] = useState(false)
   // The catalog (types and presets) hardly changes: on the phone the kept one is drawn with at once.
@@ -70,8 +71,14 @@ export function useWorkflows() {
     void cache.refresh()
     return api().onChange(() => void cache.refresh())
   }, [])
-  // The item on screen: drawn from here at once, fetched if it is not here or may have changed.
-  useEffect(() => cache.show(selected ?? null), [selected])
+  // On the phone, the open items in the person's lists are loaded into egdb's cache ahead, so opening one is instant.
+  const ahead = useMemo(
+    () => (inBrowser ? overview.items.filter((i) => !i.closed && (i.withYou || i.assignees.includes(overview.me.id) || i.owner === overview.me.id)).slice(0, 40).map((i) => i.id) : []),
+    [overview],
+  )
+  useEffect(() => {
+    if (ahead.length) void egdb.load(ahead, GROUPS)
+  }, [egdb, ahead.join(',')])
 
   /** Runs a change, showing what went wrong if it fails. */
   const act = useCallback(async (fn: () => Promise<unknown>) => {
@@ -121,7 +128,6 @@ export function useWorkflows() {
   }, [viewedAt])
 
   // What is assigned to the person signed in, as the window's egdb has it: kept loaded, and up to date by its change feed.
-  const egdb = useEgdb()
   // The person signed in, known before the overview is.
   const me = egdb.author
   const assigned = useWalk({ root: [me], follow: ASSIGNED, limit: 1000 })
@@ -141,7 +147,10 @@ export function useWorkflows() {
       // Changed by someone else since it was viewed here: given again, or something said in it, by anyone but me.
       const changed = (id: string, given: { author: string; timestamp: number } | null) =>
         (!!given && given.author !== me && given.timestamp > viewed[id]) ||
-        (shown.details[id]?.item?.children ?? []).some((c) => c.createdBy !== me && c.createdAt > viewed[id])
+        others(view, id, ['comments', 'outbound']).some((c) => {
+          const made = view.get(c)?.set?.type
+          return !!made && made.author !== me && made.timestamp > viewed[id]
+        })
       const mine = view.get(me)?.links[groupKey('assignees', 'inbound')] ?? []
       const rows = assigned.rows.filter((r) => r.depth === 1).reverse()
       id =
@@ -155,7 +164,7 @@ export function useWorkflows() {
     } else id = await api().next(selected ? [selected] : [], [], viewed)
     if (id) open({ kind: 'event', id })
     else setEmpty(true)
-  }, [selected, open, viewedLately, assigned, egdb, me, overview.items, shown.details])
+  }, [selected, open, viewedLately, assigned, egdb, me, overview.items])
 
   // What the finder reads as recent: what was viewed here, and who there is.
   const [viewed, setViewed] = useAtom(viewedAtom)

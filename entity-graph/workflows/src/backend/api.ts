@@ -20,8 +20,6 @@ export const OPEN_METHODS = new Set(['signIn', 'users', 'saveUser', 'catalog', '
 export function handlers(engine: Engine, admin: Admin, me: string, source = '', egdb: EgdbTarget | null = null): Handlers {
   return {
     overview: () => engine.overview(me),
-    detail: (id) => engine.detail(id, me),
-    itemInfoDetail: (id) => engine.itemInfoDetail(id, me),
     catalog: () => catalog(engine),
     next: (skip, later, viewed) => engine.next(skip, me, later ?? [], viewed ?? {}),
     inspect: (id) => engine.inspect(id),

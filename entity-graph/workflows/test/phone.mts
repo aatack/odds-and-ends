@@ -223,7 +223,7 @@ const bearer = (t: string) => ({ authorization: `Bearer ${t}` })
   const id = await http.create('From the phone', null)
   for (let i = 0; i < 100 && heard < 2; i++) await new Promise((r) => setTimeout(r, 20))
   assert.ok(heard >= 2, 'heard as something changes')
-  assert.equal((await http.detail(id))?.item.title, 'From the phone')
+  assert.equal((await http.overview()).items.find((i) => i.id === id)?.title, 'From the phone')
   stop()
 
   await http.closeSource()
@@ -299,7 +299,6 @@ if (qrencode) {
   const sent: unknown[][] = []
   const fake = {
     overview: async () => (calls.push('overview'), structuredClone(server)),
-    itemInfoDetail: async (id: string) => (calls.push(`detail ${id}`), detailOf(id)),
     setUser: () => {},
     close: async (id: string) => {
       await gate
@@ -323,45 +322,39 @@ if (qrencode) {
   cache.onError((m) => errors.push(m))
   api.setUser('human')
   assert.equal(cache.get().overview, null, 'nothing kept yet')
-  cache.show('a')
   await cache.refresh()
   assert.equal(cache.get().overview?.items.length, 2)
-  assert.ok(cache.get().details.a, 'the item on screen fetched with it')
-  await settle()
-  assert.ok(cache.get().details.b, 'and those waiting on the person, ahead')
-  calls.length = 0
-  cache.show('b')
-  assert.deepEqual(calls, [], 'opened from what is here')
+  const row = (id: string) => cache.get().overview?.items.find((i) => i.id === id)
   // A close: answered and drawn at once, while the backend is slow.
   let open!: () => void
   gate = new Promise((r) => (open = r))
   await api.close('b')
-  assert.equal(cache.get().details.b?.item?.item.closed, true, 'closed at once')
-  assert.equal(cache.get().overview?.items.find((i) => i.id === 'b')?.withYou, false, 'and off the list at once')
+  assert.equal(row('b')?.closed, true, 'closed at once')
+  assert.equal(row('b')?.withYou, false, 'and off the list at once')
   assert.equal(cache.get().unsent, 1, 'not sent yet')
   open()
   gate = null
   await settle()
   assert.deepEqual(sent.at(-1), ['close', 'b'])
-  assert.equal(cache.get().details.b?.item?.item.closed, true, 'and still, once the backend has it')
+  assert.equal(row('b')?.closed, true, 'and still, once the backend has it')
   assert.equal(cache.get().unsent, 0)
   // One the backend refuses is taken back, and says why.
   mode = 'refuse'
   await api.close('a')
-  assert.equal(cache.get().details.a?.item?.item.closed, true)
+  assert.equal(row('a')?.closed, true)
   await settle()
-  assert.equal(cache.get().details.a?.item?.item.closed, false, 'a refused change is taken back')
+  assert.equal(row('a')?.closed, false, 'a refused change is taken back')
   assert.deepEqual(errors, ['refused'])
   // Offline: kept, drawn, and kept across a reload, then sent once the backend is back.
   mode = 'offline'
   await api.close('a')
   const made = await api.create('New one', null)
   assert.match(made, /^[0-9a-f-]{36}$/, 'a new topic has its id at once')
-  assert.ok(cache.get().details[made], 'and its view, so it opens at once')
+  assert.ok(row(made), 'and it is in the lists at once')
   await settle()
   assert.equal(cache.get().offline, true)
   assert.equal(cache.get().unsent, 2)
-  assert.equal(cache.get().details.a?.item?.item.closed, true, 'still drawn while offline')
+  assert.equal(row('a')?.closed, true, 'still drawn while offline')
   await settle(600)
   const reloaded = new Cache(() => fake, storage)
   withOptimism(fake, reloaded)

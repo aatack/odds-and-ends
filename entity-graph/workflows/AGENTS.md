@@ -104,11 +104,14 @@ window: there `window.workflows` is the preload's, as always.
   touched and puts them back in memory as egdb now has them (`Store.reload`: rows, where they sit, pins, assignees,
   owners; an item whose `type` went is gone, and what sat in it sits in none). Only a change this backend wrote can be
   undone: after a restart, the window's stack is gone anyway.
-- **What is shown is cached** (`state/cache.ts`, in the app's window too): the overview and each item's detail, as
-  the backend last said them. A view draws what is there at once (an item not fetched yet, from what the overview
-  says of it: `ItemInfoDetail.loading`, its chat saying Loading…), and the backend is asked in the background: both
-  at once after a change (one refresh at a time, once more if changes came meanwhile), an item alone when it is
-  opened and is not there or may have changed. `/events` is listened to once, not again per item.
+- **An item's details are read from the window's egdb** (`useItemDetail`, `state/detail.ts`): the shared model's
+  `detailOf` (`src/shared/model.ts`) over `useEntityView()`, loading what it lacks (`detailNeeds`) with egdb's `load`.
+  So a change made here shows at once (egdb's pending write), and anyone else's as the change feed brings it. Outside
+  React (copy as text) the same is `loadDetail` (`src/shared/reads.ts`). Only what the backend keeps in memory (the
+  bot running on an item, a script's runs: `Overview.running`, `Overview.scriptRuns`) comes from the overview.
+- **The overview is cached** (`state/cache.ts`, in the app's window too): as the backend last said it, drawn at once,
+  and asked again in the background after a change (one refresh at a time, once more if changes came meanwhile).
+  `/events` is listened to once.
 - **Next is worked out in the window** (`next` in `useWorkflows.ts`): the first of a walk (`useWalk`, kept loaded) from
   the person signed in along `assignees` links backwards, the last given first, that the overview says is with them,
   is not on screen, and was not viewed here in the last half hour unless someone else has since given it again or said
@@ -120,8 +123,8 @@ window: there `window.workflows` is the preload's, as always.
   drawn, sent again (1, 2, 5, then 10 s, or at once when the backend is heard from), and the view says how many wait.
   What they add has an id chosen here (`ItemSpec.id`, `create`'s and `send`'s last argument: any string, a person's
   only), so sending one twice adds it once. Calls not in the outbox go straight to the backend, as before.
-- **On the phone** the cache, the outbox and the catalog are kept in local storage (per person), the open items in
-  the person's lists are fetched ahead (theirs first, 40), and a phone signed in before opens straight onto what was
+- **On the phone** the overview, the outbox and the catalog are kept in local storage (per person), the open items in
+  the person's lists are loaded into egdb's cache ahead (40), and a phone signed in before opens straight onto what was
   kept while it signs in behind (refused: back to signing in). The phone's listener gzips what it answers when asked.
 - **Timers tick here.** Every count (an item's age, a bot's run, when something wakes) is worked out from the time it
   counts from, on one clock in the window (`useNow`, `Elapsed` in `time.tsx`), never by asking the backend.
@@ -199,9 +202,9 @@ When in doubt, remove the check and handle the bad value where it is read.
     model's `infoOf` over `egdb.view()`), so the MCP tools and the bots' text view too. Still on the `Store`: name
     lookup (`holder`), a type's scripts, `assignees`/`owner` for writes, and what memory keeps of a script's runs.
     What is left is moving those and deleting `Store`.
-  - The window reads most of what it shows from the backend's derived views (`overview`, `itemInfoDetail`, `next`,
-    `finder`…), worked out from that `Store`, rather than from egdb's hooks. The notes view, the editing it does and
-    "copy as text" are on egdb's hooks.
+  - The window still reads the lists (`overview`'s items, bots, people), Next's fallback (`next`) and the finder's
+    history (`finder`) from the backend's derived views. An item's details, the notes view, the item menu, pills and
+    "copy as text" are on egdb's hooks and reads.
 
 ## Special rules
 

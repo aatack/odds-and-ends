@@ -4,7 +4,8 @@
 
 import type { EntityView, LinkPair } from 'egdb-client'
 import type { Item, ItemInfo, ItemInfoDetail, ItemKind } from './types'
-import { kindOf } from './kinds'
+import { KINDS, kindOf } from './kinds'
+import { inferType } from './infer'
 import { legacyValues } from './legacy'
 
 /** The link groups each item in a tree is read with. */
@@ -176,4 +177,23 @@ export function detailNeeds(view: EntityView, id: string): { ids: string[]; grou
     if (scripts.length) out.push({ ids: scripts, groups: GROUPS })
   }
   return out
+}
+
+/** An id no item has, as the item it looks like (`inferType`: a URL a Slack message, a pull request, a link), made up for showing; null if it looks like nothing. */
+export function inferredInfoOf(id: string, at = Date.now()): ItemInfo | null {
+  const got = inferType(id)
+  if (!got || !(got.type in KINDS)) return null
+  const kind = kindOf(got.type)
+  const summary = kind.describe(got.params)
+  return {
+    id, parentId: null, via: null, owner: null, type: got.type as ItemKind, params: got.params, createdBy: 'system', createdAt: at, closed: false,
+    cancelled: false, data: null, actor: 'system', summary, message: kind.blocking ? null : kind.said ? kind.said(got.params, {}) : summary,
+    nextCheckAt: null, lastError: null, runs: 0, pins: [], pinnedIn: [], comments: 0, notes: 0, assignees: [],
+  }
+}
+
+/** An id no item has, with what its views need: only itself, as it looks (`inferredInfoOf`). */
+export function inferredDetailOf(id: string): ItemInfoDetail | null {
+  const info = inferredInfoOf(id)
+  return info && { info, parent: null, pins: [], pinnedIn: [], item: null, typeScripts: [] }
 }

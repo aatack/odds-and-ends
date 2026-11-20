@@ -39,6 +39,7 @@ import { ScriptCard } from './ScriptCard'
 import { LinkFocus } from './LinkFocus'
 import { SlackChannels } from './SlackChannels'
 import { api, cache, useWorkflows } from './useWorkflows'
+import { useItemDetail } from './state/detail'
 import { opsFor } from './state/ops'
 import { findAtom, findFocusAtom, forwardAtom, menuAtom, previewAtom, renameAtom, searchFocusAtom, viewedAtom, viewsAtom, type View } from './views'
 import { FindLine } from './FindLine'
@@ -120,7 +121,7 @@ function WithEgdb({ user, children }: { user: string; children: ReactNode }) {
   // The outbox's changes go as ops through it, so they are on its undo stack (`state/ops.ts`).
   useEffect(() => {
     cache.writeVia = async (w, before) => {
-      const ops = opsFor(w, before, cache.me())
+      const ops = opsFor(w, before, cache.me(), egdb.view())
       if (!ops) return false
       if (ops.length) await egdb.write(ops)
       return true
@@ -962,20 +963,9 @@ const PREVIEW_WIDTH = 380
 function Preview({ mobile }: { mobile: boolean }) {
   const w = useItems()
   const [p, setP] = useAtom(previewAtom)
-  const [d, setD] = useState<ItemInfoDetail | null>(null)
   const id = p?.id
-  useEffect(() => {
-    setD(null)
-    if (!id) return
-    let live = true
-    const read = () => void api().itemInfoDetail(id).then((x) => live && setD(x))
-    read()
-    const off = api().onChange(read)
-    return () => {
-      live = false
-      off()
-    }
-  }, [id])
+  // Read from the window's egdb as it renders (state/detail.ts).
+  const { detail: d } = useItemDetail(id ?? null, w.overview.me.id, w.overview)
   const panel = useRef<HTMLDivElement | null>(null)
   // Registered as a dialog once per opening; its views read it (`DialogContext`) to keep their keys.
   const close = useMemo(

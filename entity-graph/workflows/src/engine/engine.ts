@@ -21,7 +21,7 @@ import { viewText, type Size, type Who } from './views'
 import { walk, type Graph } from '../shared/walk'
 import { assignedTo, changesTo, ofType, runnableScripts, seqOf, type Stamp } from '../shared/reads'
 import { genericKind } from '../shared/kinds'
-import { detailOf, ended, infoOf, itemOf, key, notAnItem, others } from '../shared/model'
+import { detailOf, ended, inferredInfoOf, infoOf, itemOf, key, notAnItem, others } from '../shared/model'
 import { legacyValues } from '../shared/legacy'
 import { focusKind, titleKey } from '../shared/views'
 import { inferPasted, inferType, inferUrl } from '../shared/infer'
@@ -466,7 +466,14 @@ export class Engine extends EventEmitter {
       .rowsOf('script')
       .filter((r) => !this.ended(r) && (r.params.name || this.assignedTo(r.id).length))
       .map((r) => ({ id: r.id, named: !!r.params.name, name: String(r.params.name ?? r.params.description ?? 'Script'), wakesAt: r.next_check_at, running: this.checking.has(r.id) }))
-    return { me: this.user(viewer) ?? { id: viewer, name: viewer }, items, bots: this.agents(), users: this.users(), recentAssignees: this.recentAssignees(viewer), scripts }
+    const running = Object.fromEntries([...this.running.values()].flatMap((run) => run.itemIds.map((i) => [i, run.agentId] as const)))
+    const scriptRuns = Object.fromEntries(
+      this.rowsOf('script').map((r) => [r.id, { runs: r.runs, lastError: r.last_error, nextCheckAt: r.next_check_at }] as const),
+    )
+    return {
+      me: this.user(viewer) ?? { id: viewer, name: viewer }, items, bots: this.agents(), users: this.users(), recentAssignees: this.recentAssignees(viewer), scripts,
+      running, scriptRuns,
+    }
   }
 
   /** Whoever `viewer` gave the tasks they have now, the most recently first. */
@@ -1638,14 +1645,7 @@ export class Engine extends EventEmitter {
    * for showing and not kept; null if it looks like nothing.
    */
   inferredInfo(id: string): ItemInfo | null {
-    if (this.row(id)) return null
-    const got = inferType(id)
-    if (!got || !this.typeOrNull(got.type)) return null
-    const at = this.now()
-    return this.toInfo({
-      id, parent_id: null, via: null, seq: 0, type: got.type, params: got.params, created_by: 'system', created_at: at,
-      cancelled: false, data: null, memo: null, next_check_at: null, last_error: null, runs: 0, added_n: 0,
-    })
+    return this.row(id) ? null : inferredInfoOf(id, this.now())
   }
 
   /**
