@@ -172,13 +172,31 @@ given and checks it where it is used, not where it is written:
   anyone. A type's params are advice (docs, and the bots' schemas), never a check.
 - **Validate when reading**, as far as that use needs: a file path that is no file says so where the file is read; a
   URL that is not a web page, where the page is opened; a name, where it is resolved to an id. Values nothing uses are
-  ignored, not stripped. Walks guard themselves (each item once), rather than writes preventing loops.
+  ignored, not stripped. egdb's walk cuts a loop along the path that makes it, rather than writes preventing loops.
 - **No special cases for how an item stands** in views and lists ("closed" is only "nobody owns or has it").
 - **The exceptions** are where the app meets the outside world and skipping a check would do real, irrecoverable
   damage (a Slack write, a port, a token, the phone's access), and the contracts of runtime interfaces (a tool's
   arguments, a script's return value). egdb's own rules (undo only your newest change) stay.
 
 When in doubt, remove the check and handle the bad value where it is read.
+
+## Read the store only through egdb's primitives
+
+**Invariant: everything read from the store is read with egdb's own primitives**: `values`, `links`, `find`, `walk`,
+`log` (the client's `EgdbClient`), and in the window egdb-client's cache and hooks (`useEntity`, `useWalk`, `useFind`,
+`useLog`, `egdb.load`, `egdb.preloadWalk`). Don't write a walk, a search, a filter or a cache of your own:
+- **A tree** (notes, ownership, anything along links) is egdb's walk: `useWalk` in a component; `computeWindow` over
+  the cache (`egdb.view()`, loaded with `preloadWalk`) outside one; `shared/walk.ts` over the engine's data in the
+  backend. Never recurse over links by hand.
+- **Missing in egdb?** Add it to egdb (ask Chromie, who builds it) rather than working around it here: the `*` follow
+  key and `includeAncestors` came about this way.
+- **Known exceptions, to remove, not to copy:**
+  - The engine loads the whole store into its own in-memory `Store` (engine/store.ts) and indexes it (children,
+    assignees, owners, pins) for the bots' loop and the MCP tools. Its walks go through `shared/walk.ts` (egdb's
+    `computeWindow`), but the indexes are its own.
+  - The window reads most of what it shows from the backend's derived views (`overview`, `itemInfoDetail`, `next`,
+    `finder`…), worked out from that `Store`, rather than from egdb's hooks. The notes view, the editing it does and
+    "copy as text" are on egdb's hooks.
 
 ## Special rules
 

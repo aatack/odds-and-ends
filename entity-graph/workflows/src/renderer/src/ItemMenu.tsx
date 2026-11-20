@@ -10,6 +10,7 @@ import { itemActions } from './itemActions'
 import { everyone, nameOf } from './people'
 import { api } from './useWorkflows'
 import { itemText } from './itemText'
+import { useEgdb } from 'egdb-client/react'
 import { mnemonics } from './mnemonics'
 import { forwardAtom, HISTORY_LIMIT, menuAtom, renameAtom, sameView, viewsAtom, type View } from './views'
 
@@ -45,6 +46,7 @@ const SUGGESTED = 5
  * - **Its actions** (`itemActions`: Close or Reopen, its type's own, the custom ones), as the right pane has them.
  */
 export function ItemMenu({ act, overview, recent }: { overview: Overview; recent: Recent; act: Act }) {
+  const egdb = useEgdb()
   const [menu, setMenu] = useAtom(menuAtom)
   const [views, setViews] = useAtom(viewsAtom)
   const setForwards = useSetAtom(forwardAtom)
@@ -173,15 +175,15 @@ export function ItemMenu({ act, overview, recent }: { overview: Overview; recent
     {
       key: 'copy',
       label: 'Copy',
-      run: done(() => copy(itemText(id, 'card', overview))),
+      run: done(() => copy(itemText(egdb, id, 'card', overview))),
       sub: [
         // As the file's focus copies it: for pasting into Slack or a file manager.
         ...(info?.type === 'file' && api().copyFile ? [{ key: 'file', label: 'File', run: done(() => void act(() => api().copyFile!(id))) }] : []),
-        { key: 'pill', label: 'Pill text', run: done(() => copy(itemText(id, 'pill', overview))) },
-        { key: 'card', label: 'Card text', run: done(() => copy(itemText(id, 'card', overview))) },
-        { key: 'focus', label: 'Focus text', run: done(() => copy(itemText(id, 'focus', overview))) },
+        { key: 'pill', label: 'Pill text', run: done(() => copy(itemText(egdb, id, 'pill', overview))) },
+        { key: 'card', label: 'Card text', run: done(() => copy(itemText(egdb, id, 'card', overview))) },
+        { key: 'focus', label: 'Focus text', run: done(() => copy(itemText(egdb, id, 'focus', overview))) },
         // For a model: each row says what it holds that the text leaves out (`[1 comment, 1 pin]`).
-        { key: 'counts', label: 'Focus text with counts', run: done(() => copy(itemText(id, 'focus', overview, { counts: true }))) },
+        { key: 'counts', label: 'Focus text with counts', run: done(() => copy(itemText(egdb, id, 'focus', overview, { counts: true }))) },
         { key: 'id', label: 'ID', run: done(() => copy(id)) },
       ],
     },

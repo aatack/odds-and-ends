@@ -18,6 +18,11 @@ import { API_METHODS, type WorkflowsAPI } from '../src/shared/types.ts'
 import { egdbServerPath, loadStore, startEgdb, storeBranch } from '../src/engine/egdb.ts'
 import { Engine } from '../src/engine/engine.ts'
 import { ITEM_TYPES } from '../src/engine/itemTypes.ts'
+import { walk } from '../src/shared/walk.ts'
+
+/** An item and what is in its notes, each once, depth first: by egdb's walk, as the window reads a tree. */
+const notesTree = (e: { graph: Engine['graph']; info: Engine['info'] }, id: string) =>
+  [...new Set(walk(e.graph(), id, { follow: ['notes'] }).map((r) => r.id))].map((i) => e.info(i)!)
 
 const bin = egdbServerPath()
 if (bin === 'egdb-server' || !existsSync(bin)) {
@@ -216,7 +221,7 @@ const file = join(dir, 'round-trip.egdb')
   assert.deepEqual(['old-task', 'old-comment', 'old-done', 'old-plan', 'old-step', 'old-sub'].map((i) => engine.info(i)!.type), Array(6).fill('topic'), 'tasks and notes are topics, by the same ids')
   assert.deepEqual([engine.get('old-task')!.title, engine.get('old-task')!.closed, engine.get('old-done')!.closed], ['Old task', false, true])
   assert.deepEqual(engine.children('old-task').map((c) => c.id), ['old-comment', 'old-sub'], "a task's items are its comments")
-  assert.deepEqual(engine.subtree('old-plan').map((c) => c.id), ['old-plan', 'old-step'], "a note's are its notes")
+  assert.deepEqual(notesTree(engine, 'old-plan').map((c) => c.id), ['old-plan', 'old-step'], "a note's are its notes")
   assert.equal(engine.info('old-plan')!.params.display, 'notes', 'and a note shows them')
   assert.equal(engine.info('old-step')!.params.open, true, 'its checkbox is its status')
   assert.deepEqual(engine.assignees('old-task'), ['old-bot'])

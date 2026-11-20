@@ -5,7 +5,7 @@
 // nothing to swap once the backend has it.
 
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
-import { op, WILDCARD, type Egdb, type EntityView, type Filter, type LinkPair, type Op, type Value } from 'egdb-client'
+import { computeWindow, op, pathKey, WILDCARD, type WalkQuery, type Egdb, type EntityView, type Filter, type LinkPair, type Op, type Value } from 'egdb-client'
 import { useEgdb, useEntityView, useWalk } from 'egdb-client/react'
 import type { ItemInfo, ItemKind } from '../../../shared/types'
 import { legacyValues } from '../../../shared/legacy'
@@ -199,4 +199,29 @@ export function useNotes(root: string, seed: ItemInfo, folded: readonly (readonl
   }, [egdb, missingKey])
   const err = useSyncExternalStore(subscribe, () => error)
   return { tree, rows, error: err }
+}
+
+/**
+ * A tree's notes as a reader for its text (shared/text.ts), read with egdb's walk: the walk is loaded into the cache
+ * (`preloadWalk`, as `useWalk` does), with what each row shows (`load`), then read from it. For copying a topic's
+ * focus as text, outside React.
+ */
+export async function loadNotes(egdb: Egdb, root: string): Promise<{ notes: (id: string) => ItemInfo[] }> {
+  const query: WalkQuery = { follow: FOLLOW }
+  let last = ''
+  for (let round = 0; round < 50; round++) {
+    const view = egdb.view()
+    const w = computeWindow(view, { root: [root], query, offset: 0, limit: 20_000, lookahead: 0, maxSteps: 1_000_000 })
+    const lacking = w.rows.map((r) => r.id).filter((id) => {
+      const record = view.get(id)
+      return !record?.values || (!record.local && GROUPS.some((g) => !record.links[key(g)]))
+    })
+    const now = `${w.missing.forward ? pathKey(w.missing.forward) : ''}|${lacking.join(',')}`
+    if (now === '|' || now === last) break
+    last = now
+    if (w.missing.forward) await egdb.preloadWalk([root], query, w.missing.forward, 'forward')
+    if (lacking.length) await egdb.load(lacking, GROUPS)
+  }
+  const view = egdb.view()
+  return { notes: (id) => others(view, id, ['notes', 'outbound']).flatMap((k) => infoOf(view, k) ?? []) }
 }

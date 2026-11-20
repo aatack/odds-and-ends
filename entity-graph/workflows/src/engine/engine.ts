@@ -1599,21 +1599,6 @@ export class Engine extends EventEmitter {
     })
   }
 
-  /**
-   * An item and its notes, the notes view's tree: the topic first, then each item in its notes, depth first, oldest
-   * first (each with its `parentId`), by egdb's walk. Each item is listed once: it is the set of items the tree is drawn
-   * from (the reader walks it again, path by path). At most `limit`.
-   */
-  subtree(id: string, limit = 20_000): ItemInfo[] {
-    if (!this.row(id)) return []
-    const out = new Map<string, ItemInfo>()
-    for (const r of walk(this.graph(), id, { follow: ['notes'] })) {
-      if (out.size >= limit) break
-      if (!out.has(r.id)) out.set(r.id, this.toInfo(this.row(r.id)!))
-    }
-    return [...out.values()]
-  }
-
   /** An item at a size, as text (views.ts): for a bot unless told, with ids and counts; an id no item has, as what it looks like. */
   view(id: string, size: Size, opts: { ids?: boolean; counts?: boolean; offset?: number; limit?: number } = {}): string | null {
     const read = { info: (i: string) => this.info(i) ?? this.inferredInfo(i), children: (i: string) => this.children(i), notes: (i: string) => this.notes(i) }

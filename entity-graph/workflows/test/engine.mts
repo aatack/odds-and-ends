@@ -20,6 +20,11 @@ import { trustFolders, trustTargets } from '../src/engine/trust.ts'
 import { ASK, BotRunner, isOffline, limitedUntil, MAX_BOTS, promptFor, type SpawnBot } from '../src/engine/workers.ts'
 import { cardText, focusText, pillText } from '../src/engine/views.ts'
 import type { ItemInfo } from '../src/shared/types.ts'
+import { walk } from '../src/shared/walk.ts'
+
+/** An item and what is in its notes, each once, depth first: by egdb's walk, as the window reads a tree. */
+const notesTree = (e: { graph: Engine['graph']; info: Engine['info'] }, id: string) =>
+  [...new Set(walk(e.graph(), id, { follow: ['notes'] }).map((r) => r.id))].map((i) => e.info(i)!)
 
 const MINUTE = 60_000
 let clock = 1_000_000
@@ -456,14 +461,14 @@ await engine.close(loose)
   assert.ok(!engine.detail(t)!.children.some((c) => c.id === root), 'not in its chat')
   const [a, b] = await engine.addItems(root, [{ type: 'note', params: { text: 'A' } }, { type: 'note', params: { text: 'B', section: true } }], 'alex', 'human', 'notes')
   const [a1] = await engine.addItems(a, [{ type: 'note', params: { text: 'A1', open: true } }], 'alex', 'human', 'notes')
-  assert.deepEqual(engine.subtree(root).map((i) => [i.params.text, i.parentId]), [['Plan', null], ['A', root], ['A1', a], ['B', root]])
+  assert.deepEqual(notesTree(engine, root).map((i) => [i.params.text, i.parentId]), [['Plan', null], ['A', root], ['A1', a], ['B', root]])
   assert.deepEqual([engine.info(b)!.params.section, engine.info(a1)!.params.open], [true, true], 'a heading and a checkbox are kept as they are added')
   // Moving: to the end of where it goes; out of everything with null. Inside itself is allowed: the walks stop at a loop.
   await engine.moveItem(a1, b, 'alex')
-  assert.deepEqual(engine.subtree(root).map((i) => i.params.text), ['Plan', 'A', 'B', 'A1'])
+  assert.deepEqual(notesTree(engine, root).map((i) => i.params.text), ['Plan', 'A', 'B', 'A1'])
   await engine.moveItem(b, a1, 'alex')
-  assert.deepEqual(engine.subtree(b).map((i) => i.params.text), ['B', 'A1'], 'a loop is walked once')
-  assert.deepEqual(engine.subtree(root).map((i) => i.params.text), ['Plan', 'A'], 'and is in nothing else')
+  assert.deepEqual(notesTree(engine, b).map((i) => i.params.text), ['B', 'A1'], 'a loop is walked once')
+  assert.deepEqual(notesTree(engine, root).map((i) => i.params.text), ['Plan', 'A'], 'and is in nothing else')
   {
     // Drawn per path: an item in two places shows in both (A > B > C, A > C), and a loop (C > A) stops where it closes.
     const fake = (id: string, text: string): ItemInfo => ({ ...engine.info(root)!, id, type: 'topic', params: { text } })
@@ -474,7 +479,7 @@ await engine.close(loose)
   await engine.moveItem(b, root, 'alex')
   await engine.moveItem(a1, b, 'alex')
   await engine.moveItem(a, null, 'alex')
-  assert.deepEqual(engine.subtree(root).map((i) => i.params.text), ['Plan', 'B', 'A1'])
+  assert.deepEqual(notesTree(engine, root).map((i) => i.params.text), ['Plan', 'B', 'A1'])
   assert.equal(engine.info(a)!.parentId, null)
   await engine.setValue(a1, 'open', false, 'alex')
   assert.equal(engine.info(a1)!.params.open, false)
@@ -497,7 +502,7 @@ await engine.close(loose)
   // Anything else in a note is a leaf of its tree.
   const [inner] = await engine.addItems(b, [{ type: 'task', params: { title: 'Do it' } }], 'alex', 'human', 'notes')
   await engine.addItems(inner, [{ type: 'note', params: { text: 'in the task' } }], 'alex')
-  assert.deepEqual(engine.subtree(root).map((i) => i.id), [root, b, a1, inner])
+  assert.deepEqual(notesTree(engine, root).map((i) => i.id), [root, b, a1, inner])
   // A bot reads it at its focus (get_item): its tree under its pill as nested bullets, with ids in a column on the left,
   // and after each row what it holds that the tree leaves out (its comments and pins).
   const ctx = { engine, author: 'bot' as const, actor: 'bot', itemId: null, runId: null }

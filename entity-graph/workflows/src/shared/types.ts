@@ -450,8 +450,6 @@ export interface WorkflowsAPI {
   moveItem: (itemId: string, to: string | null) => Promise<void>
   /** Makes a set of notes: a topic titled so that shows its notes, in no item, pinned to `pinTo`. Answers its id. */
   newNotes: (title: string, pinTo: string | null) => Promise<string>
-  /** A topic and its notes, depth first (only topics' notes are walked into): the notes view's tree. */
-  subtree: (itemId: string) => Promise<ItemInfo[]>
   /** Sets an item's type to the one it looks like (or makes an id no item has into it): the debug view's correction. */
   setInferredType: (itemId: string) => Promise<void>
   /** What the finder reads from the store for any of `who`: what is pinned to them, and what was assigned to them and no longer is (the latest first). */
@@ -573,7 +571,7 @@ export interface LogEntry {
 
 /** WorkflowsAPI's calls (all but the subscriptions), by name: each goes to the backend as it is. */
 export const API_METHODS = [
-  'overview', 'detail', 'itemInfoDetail', 'inspect', 'catalog', 'next', 'create', 'send', 'cancel', 'runNow', 'close', 'reopen', 'write', 'egdb', 'addItems', 'uploadFile', 'paste', 'keepFile', 'fileData', 'fileText', 'saveFileText', 'runTool', 'pin', 'setValue', 'setOpen', 'moveItem', 'newNotes', 'subtree', 'setInferredType', 'finder', 'items', 'setOwner', 'editLog',
+  'overview', 'detail', 'itemInfoDetail', 'inspect', 'catalog', 'next', 'create', 'send', 'cancel', 'runNow', 'close', 'reopen', 'write', 'egdb', 'addItems', 'uploadFile', 'paste', 'keepFile', 'fileData', 'fileText', 'saveFileText', 'runTool', 'pin', 'setValue', 'setOpen', 'moveItem', 'newNotes', 'setInferredType', 'finder', 'items', 'setOwner', 'editLog',
   'typeScripts', 'rename', 'saveBot', 'deleteBot',
   'assign', 'wakeBot', 'users', 'saveUser', 'signIn', 'integrations', 'addSlack', 'removeSlack', 'setIntegrationValue', 'clearSlackCache', 'trustBotFolders', 'slackView', 'slackConversations', 'setDeepgramKey', 'deepgramKey', 'hasDeepgram', 'mcp', 'regenerateMcpToken', 'setMcpPort',
   'source', 'phone', 'setPhoneTailnet', 'setPhonePort', 'setPhoneTailnetPort', 'regeneratePhoneToken',
