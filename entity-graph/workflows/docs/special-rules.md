@@ -26,7 +26,7 @@ follow a link) is not listed. Keep this list current: see AGENTS.md. Each rule i
 | `open`, `display` | A topic's checkbox in the notes, and nothing else (see `topic`); a bot's or script's, whether it is closed (`false`). And `display`, on any item, which view it opens on (focus, comments, notes, assignments; without one, its type's: `DISPLAY`). | B `setValue`, `setOpen`; F `displayOf`, `ViewPicker` |
 | `cycle_minutes` | On bots and scripts: how long before it runs on an item it still holds again (30). An old `debounce_minutes` is ignored. | B `cycleMinutes`, `due` |
 | `migration.links_until` (a setting) | Up to when an older build's links have been read in (`migrate`). | B `egdb.ts` |
-| `wf.setting`, `wf.custom_action`, `wf.root` types | The app's own entities, not items: settings, the root; `wf.custom_action` (an older build's custom actions) is skipped. | B `egdb.ts`, `store.ts` |
+| `wf.setting`, `wf.custom_action`, `wf.root` types | Older builds' own entities, not items: settings (copied once into `settings.json`, then not read; kept from the window's egdb reads, as they hold secrets), the root; `wf.custom_action` is skipped. Writing to them is not refused. | B `egdb.ts`, `store.ts` |
 
 ## Links
 

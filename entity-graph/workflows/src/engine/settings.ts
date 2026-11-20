@@ -1,8 +1,12 @@
-// The app's configuration, kept in the store beside the items. Secrets go
-// through `Secrets`, which the backend backs with a key of its own (src/backend/secrets.ts).
+// The app's configuration, kept in a file of its own beside the store (`<source>.data/settings.json`), not in it:
+// the backend reads it with no window open, and it is configuration, not data. Secrets go through `Secrets`, which the
+// backend backs with a key of its own (src/backend/secrets.ts). Older builds kept settings in the store (`wf.setting`
+// entities); the first time there is no file, they are copied into it, and the store's are left as they are.
 // The integrations are kept here for when their types come back: nothing uses them yet.
 
 import { randomBytes, randomUUID } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { dirname } from 'node:path'
 import type { Store } from './store'
 
 export interface Secrets {
@@ -52,19 +56,41 @@ export const TUNABLE: { key: string; description: string; default: number }[] = 
   },
 ]
 
-export class Settings {
-  constructor(
-    private store: Store,
-    private secrets: Secrets = plainSecrets,
-  ) {}
+/** Keys an older build kept among its settings that are the store's own (where its migration got to), not settings. */
+const STORE_KEYS = new Set(['migration.links_until'])
 
-  get<T>(key: string, fallback: T): T {
-    return this.store.settings.has(key) ? (this.store.settings.get(key) as T) : fallback
+export class Settings {
+  private values: Map<string, unknown>
+
+  /** `file`: where they are kept; with none (the tests), in memory only. */
+  constructor(
+    store: Store,
+    private secrets: Secrets = plainSecrets,
+    private file: string | null = null,
+  ) {
+    const kept = file ? read(file) : null
+    this.values = kept ?? new Map([...store.settings].filter(([k]) => !STORE_KEYS.has(k)))
+    if (file && !kept) this.save()
   }
 
-  /** `by` is who changed it, for the edit log: the system unless said. */
-  set(key: string, value: unknown, by?: string): void {
-    this.store.setSetting(key, value, by)
+  get<T>(key: string, fallback: T): T {
+    return this.values.has(key) && this.values.get(key) !== null ? (this.values.get(key) as T) : fallback
+  }
+
+  /** Sets a setting (null forgets it). `by`, who changed it, is not kept: the file holds only what they are now. */
+  set(key: string, value: unknown, _by?: string): void {
+    if (value === null || value === undefined) this.values.delete(key)
+    else this.values.set(key, value)
+    this.save()
+  }
+
+  /** Written whole, to a file beside it and then moved over it, so a crash leaves the old one or the new. */
+  private save(): void {
+    if (!this.file) return
+    mkdirSync(dirname(this.file), { recursive: true })
+    const tmp = `${this.file}.tmp`
+    writeFileSync(tmp, `${JSON.stringify(Object.fromEntries(this.values), null, 2)}\n`, { mode: 0o600 })
+    renameSync(tmp, this.file)
   }
 
   // ---- deepgram (transcribing what is said into the chat input) ----
@@ -173,6 +199,24 @@ export class Settings {
   phoneTailnet(): boolean {
     return this.get('phone.tailnet', false)
   }
+}
+
+/**
+ * The settings in a file, or null when there is none. One that can't be read as a JSON object is moved aside (to
+ * `<file>.unreadable-<time>`), so it is never written over, and the settings start again from the store's.
+ */
+function read(file: string): Map<string, unknown> | null {
+  if (!existsSync(file)) return null
+  try {
+    const got = JSON.parse(readFileSync(file, 'utf8')) as unknown
+    if (got && typeof got === 'object' && !Array.isArray(got)) return new Map(Object.entries(got))
+  } catch {
+    // moved aside below
+  }
+  const aside = `${file}.unreadable-${Date.now()}`
+  renameSync(file, aside)
+  console.error(`The settings file could not be read; it is kept as ${aside}.`)
+  return null
 }
 
 /** Checks a Slack user token and answers whose it is. */

@@ -43,7 +43,10 @@ The app asks first for a **username** and a **source**: a file path (`~/` is the
 home folder), made if it is not there, which is the store (egdb's SQLite). Both
 are kept in local storage, so the next start opens them at once; the menu signs
 out of either. Beside the source, `<source>.data/` holds the rest: the secrets'
-key, the bots' folders, and the running backend's `backend.json` and lock.
+key, the settings (`settings.json`: the backend's, read as it starts and written whole on each change; secrets in it
+are encrypted with that key), the bots' folders, and the running backend's `backend.json` and lock. Settings are not
+in the store: an older store's `wf.setting` entities are copied into the file the first time there is none, and left
+as they are (still kept from the window's egdb reads, since they hold secrets).
 
 The backend is a process of its own, on one source. The app uses one already
 running on the source (its `backend.json` says where); otherwise it starts one,

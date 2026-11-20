@@ -179,7 +179,7 @@ export class Engine extends EventEmitter {
   constructor(opts: EngineOptions = {}) {
     super()
     this.store = opts.store ?? new Store(null, opts.now)
-    this.settings = new Settings(this.store, opts.secrets ?? plainSecrets)
+    this.settings = new Settings(this.store, opts.secrets ?? plainSecrets, opts.dataDir ? join(opts.dataDir, 'settings.json') : null)
     this.exec = opts.exec ?? execCli
     this.fetch = opts.fetch ?? fetch
     this.now = opts.now ?? Date.now
@@ -1353,7 +1353,7 @@ export class Engine extends EventEmitter {
    * - `set` on an item: its value (`open`, a param), or its `type`; never a state key (`state`, a bot's own state).
    * - links: `comments`/`notes` (where it sits: added, it moves there; removed, it sits in none), `assignees`, `owns`
    *   (one owner: a new one takes it from the last), `pins`. `sort: 'removed'` takes one off.
-   * Nothing touches settings (`wf.*`), and an item is never archived (close it). Answers the ids made.
+   * Settings entities are nothing special (settings are in a file of their own, not the store). Answers the ids made.
    */
   async write(ops: Op[], actor = this.me()): Promise<string[]> {
     return (await this.writeLanding(ops, actor)).made
@@ -1364,7 +1364,7 @@ export class Engine extends EventEmitter {
     const isSet = (o: Op): o is Extract<Op, { set: unknown }> => 'set' in o
     const touched = (o: Op) => (isSet(o) ? [o.set.entity] : [o.link.source, o.link.destination])
     for (const o of ops) {
-      if (touched(o).some((e) => typeof e !== 'string' || !e || e.startsWith('wf.') || e === ROOT)) throw new Error('That entity is not an item.')
+      if (touched(o).some((e) => typeof e !== 'string' || !e)) throw new Error('An op names its entities.')
       if (isSet(o) && STATE_KEYS.has(o.set.key) && o.set.key !== 'type') throw new Error(`${o.set.key} can't be written.`)
     }
     // What the batch makes: an entity no item has, given a type here.

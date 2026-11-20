@@ -373,7 +373,7 @@ export const itemActions: Action[] = [
       '- close X: unlink its owner (`link(owner, X, owns, removed)`) and each assignee. That is all closing a topic is (a bot or script: also `set(X, open, false)`). Only a person reopens.',
       '- own: `link(person, X, owns)`. Pin P to X: `link(X, P, pins)`. Move X into Y\'s notes: `link(Y, X, notes)`.',
       '- rename a topic: set its `text` (its first line is its name). Change how it opens: set `display`.',
-      'get_item shows an item\'s owner and assignees, to unlink. Never: settings (`wf.*`), state keys (`state`…), archiving (`type` null).',
+      'get_item shows an item\'s owner and assignees, to unlink. Never: state keys (`state`…).',
     ].join('\n'),
     input: {
       ops: z

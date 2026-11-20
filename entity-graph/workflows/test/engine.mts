@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 // and return structured output.
 
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -1335,7 +1335,7 @@ assert.deepEqual(unexpected, [], 'no bot ran that no test expected')
   assert.ok(engine.info(t)!.closed)
   assert.deepEqual([engine.owner(t), engine.assignees(t)], [null, []])
   await assert.rejects(engine.write([{ set: { entity: t, key: 'cancelled', value: true } }]), /can't be written/)
-  await assert.rejects(engine.write([{ set: { entity: 'wf.setting.x', key: 'value', value: 1 } }]), /not an item/)
+  await assert.rejects(engine.write([{ set: { entity: 'wf.setting.x', key: 'value', value: 1 } }]), /No item/, 'a settings entity is no different: there is no item there')
   // Any link may be written (the app reads only its own); clearing an item's type archives it.
   await engine.write([{ link: { source: t, destination: 'https://example.com/elsewhere', link_type: 'relates_to' } }])
   await engine.write([{ set: { entity: c, key: 'type', value: null } }])
@@ -1355,6 +1355,26 @@ assert.deepEqual(unexpected, [], 'no bot ran that no test expected')
   assert.deepEqual([engine.owner(shut), engine.assignees(shut), engine.info(shut)!.closed], [null, [], true])
   await engine.close(task)
   await engine.close(held)
+}
+
+// Settings are a file beside the store (`<data>/settings.json`), not in it. The first time, an older store's are copied
+// in (not its migration mark); after that the file is what counts, and the store is never written.
+{
+  const dir = mkdtempSync(join(tmpdir(), 'settings-'))
+  const store = new Engine({ dataDir: mkdtempSync(join(tmpdir(), 'unused-')) }).store
+  store.setSetting('bots.max_running', 2)
+  store.setSetting('migration.links_until', 9)
+  const a = new Engine({ store, dataDir: dir })
+  assert.equal(a.settings.get('bots.max_running', 0), 2, 'copied from the store, once')
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8')), { 'bots.max_running': 2 })
+  a.settings.set('bots.max_running', 4)
+  assert.equal(store.settings.get('bots.max_running'), 2, 'the store is left as it was')
+  assert.equal(new Engine({ store, dataDir: dir }).settings.get('bots.max_running', 0), 4, 'the file counts after')
+  a.settings.set('bots.max_running', null)
+  assert.equal(new Engine({ store, dataDir: dir }).settings.get('bots.max_running', 0), 0, 'null forgets it')
+  writeFileSync(join(dir, 'settings.json'), '{ not json')
+  assert.equal(new Engine({ store, dataDir: dir }).settings.get('bots.max_running', 0), 2, 'unreadable: from the store again')
+  assert.ok(readdirSync(dir).some((f) => f.startsWith('settings.json.unreadable-')), 'and the unreadable file is kept aside')
 }
 
 mcp.close()
