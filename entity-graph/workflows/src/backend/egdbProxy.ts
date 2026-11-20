@@ -4,7 +4,7 @@
 //   on a settings entity (`wf.*`, where the secrets are) is taken out of what comes back;
 // - `/egdb/write` is the engine's `write` (raw ops, checked, as the person), so the engine and egdb stay the same;
 // - `/egdb/undo` is the engine's `undo`, as the person: only their own newest change, named by its first seq;
-// - everything else (branches; deleting is a write clearing `type`) is refused.
+// - everything else (branch operations) is refused. Deleting needs no route: it is a write clearing `type`.
 
 import type { Engine } from '../engine/engine'
 import type { Op } from 'egdb-client'
