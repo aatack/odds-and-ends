@@ -5,7 +5,7 @@ import type { ItemInfoDetail, Overview } from '../../shared/types'
 import { viewText, type Reader, type Size } from '../../shared/text'
 import { nameOf } from './people'
 import { api, cache } from './useWorkflows'
-import { loadNotes } from './notes/store'
+import { loadNotes } from '../../shared/reads'
 import type { Egdb } from 'egdb-client'
 
 export async function itemText(egdb: Egdb, id: string, size: Size, overview: Overview, opts: { counts?: boolean } = {}): Promise<string | null> {

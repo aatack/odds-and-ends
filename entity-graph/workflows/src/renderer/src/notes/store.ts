@@ -5,26 +5,12 @@
 // nothing to swap once the backend has it.
 
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
-import { computeWindow, op, pathKey, WILDCARD, type WalkQuery, type Egdb, type EntityView, type Filter, type LinkPair, type Op, type Value } from 'egdb-client'
+import { op, type Egdb, type EntityView, type Filter, type Op, type Value } from 'egdb-client'
 import { useEgdb, useEntityView, useWalk } from 'egdb-client/react'
-import type { ItemInfo, ItemKind } from '../../../shared/types'
-import { legacyValues } from '../../../shared/legacy'
+import type { ItemInfo } from '../../../shared/types'
+import { GROUPS, infoOf, key, others, placeOf } from '../../../shared/model'
+import { NOTES_FOLLOW } from '../../../shared/reads'
 import { uuid } from '../state/cache'
-
-/** The link groups each item in a tree is read with. */
-const GROUPS: LinkPair[] = [
-  ['notes', 'outbound'],
-  ['comments', 'outbound'],
-  ['assignees', 'outbound'],
-  ['notes', 'inbound'],
-  ['comments', 'inbound'],
-  ['owns', 'inbound'],
-  ['pins', 'outbound'],
-  ['pins', 'inbound'],
-]
-const key = ([t, d]: LinkPair) => `${t}\u0000${d}`
-/** The values an item's params leave out: how it stands, not what it was given (as engine/store.ts's STATE_KEYS). */
-const STATE_KEYS = new Set(['type', 'cancelled', 'data', 'state', 'reactions'])
 
 let error: string | null = null
 const listeners = new Set<() => void>()
@@ -86,50 +72,6 @@ export interface NotesTree {
   kids: (id: string) => string[]
 }
 
-/** What an item sits in, by which link: its notes or its comments. */
-function placeOf(view: EntityView, id: string): { parent: string; via: 'notes' | 'comments' } | null {
-  const links = view.get(id)?.links ?? {}
-  for (const via of ['notes', 'comments'] as const) {
-    const l = links[key([via, 'inbound'])]?.[0]
-    if (l) return { parent: l.source, via }
-  }
-  return null
-}
-
-const others = (view: EntityView, id: string, pair: LinkPair) =>
-  (view.get(id)?.links[key(pair)] ?? []).map((l) => (pair[1] === 'outbound' ? l.destination : l.source))
-
-/** One line saying what an item is: a topic's text; anything else its title or name, as its type's `describe` mostly does. */
-function describe(type: string, p: Record<string, unknown>): string {
-  if (type === 'topic') return String(p.text ?? '')
-  return String(p.title || p.name || p.username || p.url || p.path || p.text || type)
-}
-
-/** An item as the view reads it, from its record; undefined while its values aren't loaded. */
-function infoOf(view: EntityView, id: string): ItemInfo | undefined {
-  const raw = view.get(id)?.values
-  if (!raw?.type) return undefined
-  const x = legacyValues(raw as Record<string, unknown>)
-  const params = Object.fromEntries(Object.entries(x).filter(([k]) => !STATE_KEYS.has(k)))
-  const type = String(x.type) as ItemKind
-  const place = placeOf(view, id)
-  // Made when (and by whom) it was put where it sits.
-  const made = place && view.get(id)?.links[key([place.via, 'inbound'])]?.[0]?.event
-  const owner = others(view, id, ['owns', 'inbound'])[0] ?? null
-  const assignees = others(view, id, ['assignees', 'outbound'])
-  // Done as the engine says (`done`): a topic nobody owns or has; anything else closed.
-  const closed = type === 'topic' ? !owner && !assignees.length : x.open === false
-  const summary = describe(type, params)
-  return {
-    id, parentId: place?.parent ?? null, via: place?.via ?? null, owner, type, params,
-    createdBy: made?.author ?? '', createdAt: made?.timestamp ?? 0, closed,
-    cancelled: false, data: null, actor: made?.author ?? '', summary, message: type === 'topic' ? summary : null,
-    nextCheckAt: null, lastError: null, runs: 0, pins: others(view, id, ['pins', 'outbound']), pinnedIn: others(view, id, ['pins', 'inbound']),
-    comments: others(view, id, ['comments', 'outbound']).length, notes: others(view, id, ['notes', 'outbound']).length,
-    assignees,
-  }
-}
-
 const subscribe = (l: () => void) => {
   listeners.add(l)
   return () => void listeners.delete(l)
@@ -142,7 +84,6 @@ export type NotesFilters = { find: string; sectionsOnly: boolean; openOnly: bool
 
 /** The values a row's words are found in (`describe`'s). */
 const WORDS = ['text', 'title', 'name', 'username', 'url', 'path']
-const FOLLOW = { [WILDCARD]: [['notes', 'outbound', null]] } as const
 
 /**
  * The tree from `root`, as it is to be shown, by egdb's walk (`useWalk`): depth first, along `notes` links out of any
@@ -167,7 +108,7 @@ export function useNotes(root: string, seed: ItemInfo, folded: readonly (readonl
     : undefined
   const walked = useWalk({
     root: [root],
-    follow: FOLLOW,
+    follow: NOTES_FOLLOW,
     include,
     includeAncestors: filtering,
     descend: f.openOnly ? { not: { eq: { key: 'open', value: false } } } : undefined,
@@ -201,27 +142,3 @@ export function useNotes(root: string, seed: ItemInfo, folded: readonly (readonl
   return { tree, rows, error: err }
 }
 
-/**
- * A tree's notes as a reader for its text (shared/text.ts), read with egdb's walk: the walk is loaded into the cache
- * (`preloadWalk`, as `useWalk` does), with what each row shows (`load`), then read from it. For copying a topic's
- * focus as text, outside React.
- */
-export async function loadNotes(egdb: Egdb, root: string): Promise<{ notes: (id: string) => ItemInfo[] }> {
-  const query: WalkQuery = { follow: FOLLOW }
-  let last = ''
-  for (let round = 0; round < 50; round++) {
-    const view = egdb.view()
-    const w = computeWindow(view, { root: [root], query, offset: 0, limit: 20_000, lookahead: 0, maxSteps: 1_000_000 })
-    const lacking = w.rows.map((r) => r.id).filter((id) => {
-      const record = view.get(id)
-      return !record?.values || (!record.local && GROUPS.some((g) => !record.links[key(g)]))
-    })
-    const now = `${w.missing.forward ? pathKey(w.missing.forward) : ''}|${lacking.join(',')}`
-    if (now === '|' || now === last) break
-    last = now
-    if (w.missing.forward) await egdb.preloadWalk([root], query, w.missing.forward, 'forward')
-    if (lacking.length) await egdb.load(lacking, GROUPS)
-  }
-  const view = egdb.view()
-  return { notes: (id) => others(view, id, ['notes', 'outbound']).flatMap((k) => infoOf(view, k) ?? []) }
-}
