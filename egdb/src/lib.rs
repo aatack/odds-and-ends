@@ -41,6 +41,7 @@ pub use store::Store;
 pub use types::*;
 pub use walk::{
     Follow, FollowRule, ReadAhead, Walk, WalkCache, WalkDirection, WalkNode, WalkOptions,
+    WILDCARD,
 };
 
 #[cfg(test)]

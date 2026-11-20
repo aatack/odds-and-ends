@@ -332,10 +332,20 @@ export function mergeLoaded(
 
 // --- reading -----------------------------------------------------------------
 
-/** The follow rules of an entity, from its type. */
+/** The follow key whose rules apply to every typed entity, after those of its own type. */
+export const WILDCARD = '*'
+
+/**
+ * The follow rules of an entity, from its type: its own type's, then the
+ * `WILDCARD` ones. An untyped entity follows nothing.
+ */
 export function rulesOf(follow: Follow, values: Values): readonly FollowRule[] {
   const type = values[TYPE_KEY]
-  return typeof type === 'string' ? (follow[type] ?? []) : []
+  if (type === undefined || type === null) return []
+  const wild = follow[WILDCARD] ?? []
+  if (typeof type !== 'string' || type === WILDCARD) return wild
+  const own = follow[type] ?? []
+  return wild.length === 0 ? own : own.length === 0 ? wild : [...own, ...wild]
 }
 
 /** Whether a node passes an optional filter. */

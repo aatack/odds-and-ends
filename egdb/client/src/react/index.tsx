@@ -125,6 +125,11 @@ export interface UseWalkParams {
   follow: Follow
   /** A node is a row only when it matches. */
   include?: Filter
+  /**
+   * Also show a node that `include` refuses when a node below it matches, so
+   * each match shows with the path to it. `TreeRow.matched` tells them apart.
+   */
+  includeAncestors?: boolean
   /** The walk goes below a node only when it matches. */
   descend?: Filter
   /** Rows not to go below (folded rows), by path. */
@@ -201,7 +206,7 @@ export interface UseWalkResult {
 export function useWalk(params: UseWalkParams): UseWalkResult {
   const egdb = useEgdb()
   const view = useEntityView()
-  const { root, follow, include, descend, collapsed, range, onShift } = params
+  const { root, follow, include, includeAncestors, descend, collapsed, range, onShift } = params
   const virtual = range !== undefined
   const overscan = virtual ? (params.overscan ?? 20) : 0
   const chunk = virtual ? Math.max(1, params.chunk ?? 50) : 1
@@ -211,7 +216,7 @@ export function useWalk(params: UseWalkParams): UseWalkResult {
   const maxShift = params.maxShift ?? 1000
   const visible = range ?? { start: 0, end: params.limit ?? 500 }
 
-  const query: WalkQuery = { follow, include, descend, collapsed }
+  const query: WalkQuery = { follow, include, includeAncestors, descend, collapsed }
   const key = queryKey(query)
   const rootKey = pathKey(root)
   const [state, setState] = useState(() => ({

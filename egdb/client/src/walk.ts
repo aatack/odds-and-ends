@@ -22,6 +22,12 @@ export interface WalkQuery {
   descend?: Filter
   /** A node is a row only when this matches it. */
   include?: Filter
+  /**
+   * Also show a node that `include` refuses when a node below it on the walk
+   * matches, so each match shows with the path to it (a tree search). The
+   * row's `matched` tells the two apart.
+   */
+  includeAncestors?: boolean
   /** Paths that the walk does not go below (rows the user has folded). */
   collapsed?: readonly Path[]
 }
@@ -43,6 +49,11 @@ export interface TreeRow {
   hasChildren: boolean | undefined
   /** Whether the row is in `collapsed`. */
   collapsed: boolean
+  /**
+   * Whether `include` accepts the row (always, with no `include`). `false`
+   * only with `includeAncestors`: the row shows as an ancestor of a match.
+   */
+  matched: boolean
 }
 
 export interface WindowRequest {
@@ -98,6 +109,7 @@ interface Children {
 export class TreeStepper {
   private readonly collapsed: Set<string>
   private readonly memo = new Map<string, Children>()
+  private readonly below = new Map<string, boolean>()
 
   constructor(
     private readonly view: EntityView,
@@ -168,16 +180,40 @@ export class TreeStepper {
       childrenLoading: !!values && children.missing,
       hasChildren: children.all && children.all.length > 0,
       collapsed: children.collapsed,
+      matched: this.matches(path),
     }
   }
 
-  emits(path: Path): boolean {
+  /** Whether `include` accepts the node at the end of `path`. */
+  matches(path: Path): boolean {
     const id = path[path.length - 1]!
     const values = this.view.get(id)?.values
     // A loading node cannot be tested. With no filter it shows (as loading);
     // with one it waits, rather than show a row that will likely go again.
     if (!values) return !this.query.include
     return passes(this.query.include, id, values)
+  }
+
+  /**
+   * Whether a node below `path` on the walk matches `include`. Nodes not
+   * loaded yet count as no match: the walk steps into them, so they preload.
+   */
+  matchesBelow(path: Path): boolean {
+    const key = pathKey(path)
+    let found = this.below.get(key)
+    if (found === undefined) {
+      found = this.children(path).kids.some((kid) => {
+        const child = [...path, kid]
+        return this.matches(child) || this.matchesBelow(child)
+      })
+      this.below.set(key, found)
+    }
+    return found
+  }
+
+  emits(path: Path): boolean {
+    if (this.matches(path)) return true
+    return !!this.query.includeAncestors && !!this.query.include && this.matchesBelow(path)
   }
 
   /** Whether the node, or the links below it that the walk needs, are not loaded. */

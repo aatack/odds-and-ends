@@ -25,7 +25,10 @@ export type LinkPair = readonly [linkType: string, direction: Direction]
  */
 export type FollowRule = readonly [linkType: string, direction: Direction, childType: string | null]
 
-/** Which links a walk follows out of an entity, keyed by that entity's `type`. */
+/**
+ * Which links a walk follows out of an entity, keyed by that entity's `type`.
+ * The rules under `'*'` apply to every typed entity, after its own type's.
+ */
 export type Follow = Readonly<Record<string, readonly FollowRule[]>>
 
 /** How a link sorts: by the time it was written (default), by a number, or removed. */
@@ -183,6 +186,12 @@ export interface WalkOptions {
   read_ahead?: { depth?: number; width?: number }
   visited?: EntityId[]
   direction?: WalkDirection
+  /**
+   * Also emit a node that `include` refuses when a node below it on the walk
+   * passes `include`, so each match comes with the path to it. `matched`
+   * tells the two apart.
+   */
+  include_ancestors?: boolean
 }
 
 export interface WalkRequest {
@@ -211,6 +220,8 @@ export interface WalkCache {
 export interface WalkPage {
   /** The paths of the nodes that `include` accepted, in visiting order. */
   paths: EntityId[][]
+  /** Per path: whether `include` accepted it (`false`: an ancestor of a match). */
+  matched: boolean[]
   cache: WalkCache
   next: EntityId[] | null
   steps: number

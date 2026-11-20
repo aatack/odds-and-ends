@@ -151,7 +151,7 @@ export class Egdb {
   async preloadWalk(root: Path, query: WalkQuery, from: Path, direction: 'forward' | 'backward') {
     // `include` only picks rows; a preload loads the same entities with or without it.
     // The server returns only the entities on the paths it emits, so it emits them all.
-    const key = JSON.stringify([pathKey(root), queryKey({ ...query, include: undefined }), pathKey(from), direction])
+    const key = JSON.stringify([pathKey(root), queryKey({ ...query, include: undefined, includeAncestors: undefined }), pathKey(from), direction])
     if (this.preloads.has(key)) return
     this.preloads.set(key, 'running')
     // The server never climbs above `start[0]`, so the start begins at the root's last entity.
@@ -573,7 +573,13 @@ export interface FindQueryOptions {
 
 /** A stable key for a walk query: the same query gives the same key. */
 export function queryKey(query: WalkQuery): string {
-  return stableJson([query.follow, query.descend ?? null, query.include ?? null, (query.collapsed ?? []).map(pathKey).sort()])
+  return stableJson([
+    query.follow,
+    query.descend ?? null,
+    query.include ?? null,
+    (query.collapsed ?? []).map(pathKey).sort(),
+    ...(query.includeAncestors ? [true] : []),
+  ])
 }
 
 /** JSON with object keys sorted, so that equal values give equal strings. */

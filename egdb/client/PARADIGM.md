@@ -31,7 +31,7 @@ Thus each change on the screen is a calculation in memory. Only data that is not
 
 1. The walk is depth-first. Children are in link order.
 2. The entity's `type` selects the links to follow (the `follow` map). Each rule names a link type, a direction and a child type: a linked entity of another type is not followed.
-3. `descend` and `collapsed` stop the walk below a node. `include` removes a node from the rows, but the walk continues below it.
+3. `descend` and `collapsed` stop the walk below a node. `include` removes a node from the rows, but the walk continues below it. With `includeAncestors`, a node that `include` removes still shows when a node below it matches, so a search shows each match with the path to it; `TreeRow.matched` is `false` for those rows.
 4. The walk never goes through an entity that is already on the path (no cycles).
 5. The walk does not show an entity that has no type (an archived entity).
 

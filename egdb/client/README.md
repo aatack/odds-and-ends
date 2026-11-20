@@ -59,7 +59,7 @@ function Outline() {
 
 | Hook | Arguments | Returns |
 | --- | --- | --- |
-| `useWalk` | `{ root: Path; follow: Follow; include?: Filter; descend?: Filter; collapsed?: Path[]; limit?: number }`, plus for a virtualized table `{ range?: { start; end }; overscan?; chunk?; buffer?; reanchorAfter?; maxShift?; initialAnchor?: { path; index }; onShift?(shift); lookahead? }` | `{ rows: TreeRow[]; first; rowAt(index): TreeRow \| undefined; count; atEnd; loading; anchor; anchorIndex; reanchor(path, index) }` |
+| `useWalk` | `{ root: Path; follow: Follow; include?: Filter; includeAncestors?: boolean; descend?: Filter; collapsed?: Path[]; limit?: number }`, plus for a virtualized table `{ range?: { start; end }; overscan?; chunk?; buffer?; reanchorAfter?; maxShift?; initialAnchor?: { path; index }; onShift?(shift); lookahead? }` | `{ rows: TreeRow[]; first; rowAt(index): TreeRow \| undefined; count; atEnd; loading; anchor; anchorIndex; reanchor(path, index) }` |
 | `useFind` | `{ filter: Filter; order?: FindOrder; include_archived?; offset?; limit?; pageSize? }` | `{ rows: FindRowView[]; total; done; loading; error?; refresh() }` |
 | `useWrite` | none | `{ write(ops), set(entity, key, value), link(source, destination, type, sort?), unlink(...), archive(entity), undo(), redo() }`, each a `Promise` |
 | `useUndo` | none | `{ undo: number; redo: number }`: how many of this client's batches can be undone and redone |
@@ -75,6 +75,7 @@ type Path = readonly string[]
 
 // Which links to follow out of an entity, by its type: each rule follows the
 // links of one type and direction to children of one type (null: any type).
+// The rules under '*' apply to every typed entity, after those of its own type.
 type Follow = Record<string, readonly [linkType: string, direction: 'outbound' | 'inbound', childType: string | null][]>
 
 interface TreeRow {
@@ -87,6 +88,7 @@ interface TreeRow {
   childrenLoading: boolean      // expanded, but its links are not loaded yet
   hasChildren: boolean | undefined
   collapsed: boolean
+  matched: boolean              // include accepted it; false for an ancestor shown by includeAncestors
 }
 
 interface FindRowView {

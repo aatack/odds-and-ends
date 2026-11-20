@@ -2154,3 +2154,242 @@ fn the_log_after_a_cursor_is_the_feed() {
     // A cursor past the head is from elsewhere: reset.
     assert!(after(&f, all.head + 100, None).reset);
 }
+
+// --- Walk: the wildcard follow key and include_ancestors ---------------------
+
+#[test]
+fn walk_wildcard_rules_apply_to_every_typed_entity() {
+    let mut f = Fixture::new();
+    walk_tree(&mut f);
+    // A type nobody names in the follow map, below c2.
+    f.write(
+        f.main,
+        "alex",
+        vec![
+            Op::set("w", TYPE_KEY, "widget"),
+            Op::link("c2", "w", "child", SortOrder::Explicit(50.0)),
+        ],
+    );
+    let walk = |follow: &Follow| {
+        let w = f
+            .store
+            .walk(
+                f.main,
+                &["root"],
+                follow,
+                |_, _| true,
+                |_, _| true,
+                WalkOptions::default(),
+            )
+            .unwrap();
+        walk_ids(&w)
+    };
+    let wild = Follow::from([(
+        WILDCARD.to_owned(),
+        vec![FollowRule::any("child", Direction::Outbound)],
+    )]);
+    assert_eq!(
+        walk(&wild),
+        [
+            "root", "root/a", "root/a/a1", "root/a/a2", "root/b", "root/b/x", "root/c",
+            "root/c/c1", "root/c/c1/c2", "root/c/c1/c2/w",
+        ]
+    );
+    // Added to a type's own rules: tasks (no entry) now follow too, and lists
+    // keep their own rules first, with the group's link order.
+    let mut both = follow_children();
+    both.insert(WILDCARD.to_owned(), wild[WILDCARD].clone());
+    assert_eq!(walk(&both), walk(&wild));
+    // With no wildcard key, nothing changes: tasks follow nothing.
+    assert!(!walk(&follow_children()).contains(&"root/b/x".to_owned()));
+
+    // prove uses the same rules.
+    let prove = |follow: &Follow| {
+        f.store
+            .prove(
+                f.main,
+                &["root"],
+                "w",
+                follow,
+                |_, _| true,
+                |_, _| true,
+                ProveOptions {
+                    max_depth: None,
+                    max_nodes: None,
+                },
+            )
+            .unwrap()
+            .outcome
+    };
+    match prove(&wild) {
+        ProveOutcome::Proved(p) => {
+            assert_eq!(p.path, ["root", "c", "c1", "c2", "w"]);
+            assert_eq!(p.links.len(), 4);
+        }
+        other => panic!("expected a proof, got {other:?}"),
+    }
+    assert_eq!(prove(&follow_children()), ProveOutcome::NoPath);
+}
+
+fn walk_search(
+    f: &Fixture,
+    start: &[&str],
+    hits: &[&str],
+    options: WalkOptions,
+) -> Walk {
+    let hits: Vec<String> = hits.iter().map(|h| (*h).to_owned()).collect();
+    f.store
+        .walk(
+            f.main,
+            start,
+            &follow_children(),
+            |_, _| true,
+            move |_, node| hits.contains(&node.id),
+            WalkOptions {
+                include_ancestors: true,
+                ..options
+            },
+        )
+        .unwrap()
+}
+
+fn rows_matched(w: &Walk) -> Vec<(String, bool)> {
+    walk_ids(w).into_iter().zip(w.matched.iter().copied()).collect()
+}
+
+#[test]
+fn walk_include_ancestors_keeps_the_path_to_each_match() {
+    let mut f = Fixture::new();
+    walk_tree(&mut f);
+    let w = walk_search(&f, &["root"], &["a2", "c2"], WalkOptions::default());
+    let row = |p: &str, m: bool| (p.to_owned(), m);
+    assert_eq!(
+        rows_matched(&w),
+        [
+            row("root", false),
+            row("root/a", false),
+            row("root/a/a2", true),
+            row("root/c", false),
+            row("root/c/c1", false),
+            row("root/c/c1/c2", true),
+        ]
+    );
+    // A match keeps its own row as a match, and its parent as an ancestor.
+    let w = walk_search(&f, &["root"], &["a", "a1"], WalkOptions::default());
+    assert_eq!(
+        rows_matched(&w),
+        [
+            row("root", false),
+            row("root/a", true),
+            row("root/a/a1", true),
+        ]
+    );
+    // Without the option, only the matches; `matched` is all true.
+    let w = f
+        .store
+        .walk(
+            f.main,
+            &["root"],
+            &follow_children(),
+            |_, _| true,
+            |_, n| n.id == "c2",
+            WalkOptions::default(),
+        )
+        .unwrap();
+    assert_eq!(rows_matched(&w), [row("root/c/c1/c2", true)]);
+    // No match: no rows.
+    let w = walk_search(&f, &["root"], &[], WalkOptions::default());
+    assert!(w.paths.is_empty());
+    assert_eq!(w.next, None);
+}
+
+#[test]
+fn walk_include_ancestors_emits_each_path_once_and_follows_the_walk() {
+    // A -> B, A -> C, B -> C: C matches on both paths.
+    let mut f = Fixture::new();
+    let mut ops: Vec<Op> = ["A", "B", "C"]
+        .iter()
+        .map(|id| Op::set(*id, TYPE_KEY, "list"))
+        .collect();
+    for (i, (s, d)) in [("A", "B"), ("A", "C"), ("B", "C")].into_iter().enumerate() {
+        ops.push(Op::link(s, d, "child", SortOrder::Explicit(i as f64)));
+    }
+    f.write(f.main, "alex", ops);
+    let w = walk_search(&f, &["A"], &["C"], WalkOptions::default());
+    assert_eq!(walk_ids(&w), ["A", "A/B", "A/B/C", "A/C"]);
+    assert_eq!(w.matched, [false, false, true, true]);
+    // With a visited set, C is visited once, so B is no longer its ancestor
+    // on the second path.
+    let w = walk_search(
+        &f,
+        &["A"],
+        &["C"],
+        WalkOptions {
+            visited: Some(HashSet::new()),
+            ..WalkOptions::default()
+        },
+    );
+    assert_eq!(walk_ids(&w), ["A", "A/B", "A/B/C"]);
+}
+
+#[test]
+fn walk_include_ancestors_pages_and_walks_backward_like_one_long_walk() {
+    let mut f = Fixture::new();
+    walk_tree(&mut f);
+    // A second path to a through c1, and a cycle back to root.
+    f.write(
+        f.main,
+        "alex",
+        vec![
+            Op::link("c1", "a", "child", SortOrder::Explicit(100.0)),
+            Op::link("c1", "root", "child", SortOrder::Explicit(101.0)),
+        ],
+    );
+    let hits = ["a2", "c2", "x"];
+    let long = walk_search(&f, &["root"], &hits, WalkOptions::default());
+    assert_eq!(
+        walk_ids(&long),
+        [
+            "root", "root/a", "root/a/a2", "root/c", "root/c/c1", "root/c/c1/c2",
+            "root/c/c1/a", "root/c/c1/a/a2",
+        ]
+    );
+    for steps in 1..=4 {
+        let mut rows = Vec::new();
+        let mut start = vec!["root".to_owned()];
+        loop {
+            let refs: Vec<&str> = start.iter().map(String::as_str).collect();
+            let w = walk_search(
+                &f,
+                &refs,
+                &hits,
+                WalkOptions {
+                    steps,
+                    ..WalkOptions::default()
+                },
+            );
+            assert!(w.steps <= steps);
+            rows.extend(rows_matched(&w));
+            match w.next {
+                Some(next) => start = next,
+                None => break,
+            }
+        }
+        assert_eq!(rows, rows_matched(&long), "page size {steps}");
+    }
+    // Backward from the last node of the tree gives the same rows, reversed.
+    let all = walk_all(&f, f.main, &["root"], 100);
+    let last: Vec<&str> = all.paths.last().unwrap().iter().map(String::as_str).collect();
+    let back = walk_search(
+        &f,
+        &last,
+        &hits,
+        WalkOptions {
+            direction: WalkDirection::Backward,
+            ..WalkOptions::default()
+        },
+    );
+    let mut expected = rows_matched(&long);
+    expected.reverse();
+    assert_eq!(rows_matched(&back), expected);
+}

@@ -253,6 +253,8 @@ pub(crate) struct WalkOptionsDto {
     pub visited: Option<Vec<String>>,
     #[serde(default)]
     pub direction: Option<WalkDirectionDto>,
+    #[serde(default)]
+    pub include_ancestors: bool,
 }
 
 impl From<WalkOptionsDto> for WalkOptions {
@@ -263,6 +265,7 @@ impl From<WalkOptionsDto> for WalkOptions {
             read_ahead: d.read_ahead.map(Into::into).unwrap_or(def.read_ahead),
             visited: d.visited.map(|v| v.into_iter().collect()),
             direction: d.direction.map(Into::into).unwrap_or(def.direction),
+            include_ancestors: d.include_ancestors,
         }
     }
 }
@@ -303,10 +306,12 @@ impl From<WalkCache> for WalkCacheDto {
     }
 }
 
-/// A page of a walk: `{paths, cache, next, steps, loads, visited?}`.
+/// A page of a walk: `{paths, matched, cache, next, steps, loads, visited?}`.
 #[derive(Clone, Debug, Serialize)]
 pub(crate) struct WalkDto {
     pub paths: Vec<Vec<String>>,
+    /// Per path: `include` accepted it (`false`: an ancestor of a match).
+    pub matched: Vec<bool>,
     pub cache: WalkCacheDto,
     pub next: Option<Vec<String>>,
     pub steps: usize,
@@ -325,6 +330,7 @@ impl From<Walk> for WalkDto {
         });
         Self {
             paths: w.paths,
+            matched: w.matched,
             cache: w.cache.into(),
             next: w.next,
             steps: w.steps,

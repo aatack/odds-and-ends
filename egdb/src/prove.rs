@@ -28,7 +28,7 @@ use crate::error::Result;
 use crate::store::Store;
 use crate::types::{BranchId, Direction, Link, Value};
 use crate::view::View;
-use crate::walk::{Follow, ReadAhead, WalkNode, Walker};
+use crate::walk::{follow_rules, Follow, ReadAhead, WalkNode, Walker};
 
 /// Options of [`Store::prove`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -318,11 +318,8 @@ impl Store {
                 continue;
             }
             let tu = text(types.get(&u));
-            let steps = tu.and_then(|t| follow.get(t)).is_some_and(|rules| {
-                rules
-                    .iter()
-                    .any(|r| r.link_type == lt && r.direction == d && r.accepts(child))
-            });
+            let steps = follow_rules(follow, types.get(&u))
+                .any(|r| r.link_type == lt && r.direction == d && r.accepts(child));
             if steps {
                 back.dist.insert(u.clone(), back.depth + 1);
                 next.push((u, tu.map(str::to_owned)));
@@ -467,17 +464,14 @@ where
     D: FnMut(&[String], &WalkNode) -> bool,
     I: FnMut(&[String], &WalkNode) -> bool,
 {
-    let type_of = |id: &str| text(ld.nodes.get(id).and_then(|n| n.values.get(crate::TYPE_KEY)));
+    let type_value = |id: &str| ld.nodes.get(id).and_then(|n| n.values.get(crate::TYPE_KEY));
+    let type_of = |id: &str| text(type_value(id));
     steps
         .windows(2)
         .map(|w| {
             let (u, v) = (&w[0], &w[1]);
-            let rules = type_of(u)
-                .and_then(|t| follow.get(t))
-                .expect("a step follows a rule");
             let groups = &ld.links[u];
-            rules
-                .iter()
+            follow_rules(follow, type_value(u))
                 .filter(|r| r.accepts(type_of(v)))
                 .find_map(|r| {
                     groups[&(r.link_type.clone(), r.direction)]

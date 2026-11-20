@@ -332,7 +332,9 @@ Request: `{branch, start, follow, descend?, include?, collapsed?, options?}`.
   `{ "system": [["contains", "outbound", "requirement"], ["verified by", "outbound", "test"]] }`.
   A `null` child type is the wildcard: children of any type. Children come
   link group by link group, in the order the rules first name each
-  `(link_type, direction)`, in link order within a group.
+  `(link_type, direction)`, in link order within a group. The rules under
+  the key `"*"` apply to every typed entity, after those of its own type:
+  `{ "*": [["notes", "outbound", null]] }` follows `notes` out of anything.
 - `descend` and `include` are filters (the same shape as [`/find`](#post-find)),
   tested on each node's id and values. Absent means always true. `include`
   decides if a node is in the result; `descend` decides if the walk goes below
@@ -344,9 +346,14 @@ Request: `{branch, start, follow, descend?, include?, collapsed?, options?}`.
   direction?}`. `direction` is `"forward"` (the default) or
   `"backward"`: a backward walk visits the same nodes in reverse order, from
   `start` back to `start[0]`, nearest first. It cannot use `visited`.
+  `include_ancestors: true` also emits a node that `include` refuses when a
+  node below it on the walk passes `include`, so each match comes with the
+  path to it (a tree search). Each path is emitted at most once.
 
-Response: `{paths, cache, next, steps, loads}`, plus `visited` when a visited
-set is used. `paths` are the paths of the emitted nodes, in visiting order.
+Response: `{paths, matched, cache, next, steps, loads}`, plus `visited` when a
+visited set is used. `paths` are the paths of the emitted nodes, in visiting
+order. `matched` has one entry per path: `true` when `include` accepted it,
+`false` for an ancestor emitted by `include_ancestors`.
 `cache` is `{nodes, links}` for the entities on those paths only: `nodes` maps
 each ID to `{id, values}`, and `links` maps each ID whose type follows rules
 to its link groups (every live link of each followed `(link_type, direction)`,
@@ -360,7 +367,7 @@ curl -s -X POST $URL/walk -H 'content-type: application/json' -d '{
 ```
 
 ```json
-{ "paths": [ ["a"] ],
+{ "paths": [ ["a"] ], "matched": [ true ],
   "cache": { "nodes": { "a": { "id": "a", "values": { "type": "task" } } },
              "links": { "a": [ { "link_type": "child", "direction": "outbound", "links": [] } ] } },
   "next": null, "steps": 1, "loads": 1 }

@@ -94,6 +94,38 @@ describe.skipIf(!haveServer)('against egdb-server', () => {
     expect(window.rows.map((r) => r.path.join('/'))).toEqual(all.paths.map((p) => p.join('/')))
   })
 
+  it('matches the server with a wildcard follow key and include_ancestors', async () => {
+    const follow = { '*': [['child', 'outbound', null]] } as const
+    const include = f.in('text', ['item root.1.0.1', 'item root.3.0', 'item root.3.4.1'])
+    const all = await server.client.walk(branch, {
+      start: ['root'],
+      follow,
+      include,
+      options: { steps: 100_000, include_ancestors: true },
+    })
+    expect(all.paths.length).toBeGreaterThan(3)
+    expect(all.matched.filter(Boolean)).toHaveLength(3)
+    // Paging gives the same rows.
+    const paged: string[] = []
+    let start: string[] | null = ['root']
+    while (start) {
+      const page = await server.client.walk(branch, { start, follow, include, options: { steps: 7, include_ancestors: true } })
+      paged.push(...page.paths.map((p) => p.join('/')))
+      start = page.next
+    }
+    expect(paged).toEqual(all.paths.map((p) => p.join('/')))
+    const egdb = new Egdb({ client: server.client, branch, author: 'test' })
+    const { window } = await settle(egdb, {
+      root: ['root'],
+      query: { follow, include, includeAncestors: true },
+      offset: 0,
+      limit: 100_000,
+      lookahead: 0,
+    })
+    expect(window.rows.map((r) => r.path.join('/'))).toEqual(all.paths.map((p) => p.join('/')))
+    expect(window.rows.map((r) => r.matched)).toEqual(all.matched)
+  })
+
   it('shows a write at once, keeps it when the server confirms, and drops a refused one', async () => {
     const egdb = new Egdb({ client: server.client, branch, author: 'test' })
     const request = { root: ['root'], query, offset: 0, limit: 5, lookahead: 0 }

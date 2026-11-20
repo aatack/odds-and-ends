@@ -4,6 +4,7 @@ export { matches, sameValue, compareText, f } from './filter.js'
 export { op, between } from './ops.js'
 export {
   TYPE_KEY,
+  WILDCARD,
   groupKey,
   viewOf,
   isTyped,

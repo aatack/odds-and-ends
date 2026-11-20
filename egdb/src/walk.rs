@@ -19,6 +19,10 @@ use crate::view::View;
 /// entity whose type has no entry (or that has no type) is visited, but
 /// nothing is followed.
 ///
+/// The key [`WILDCARD`] (`"*"`) holds rules for every typed entity: they
+/// apply after the rules of the entity's own type (an entity of type `"*"`
+/// gets them once).
+///
 /// For example, "from a system, follow outbound `contains` links to
 /// requirements, then outbound `verified by` links to tests":
 ///
@@ -82,15 +86,44 @@ impl FollowRule {
 /// type)`, where `None` accepts a child of any type.
 pub(crate) type Rules = HashMap<String, Vec<(String, Direction, Option<String>)>>;
 
-/// A follow map as [`Walker`] rules.
+/// The follow key whose rules apply to every typed entity, after the rules
+/// of its own type.
+pub const WILDCARD: &str = "*";
+
+/// The rules that an entity follows, by its `type` value: its own type's,
+/// then the [`WILDCARD`] ones. `None` (an untyped entity) follows nothing; a
+/// non-text type follows only the wildcard rules.
+pub(crate) fn follow_rules<'a>(
+    follow: &'a Follow,
+    ty: Option<&Value>,
+) -> impl Iterator<Item = &'a FollowRule> {
+    let (own, wild) = match ty {
+        None | Some(Value::Null) => (None, None),
+        Some(Value::Text(t)) if t == WILDCARD => (None, follow.get(WILDCARD)),
+        Some(Value::Text(t)) => (follow.get(t.as_str()), follow.get(WILDCARD)),
+        Some(_) => (None, follow.get(WILDCARD)),
+    };
+    own.into_iter().flatten().chain(wild.into_iter().flatten())
+}
+
+/// A follow map as [`Walker`] rules, with the [`WILDCARD`] rules appended
+/// to every type's own (and kept under [`WILDCARD`] for types with no
+/// entry).
 fn rules_of_follow(follow: &Follow) -> Rules {
+    let convert = |rules: &[FollowRule]| -> Vec<(String, Direction, Option<String>)> {
+        rules
+            .iter()
+            .map(|r| (r.link_type.clone(), r.direction, r.child_type.clone()))
+            .collect()
+    };
+    let wild = follow.get(WILDCARD).map(|w| convert(w)).unwrap_or_default();
     follow
         .iter()
         .map(|(parent, rules)| {
-            let rules = rules
-                .iter()
-                .map(|r| (r.link_type.clone(), r.direction, r.child_type.clone()))
-                .collect();
+            let mut rules = convert(rules);
+            if parent != WILDCARD {
+                rules.extend(wild.iter().cloned());
+            }
             (parent.clone(), rules)
         })
         .collect()
@@ -131,6 +164,11 @@ pub struct WalkOptions {
     pub visited: Option<HashSet<String>>,
     /// Which way the walk reads the tree. Default [`WalkDirection::Forward`].
     pub direction: WalkDirection,
+    /// Also emit a node that `include` refuses when a node below it on the
+    /// walk passes `include`, so that each match comes with the path to it
+    /// (a tree search). [`Walk::matched`] tells the two apart. Default
+    /// `false`.
+    pub include_ancestors: bool,
 }
 
 /// The order in which [`Store::walk`] visits nodes.
@@ -152,6 +190,7 @@ impl Default for WalkOptions {
             read_ahead: ReadAhead::default(),
             visited: None,
             direction: WalkDirection::Forward,
+            include_ancestors: false,
         }
     }
 }
@@ -163,6 +202,10 @@ pub struct Walk {
     /// Each runs from the walk's first starting entity to the node; it is the
     /// row's identity, because one entity can be reached by many paths.
     pub paths: Vec<Vec<String>>,
+    /// Per entry of [`Walk::paths`]: whether `include` accepted the node
+    /// (`false`: it is there only as an ancestor of a match, with
+    /// [`WalkOptions::include_ancestors`]).
+    pub matched: Vec<bool>,
     /// The path of the next node to visit. Pass it back as the starting path
     /// to resume exactly here. `None` when the walk is exhausted.
     pub next: Option<Vec<String>>,
@@ -369,8 +412,9 @@ where
         values: &BTreeMap<String, Value>,
     ) -> Option<&Vec<(String, Direction, Option<String>)>> {
         match values.get(TYPE_KEY) {
-            Some(Value::Text(t)) => self.follow.get(t),
-            _ => None,
+            None | Some(Value::Null) => None,
+            Some(Value::Text(t)) => self.follow.get(t).or_else(|| self.follow.get(WILDCARD)),
+            Some(_) => self.follow.get(WILDCARD),
         }
     }
 
@@ -524,6 +568,49 @@ where
         self.visited.as_ref().is_some_and(|v| v.contains(id))
     }
 
+    /// Whether a node below `path` on the walk passes `include`: the walk's
+    /// own steps from `path` (cycles, `descend`, the visited set as the walk
+    /// would grow it), until they leave `path`'s subtree. Subtrees found to
+    /// hold no match go in `barren`, so that no later call scans them again.
+    fn has_match_below(
+        &mut self,
+        path: &[String],
+        remaining: usize,
+        barren: &mut HashSet<Vec<String>>,
+    ) -> Result<bool> {
+        let saved = self.visited.clone();
+        let mut at = path.to_vec();
+        let found = loop {
+            let next = self.step(&at, remaining)?;
+            // The nodes on `at` that `next` leaves have no match below them.
+            let common = next
+                .as_ref()
+                .map_or(0, |n| at.iter().zip(n).take_while(|(a, b)| a == b).count());
+            for len in (common.max(path.len()) + 1..=at.len()).rev() {
+                barren.insert(at[..len].to_vec());
+            }
+            match next {
+                Some(n) if n.len() > path.len() && n.starts_with(path) => {
+                    let id = n.last().expect("not empty");
+                    if let Some(v) = &mut self.visited {
+                        v.insert(id.clone());
+                    }
+                    self.ensure(std::slice::from_ref(id), remaining)?;
+                    if (self.include)(&n, &self.nodes[id]) {
+                        break true;
+                    }
+                    at = n;
+                }
+                _ => break false,
+            }
+        };
+        if !found {
+            barren.insert(path.to_vec());
+        }
+        self.visited = saved;
+        Ok(found)
+    }
+
     /// The next path in a depth-first reading, or `None`. Never climbs above
     /// `path[0]`.
     fn step(&mut self, path: &[String], remaining: usize) -> Result<Option<Vec<String>>> {
@@ -590,13 +677,21 @@ impl Store {
     ///   rules first name each `(link type, direction)`, and keep the group's
     ///   sort order: two rules on one group with different child types give
     ///   one list of children, in link order. A child reached twice is kept
-    ///   once, at its first place.
+    ///   once, at its first place. The rules under [`WILDCARD`] (`"*"`) apply
+    ///   to every typed entity, after those of its own type.
     /// - Each visited node is a step, the start node too. `include` decides if
     ///   the node is emitted; a node that is not emitted still costs a step.
     ///   `descend` decides if the walk goes below the node. Both get the path
     ///   and the node's values (not its links), and run once per path. A
     ///   resumed walk also runs `descend` on the start's ancestors, to find
     ///   their later children.
+    /// - With [`WalkOptions::include_ancestors`], a node that `include`
+    ///   refuses is still emitted when a node below it on the walk passes
+    ///   `include` ([`Walk::matched`] is `false` for it). The walk finds out
+    ///   by reading ahead through the node's subtree, so a page may read past
+    ///   its steps, and the predicates may run more than once for a path.
+    ///   Each path is still emitted at most once; a resumed walk does not emit
+    ///   the start's ancestors.
     /// - Links follow the archived filter of [`Store::links`]: entities with a
     ///   null type, or no type, are not reached through links.
     /// - An entity already on the current path is not visited again (cycles).
@@ -649,7 +744,11 @@ impl Store {
             loads: 0,
             eid_of: HashMap::new(),
         };
+        let include_ancestors = options.include_ancestors;
         let mut paths = Vec::new();
+        let mut matched = Vec::new();
+        // With `include_ancestors`: paths known to have no match below them.
+        let mut barren: HashSet<Vec<String>> = HashSet::new();
         let mut visited = 0;
         let mut path: Option<Vec<String>> = if start.is_empty() {
             None
@@ -669,7 +768,11 @@ impl Store {
             if let Some(v) = &mut w.visited {
                 v.insert(id.clone());
             }
-            let emit = (w.include)(&p, &w.nodes[id]);
+            let hit = (w.include)(&p, &w.nodes[id]);
+            let emit = hit
+                || (include_ancestors
+                    && !(1..=p.len()).any(|len| barren.contains(&p[..len]))
+                    && w.has_match_below(&p, remaining - 1, &mut barren)?);
             path = if backward {
                 w.step_back(&p, remaining - 1)?
             } else {
@@ -677,6 +780,7 @@ impl Store {
             };
             if emit {
                 paths.push(p);
+                matched.push(hit);
             }
         }
         // Keep only the entities on the returned paths.
@@ -692,6 +796,7 @@ impl Store {
         }
         Ok(Walk {
             paths,
+            matched,
             next: path,
             steps: visited,
             loads: w.loads,

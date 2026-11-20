@@ -177,4 +177,57 @@ describe('computeWindow', () => {
     expect(paths(w)).toEqual(['root/c', 'root/c/c1', 'root/c/c1/c2'])
     expect(w.rows[0]!.depth).toBe(0)
   })
+
+  it('follows the wildcard rules from every typed entity, after its own', () => {
+    const wild: WalkQuery = { follow: { '*': [['child', 'outbound', null]] } }
+    const view = viewOf(cache({ ...tree, b: ['task', 'x'], x: ['widget'] }))
+    const all = computeWindow(view, { root: ['root'], query: wild, offset: 0, limit: 100 })
+    expect(paths(all)).toEqual([...order.slice(0, 5), 'root/b/x', ...order.slice(5)])
+    const both = computeWindow(view, {
+      root: ['root'],
+      query: { follow: { ...query.follow, ...wild.follow } },
+      offset: 0,
+      limit: 100,
+    })
+    expect(paths(both)).toEqual(paths(all))
+    // No wildcard key: tasks follow nothing, as before.
+    expect(paths(computeWindow(view, { root: ['root'], query, offset: 0, limit: 100 }))).toEqual(order)
+  })
+
+  it('with includeAncestors, shows each match with the path to it, both ways', () => {
+    const view = viewOf(cache(tree))
+    const search: WalkQuery = { ...query, include: f.in('text', ['A2', 'C2']), includeAncestors: true }
+    const expected = ['root', 'root/a', 'root/a/a2', 'root/c', 'root/c/c1', 'root/c/c1/c2']
+    const w = computeWindow(view, { root: ['root'], query: search, offset: 0, limit: 100 })
+    expect(paths(w)).toEqual(expected)
+    expect(w.rows.map((r) => r.matched)).toEqual([false, false, true, false, false, true])
+    expect(w.atEnd).toBe(true)
+    // From each row as the anchor, backward and forward agree.
+    expected.forEach((anchor, at) => {
+      const around = computeWindow(view, { root: ['root'], anchor: anchor.split('/'), query: search, offset: -at, limit: 100 })
+      expect(paths(around), `anchor ${anchor}`).toEqual(expected)
+      expect(countBefore(view, { root: ['root'], anchor: anchor.split('/'), query: search })).toEqual({ count: at, complete: true })
+    })
+    // Without the option, only the matches, all matched.
+    const plain = computeWindow(view, { root: ['root'], query: { ...search, includeAncestors: false }, offset: 0, limit: 100 })
+    expect(paths(plain)).toEqual(['root/a/a2', 'root/c/c1/c2'])
+    expect(plain.rows.every((r) => r.matched)).toBe(true)
+  })
+
+  it('with includeAncestors, emits a node on each path once (A -> B, A -> C, B -> C)', () => {
+    const view = viewOf(cache({ A: ['list', 'B', 'C'], B: ['list', 'C'], C: ['list'] }))
+    const search: WalkQuery = { ...query, include: f.eq('text', 'C'), includeAncestors: true }
+    const w = computeWindow(view, { root: ['A'], query: search, offset: 0, limit: 100 })
+    expect(paths(w)).toEqual(['A', 'A/B', 'A/B/C', 'A/C'])
+    expect(w.rows.map((r) => r.matched)).toEqual([false, false, true, true])
+  })
+
+  it('with includeAncestors, waits for a subtree that is not loaded, and preloads it', () => {
+    const view = viewOf(cache(tree, ['c1']))
+    const search: WalkQuery = { ...query, include: f.eq('text', 'C2'), includeAncestors: true }
+    const w = computeWindow(view, { root: ['root'], query: search, offset: 0, limit: 100 })
+    expect(paths(w)).toEqual([])
+    expect(w.atEnd).toBe(false)
+    expect(w.missing.forward).toEqual(['root', 'c', 'c1'])
+  })
 })
