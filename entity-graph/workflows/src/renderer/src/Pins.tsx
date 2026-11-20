@@ -82,7 +82,7 @@ function PinList(props: {
           {shown.map((e) => (
             <span key={e.id} className="side-pill">
               <Pill id={e.id} icon={<ItemInfoIcon info={e} />} label={pillText(e)} onOpen={() => onOpen(e.id)} />
-              {props.run && e.type === 'script' && !e.closed && (
+              {props.run && e.type === 'script' && (
                 <button data-ui className="pin-play" title={`Run ${pillText(e)} on this`} aria-label="Run" onClick={() => props.run!(e.id, onScreen)}>
                   <Play className="icon" />
                 </button>

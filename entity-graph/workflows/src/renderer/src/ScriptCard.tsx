@@ -44,11 +44,9 @@ export function ScriptCard({ info, on, act, whole = false }: { info: ItemInfo; o
   return (
     <div className="script-card">
       {body}
-      {!info.closed && (
-        <button data-ui className="script-play-button" title={`Run ${pillText(info)}${on ? ' on this' : ''}`} aria-label="Run" onClick={run}>
-          <Play className="icon" />
-        </button>
-      )}
+      <button data-ui className="script-play-button" title={`Run ${pillText(info)}${on ? ' on this' : ''}`} aria-label="Run" onClick={run}>
+        <Play className="icon" />
+      </button>
     </div>
   )
 }

@@ -17,6 +17,7 @@ import type { Recent } from '../sections'
 import { DialogContext, modalOpen } from '../state/ui'
 import { TextInput, type Mentions } from '../TextInput'
 import { findAtom } from '../views'
+import { titleKey } from '../../../shared/views'
 import { clearNotesError, createNote, notesError, moveNote, resolve, setNoteOpen, setNoteValue, useNotes, type NotesTree } from './store'
 import { Margin } from '../Margin'
 import { pasteHere } from '../paste'
@@ -47,7 +48,9 @@ const pickingAtom = atom<Picking | null>(null)
 type Row = { key: string; id: string; path: string[]; depth: number; info: ItemInfo; hasKids: boolean; collapsed: boolean }
 type Filters = { find: string; sectionsOnly: boolean; openOnly: boolean }
 
+/** What a row says, and the value it is edited in: a topic's text; anything else its name (`titleKey`). */
 const textOf = (i: ItemInfo) => (i.type === 'topic' ? String(i.params.text ?? '') : i.summary)
+const textKey = (i: ItemInfo) => (i.type === 'topic' ? 'text' : titleKey(i.type))
 
 /**
  * The rows on screen, depth first from the root. Folded notes hide what is in them, unless something is being looked
@@ -72,7 +75,8 @@ function rowsOf(tree: NotesTree, root: string, collapsed: Set<string>, f: Filter
   const walk = (id: string, path: string[], depth: number) => {
     const info = tree.info(id)
     if (!info) return
-    const kids = info.type === 'topic' || id === root ? tree.kids(id) : []
+    // Any item's notes; each once along a path (an item moved inside itself makes a loop).
+    const kids = tree.kids(id).filter((k) => !path.includes(resolve(k)))
     const shut = collapsed.has(resolve(id))
     out.push({ key: path.map(resolve).join('/'), id: resolve(id), path, depth, info, hasKids: kids.length > 0, collapsed: shut && kids.length > 0 })
     if (shut && !filtering) return
@@ -80,12 +84,6 @@ function rowsOf(tree: NotesTree, root: string, collapsed: Set<string>, f: Filter
   }
   walk(root, [root], 0)
   return out
-}
-
-/** Whether `id` is `outer`, or sits somewhere inside it, as the tree now has it. */
-function within(tree: NotesTree, id: string, outer: string): boolean {
-  for (let at: string | null | undefined = resolve(id); at; at = tree.info(at)?.parentId) if (at === resolve(outer)) return true
-  return false
 }
 
 const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => resolve(x) === resolve(b[i]))
@@ -142,13 +140,12 @@ export function NotesView(props: { info: ItemInfo; tasks: Item[]; recent: Recent
   const editing = editAt >= 0
 
   const startCreate = (values?: Record<string, unknown>) => {
-    if (!selected || selected.info.type !== 'topic') return
+    if (!selected) return
     setCollapsed(selected.id, false)
     setEdit({ mode: 'create', path: selected.path, draft: '', values })
   }
   /** Edits a note's words where it is (`e`, or Edit in its menu), writing what was being typed elsewhere first. */
   const startEdit = (r: Row) => {
-    if (r.info.type !== 'topic') return
     if (editRef.current && !same(editRef.current.path, r.path)) commit()
     select(r.path)
     setEdit({ mode: 'edit', path: r.path, draft: textOf(r.info) })
@@ -161,7 +158,8 @@ export function NotesView(props: { info: ItemInfo; tasks: Item[]; recent: Recent
     const subject = e.path[e.path.length - 1]
     if (!e.draft.trim()) return
     if (e.mode === 'edit') {
-      if (e.draft !== textOf(tree.info(subject) ?? info)) setNoteValue(subject, 'text', e.draft)
+      const was = tree.info(subject) ?? info
+      if (e.draft !== textOf(was)) setNoteValue(subject, textKey(was), e.draft)
       return
     }
     const id = createNote(subject, { text: e.draft, ...e.values })
@@ -174,19 +172,18 @@ export function NotesView(props: { info: ItemInfo; tasks: Item[]; recent: Recent
 
   // Dropped open from a margin on a topic with no notes yet: the box for its first one is open at once.
   useEffect(() => {
-    if (bare && !info.notes && !edit && info.type === 'topic') startCreate()
+    if (bare && !info.notes && !edit) startCreate()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   /** Whether the row picked goes into the one chosen (a move, or a link made with `shift+r`), or the other way. */
   const pickingInto = picking?.kind === 'move' || !!picking?.reverse
-  /** Finishes a move or a link with what was chosen; refuses what would put a note inside itself. */
+  /** Finishes a move or a link with what was chosen (inside itself too: the tree walks a loop once). */
   const finish = (chosen: string) => {
     if (!picking) return
     setPicking(null)
     setChoosing(false)
     const [what, into] = pickingInto ? [picking.subject, chosen] : [chosen, picking.subject]
-    if (within(tree, into, what)) return notesError("A note can't go inside itself.")
     moveNote(what, into)
     setCollapsed(resolve(into), false)
   }
@@ -230,7 +227,7 @@ export function NotesView(props: { info: ItemInfo; tasks: Item[]; recent: Recent
       fn()
     }
     if (e.ctrlKey) {
-      if (k === '/' && selected?.info.type === 'topic') run(() => setNoteValue(selected.id, 'section', selected.info.params.section ? null : true))
+      if (k === '/' && selected) run(() => setNoteValue(selected.id, 'section', selected.info.params.section ? null : true))
       return
     }
     if (!selected) return
@@ -249,13 +246,13 @@ export function NotesView(props: { info: ItemInfo; tasks: Item[]; recent: Recent
     else if (k === 'Enter') run(() => startCreate())
     else if (k === '/') run(() => startCreate({ section: true }))
     else if (k === '?') run(() => startCreate({ open: true }))
-    else if (k === '>') run(() => selected.info.type === 'topic' && setNoteOpen(selected.id, selected.info.params.open === undefined ? true : selected.info.params.open === true ? false : null))
+    else if (k === '>') run(() => setNoteOpen(selected.id, selected.info.params.open === undefined ? true : selected.info.params.open === true ? false : null))
     else if (k === 'q') run(() => setSectionsOnly((v) => !v))
     else if (k === 'Q') run(() => setOpenOnly((v) => !v))
     else if (k === 'd') run(() => selected.id !== root && onOpen(selected.id))
     else if (k === 'A') run(onBack)
     else if (k === 'x') run(() => parentPath.length && setPicking({ kind: 'move', subject: selected.id, label: textOf(selected.info) }))
-    else if (k === 'r' || k === 'R') run(() => selected.info.type === 'topic' && setPicking({ kind: 'link', reverse: k === 'R', subject: selected.id, label: textOf(selected.info) }))
+    else if (k === 'r' || k === 'R') run(() => setPicking({ kind: 'link', reverse: k === 'R', subject: selected.id, label: textOf(selected.info) }))
     else if ((k === 'Delete' || k === 'Backspace') && parentPath.length)
       // Out of its note, into none; the row above is selected, as in entity-graph.
       run(() => {
@@ -321,7 +318,7 @@ export function NotesView(props: { info: ItemInfo; tasks: Item[]; recent: Recent
           }}
           onClick={() => select(r.path)}
           onDoubleClick={() => r.info.type !== 'topic' && r.id !== root && onOpen(r.id)}
-          {...menu(r.id, r.info.type === 'topic' ? () => startEdit(r) : undefined)}
+          {...menu(r.id, () => startEdit(r))}
         >
           <span
             className="note-mark"
@@ -331,12 +328,12 @@ export function NotesView(props: { info: ItemInfo; tasks: Item[]; recent: Recent
               else if (r.hasKids) setCollapsed(r.id, !r.collapsed)
             }}
           >
-            {r.info.type !== 'topic' ? (
-              <ItemInfoIcon info={r.info} />
-            ) : open === true ? (
+            {open === true ? (
               <Square className="icon" />
             ) : open === false ? (
               <SquareCheck className="icon" />
+            ) : r.info.type !== 'topic' && !r.hasKids ? (
+              <ItemInfoIcon info={r.info} />
             ) : !r.hasKids ? (
               <span className="note-bullet" />
             ) : r.collapsed ? (
@@ -349,7 +346,7 @@ export function NotesView(props: { info: ItemInfo; tasks: Item[]; recent: Recent
             {typing ? (
               box(r.depth, section)
             ) : r.info.type !== 'topic' ? (
-              <span className="note-item">{r.info.summary}</span>
+              <span className={`note-item ${section ? `note-section depth-${Math.min(r.depth, 3)}` : ''}`}>{r.info.summary}</span>
             ) : textOf(r.info) ? (
               <div className={section ? `note-section depth-${Math.min(r.depth, 3)}` : undefined}>
                 <Markdown text={textOf(r.info)} highlight={find ?? undefined} className="note-text" />

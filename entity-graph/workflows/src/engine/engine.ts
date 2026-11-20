@@ -18,7 +18,7 @@ export { IDLE_MINUTES, MAX_SCRIPTS } from './settings'
 import type { Op } from 'egdb-client'
 import { ROOT, STATE_KEYS, Store, type ItemRow, type Inspection, type Landed, type Via } from './store'
 import { viewText, type Size, type Who } from './views'
-import { focusKind } from '../shared/views'
+import { focusKind, titleKey } from '../shared/views'
 import { inferPasted, inferType, inferUrl } from '../shared/infer'
 
 /** What the app keeps on items for itself: never set by `setValue`. */
@@ -524,10 +524,15 @@ export class Engine extends EventEmitter {
     return open.sort((a, b) => last(a.id) - last(b.id) || b.since - a.since)[0]?.id ?? null
   }
 
-  /** Renames a topic: the first line of its `text` changes (egdb keeps the old one, and who changed it). */
+  /**
+   * Renames an item: a topic's first line of its `text` changes; anything else's name (`titleKey`: a script's, bot's or
+   * person's `name`, else its `title`). egdb keeps the old one, and who changed it.
+   */
   async rename(itemId: string, title: string, actor = this.me()): Promise<void> {
     const t = title.trim()
-    if (this.row(itemId)?.type !== 'topic') throw new Error(`No topic ${itemId}.`)
+    const row = this.row(itemId)
+    if (!row) throw new Error(`No item ${itemId}.`)
+    if (row.type !== 'topic') return this.setValue(itemId, titleKey(row.type), t || null, actor)
     if (!t || this.must(itemId).title === t) return
     const rest = String(this.row(itemId)!.params.text ?? '').split('\n').slice(1)
     this.store.setParams(itemId, { ...this.row(itemId)!.params, text: [t, ...rest].join('\n') }, actor, this.now())
@@ -1267,7 +1272,7 @@ export class Engine extends EventEmitter {
    */
   async runNow(itemId: string, actor = this.me(), given: { item?: string | null; focus?: string | null } = {}): Promise<void> {
     const r = this.row(itemId)
-    if (r?.type !== 'script' || this.ended(r)) throw new Error('There is nothing to run.')
+    if (r?.type !== 'script') throw new Error('There is nothing to run.')
     this.pressed.set(itemId, actor)
     const error = await this.runScriptItem(itemId, given)
     if (error) throw new Error(error)

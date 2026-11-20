@@ -5,14 +5,12 @@
 
 import { op, type Egdb, type LinkPair, type Op, type Value } from 'egdb-client'
 import { inferPasted } from '../../../shared/infer'
+import { titleKey } from '../../../shared/views'
 import type { Pasted, PasteTarget } from '../../../shared/types'
 import { uuid, type Shown, type Write } from './cache'
 
-/** Values the engine keeps for itself (engine STATE_KEYS and OWN_KEYS): never written as ops. */
-const NOT_WRITTEN = new Set([
-  'type', 'cancelled', 'data', 'state', 'reactions',
-  'session_id', 'seen', 'last_run', 'last_wake', 'last_seen', 'handoff', 'key', 'last_owner', 'last_assignees',
-])
+/** How an item stands, not a value (engine STATE_KEYS): never written as ops. */
+const NOT_WRITTEN = new Set(['type', 'cancelled', 'data', 'state'])
 
 /** `[id]()` and `[label](id)`: whom a text refers to (engine `refsIn`). */
 const refsIn = (text: string): string[] => [
@@ -54,8 +52,6 @@ export function opsFor(w: Write, s: Shown, me: string): Op[] | null {
       if (!item || !me) return null
       const assignTo = presetId.startsWith('assign:') ? presetId.slice('assign:'.length) : null
       if (presetId !== 'note' && !assignTo) return null
-      // A topic is never closed to writing (done, it is only no task); a bot or script closed is gone.
-      if (item.closed && item.type !== 'topic') throw new Refused('This is closed.')
       const live = holders(s)
       if (assignTo && !live.has(assignTo)) return null
       const named = [...new Set([...(assignTo ? [assignTo] : []), ...refsIn(text).filter((id) => live.has(id))])].filter((id) => id !== me)
@@ -99,7 +95,6 @@ export function opsFor(w: Write, s: Shown, me: string): Op[] | null {
       const [id, who, on] = a as [string, string, boolean]
       const item = known(s, id)
       if (!item || (on && !holders(s).has(who))) return null
-      if (on && item.closed && item.type !== 'topic') throw new Refused('That item is closed.')
       return [on ? op.link(id, who, 'assignees') : op.unlink(id, who, 'assignees')]
     }
     case 'setOwner': {
@@ -114,7 +109,8 @@ export function opsFor(w: Write, s: Shown, me: string): Op[] | null {
       const [id, title] = a as [string, string]
       const item = known(s, id)
       const t = title.trim()
-      if (!item || item.type !== 'topic' || item.text === null) return null
+      if (item && item.type !== 'topic') return [op.set(id, titleKey(item.type), t || null)]
+      if (!item || item.text === null) return null
       const rest = item.text.split('\n').slice(1)
       if (!t || item.text.split('\n')[0].trim() === t) return []
       return [op.set(id, 'text', [t, ...rest].join('\n'))]

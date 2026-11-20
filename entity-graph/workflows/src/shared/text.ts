@@ -57,7 +57,7 @@ const mark = (i: ItemInfo): string => (i.params.open === true ? '[ ] ' : i.param
  * anything else what it says (its message once it has one, else its summary). With `ids`, its id after.
  */
 export function cardText(e: ItemInfo, { ids = false }: { ids?: boolean } = {}): string {
-  const text = e.type === 'topic' ? `${mark(e)}${String(e.params.text ?? '')}` : e.cancelled ? (e.message ?? `Cancelled: ${e.summary}`) : (e.message ?? e.summary)
+  const text = e.type === 'topic' ? `${mark(e)}${String(e.params.text ?? '')}` : (e.message ?? e.summary)
   return ids ? `${text} (${e.id})` : text
 }
 

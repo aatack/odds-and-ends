@@ -1,6 +1,6 @@
 import type { Catalog, ItemInfoDetail, ItemInfo } from '../../shared/types'
 import { time } from './Chat'
-import { TYPE_NAME } from './icons'
+import { typeIcon } from './icons'
 import { SlackMessages } from './SlackView'
 import { fenced, Markdown } from './components/ui/Markdown'
 
@@ -22,11 +22,11 @@ export function ItemInfoView({
   return (
     <div className="page item-view">
       <div className="meta">
-        {TYPE_NAME[e.type]}
+        {typeIcon(e.type)[1]}
       </div>
 
       <section className="card">
-        {e.message && !e.cancelled && <Markdown className="item-message" text={e.message} />}
+        {e.message && <Markdown className="item-message" text={e.message} />}
         {e.lastError && <p className="error-text">{e.lastError}</p>}
       </section>
 
@@ -68,7 +68,7 @@ function Special({ detail }: { detail: ItemInfoDetail; onOpen: (id: string) => v
       <h2>Script</h2>
       <p className="muted">
         {`every ${e.params.cycle_minutes ?? 15} min while it holds topics`} · run {e.runs}×
-        {!e.closed && e.nextCheckAt && ` · next ${new Date(e.nextCheckAt).toLocaleTimeString()}`}
+        {e.nextCheckAt && ` · next ${new Date(e.nextCheckAt).toLocaleTimeString()}`}
       </p>
       <Markdown text={fenced(String(e.params.source ?? ''), 'js')} />
       {Array.isArray(e.data?.logs) && (e.data!.logs as string[]).length > 0 && <pre className="output">{(e.data!.logs as string[]).join('\n')}</pre>}

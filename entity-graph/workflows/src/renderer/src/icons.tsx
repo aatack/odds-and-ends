@@ -1,6 +1,6 @@
 // Lucide (lucide.dev, ISC): its robot is what a bot looks like here, and the
 // rest come from it too so that they match.
-import { Bot, File, Search, Check, GitPullRequest, Hash, Layers, Link, MessageCircle, Settings, ShieldCheck, SquareCode, User, type LucideIcon } from 'lucide-react'
+import { Bot, Box, File, Search, GitPullRequest, Hash, Layers, Link, MessageCircle, Settings, ShieldCheck, SquareCode, User, type LucideIcon } from 'lucide-react'
 import type { ItemKind, Item, ItemInfo } from '../../shared/types'
 import { isTask } from '../../shared/views'
 
@@ -16,6 +16,9 @@ export const TYPE_ICON: Record<ItemKind, LucideIcon> = {
   bot: Bot,
   user: User,
 }
+
+/** A type's icon and name; a type the app has nothing for, a box and its own name. */
+export const typeIcon = (type: string): [LucideIcon, string] => [TYPE_ICON[type as ItemKind] ?? Box, TYPE_NAME[type as ItemKind] ?? type]
 
 export const TYPE_NAME: Record<ItemKind, string> = {
   topic: 'Topic',
@@ -35,21 +38,21 @@ export const waitingOn = (item: Item): ItemInfo | null => item.blockers[0] ?? nu
 /** Whether a bot has the item: one of `bots` is among who has it (a script having it is not a bot). */
 export const withBot = (item: Item, bots: { id: string }[]): boolean => item.assignees.some((a) => bots.some((b) => b.id === a))
 
-/** What an item waits on: a bot while one is on it, else its blocker (`waitingOn`), else the bot that has it; the human; a tick once closed. */
+/** What an item waits on: a bot while one is on it, else its blocker (`waitingOn`), else the bot that has it; the human; with nobody, its type. */
 export function ItemIcon({ item }: { item: Item }) {
-  if (item.closed) return <Check className="icon" aria-label="Closed" />
   if (item.withYou) return <User className="icon" aria-label="You" />
   const waiting = waitingOn(item)
-  if (item.bot || !waiting) return <Bot className="icon" aria-label={item.bot ? 'A bot is on it' : 'With a bot'} />
-  const Icon = TYPE_ICON[waiting.type]
-  return <Icon className="icon" aria-label={TYPE_NAME[waiting.type]} />
+  if (item.bot || (!waiting && item.assignees.length)) return <Bot className="icon" aria-label={item.bot ? 'A bot is on it' : 'With a bot'} />
+  // Otherwise what it waits on; nobody has it, what it is.
+  const [Icon, name] = typeIcon(waiting?.type ?? item.type)
+  return <Icon className="icon" aria-label={name} />
 }
 
 /** An item type's icon, named for whoever hovers it. */
 export function TypeIcon({ type }: { type: ItemKind }) {
-  const Icon = TYPE_ICON[type]
+  const [Icon, name] = typeIcon(type)
   return (
-    <span className="type-icon" title={TYPE_NAME[type]}>
+    <span className="type-icon" title={name}>
       <Icon className="icon" />
     </span>
   )
@@ -71,7 +74,7 @@ function whoIcon(by: string): [LucideIcon, string] {
  * (or ran) it; anything else is its type. The chat's pictures, the blocker rows and the view header all use this.
  */
 export function itemInfoIcon(e: { type: ItemKind; createdBy: string; owner?: string | null; assignees?: string[] }): [LucideIcon, string] {
-  return e.type === 'topic' && !isTask(e) ? whoIcon(e.createdBy) : [TYPE_ICON[e.type], TYPE_NAME[e.type]]
+  return e.type === 'topic' && !isTask(e) ? whoIcon(e.createdBy) : typeIcon(e.type)
 }
 
 /** An item's icon, inline. */

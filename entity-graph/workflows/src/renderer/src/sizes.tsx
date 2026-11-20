@@ -7,7 +7,9 @@
 
 import type { ReactNode } from 'react'
 import type { Catalog, ItemKind, ItemInfo } from '../../shared/types'
-import { isTask } from '../../shared/views'
+import { isTask, titleKey } from '../../shared/views'
+import { EditValue } from './EditValue'
+import type { Mentions } from './TextInput'
 import { Markdown } from './components/ui/Markdown'
 import { useItemMenu } from './ItemMenu'
 import { itemInfoIcon } from './icons'
@@ -55,35 +57,44 @@ export function Pill({ id, label, icon, onOpen }: { id: string; label: ReactNode
   )
 }
 
-export type CardProps = { info: ItemInfo; find: string; catalog: Catalog; act: Act; onOpen: (id: string) => void }
+/** Given while a card is being edited (Edit in its menu): what its box's `@` picks from, and how to stop. */
+export type Editing = { mentions: Mentions; onDone: () => void }
 
-/** Each type's card: what it shows in a chat. A type left out shows what it says (`message`, or its summary). */
+export type CardProps = { info: ItemInfo; find: string; catalog: Catalog; act: Act; onOpen: (id: string) => void; editing?: Editing }
+
+/**
+ * Each type's card: what it shows in a chat, and how it is edited (`editing`: each card says which of its values its
+ * box edits). A type left out shows what it says (`message`, or its summary), and edits its name (`titleKey`).
+ */
 export const CARDS: Partial<Record<ItemKind, (p: CardProps) => ReactNode>> = {
-  // A task (someone owns or has it) is a card that opens it; any other topic (a comment) is what it says.
-  topic: ({ info: e, onOpen, find }) =>
-    isTask(e) ? (
+  // A task (someone owns or has it) is a card that opens it; any other topic (a comment) is what it says. Its words are edited.
+  topic: ({ info: e, onOpen, find, editing, act }) =>
+    editing ? (
+      <EditValue info={e} valueKey="text" editing={editing} act={act} />
+    ) : isTask(e) ? (
       <button data-ui className="link card-link" onClick={() => onOpen(e.id)}>
         <TaskCard info={e} find={find} />
       </button>
     ) : (
       <Markdown text={String(e.params.text ?? '')} highlight={find} />
     ),
-  file: ({ info: e, onOpen }) => <FileCard info={e} onOpen={onOpen} />,
+  file: ({ info: e, onOpen, editing, act }) => (editing ? <EditValue info={e} valueKey="title" editing={editing} act={act} /> : <FileCard info={e} onOpen={onOpen} />),
   // A script: its name, what it does, how it stands, and a play button that runs it on the item it sits in.
-  script: ({ info: e, act }) => <ScriptCard info={e} on={e.parentId} act={act} />,
-  link: ({ info: e, find }) => (
+  script: ({ info: e, act, editing }) => (editing ? <EditValue info={e} valueKey="name" editing={editing} act={act} /> : <ScriptCard info={e} on={e.parentId} act={act} />),
+  link: ({ info: e, find, editing, act }) => editing ? <EditValue info={e} valueKey="title" editing={editing} act={act} /> : (
     <a className="link-card" href={String(e.params.url)} target="_blank" rel="noreferrer">
       <Marked text={String(e.params.title || e.params.url)} phrase={find} />
     </a>
   ),
-  slack_message: ({ info: e, find }) => <SlackCard info={e} find={find} />,
-  slack_channel: ({ info: e, find }) => <SlackCard info={e} find={find} />,
+  slack_message: ({ info: e, find, editing, act }) => (editing ? <EditValue info={e} valueKey="title" editing={editing} act={act} /> : <SlackCard info={e} find={find} />),
+  slack_channel: ({ info: e, find, editing, act }) => (editing ? <EditValue info={e} valueKey="title" editing={editing} act={act} /> : <SlackCard info={e} find={find} />),
 }
 
 /** An item's card, by its type; else all the text it holds (`cardText`), and how it stands, if that says anything. */
 export function ItemCard(props: CardProps) {
   const card = CARDS[props.info.type]
   if (card) return <>{card(props)}</>
+  if (props.editing) return <EditValue info={props.info} valueKey={titleKey(props.info.type)} editing={props.editing} act={props.act} />
   return (
     <>
       <Markdown text={cardText(props.info)} highlight={props.find} />

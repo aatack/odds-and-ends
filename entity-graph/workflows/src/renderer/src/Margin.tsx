@@ -17,7 +17,6 @@ import { previewAtom } from './views'
 export function Margin({ info, other }: { info: ItemInfo; other: 'comments' | 'notes' }) {
   const o = useContext(OverviewContext)
   const [preview, setPreview] = useAtom(previewAtom)
-  if (info.type !== 'topic') return null
   const others = (info.assignees ?? []).filter((a) => a !== o?.me.id)
   const yours = !!o && (info.assignees ?? []).includes(o.me.id)
   const working = o?.items.find((i) => i.id === info.id)?.bot ?? null

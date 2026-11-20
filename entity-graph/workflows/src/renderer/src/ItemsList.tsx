@@ -20,7 +20,6 @@ import { searchFocusAtom, viewsAtom } from './views'
  * alone, nothing.
  */
 function detail(i: Item): string {
-  if (i.closed) return ''
   if (i.withYou) return ''
   const b = waitingOn(i)
   if (b?.type === 'script' && b.params.description) return b.summary

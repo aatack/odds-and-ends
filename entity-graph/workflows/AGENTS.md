@@ -159,6 +159,24 @@ holding what it needs and turning to a ✓ once the app can see it is done:
 The phone runs the build the app was started from (`.run/renderer`, which `npm start` rebuilds); the Phone page shows
 its commit (`__BUILD__`, defined in `electron.vite.config.ts`).
 
+## Don't validate; read defensively
+
+The store is event sourced and untyped (egdb), and its data model changes over time. So the app accepts what it is
+given and checks it where it is used, not where it is written:
+
+- **Don't refuse a write** for its shape, its type, its values, what it links to, or how its target stands (closed,
+  done, cancelled): any item may have any values, any type, any links, sit anywhere and be assigned or owned by
+  anyone. A type's params are advice (docs, and the bots' schemas), never a check.
+- **Validate when reading**, as far as that use needs: a file path that is no file says so where the file is read; a
+  URL that is not a web page, where the page is opened; a name, where it is resolved to an id. Values nothing uses are
+  ignored, not stripped. Walks guard themselves (each item once), rather than writes preventing loops.
+- **No special cases for how an item stands** in views and lists ("closed" is only "nobody owns or has it").
+- **The exceptions** are where the app meets the outside world and skipping a check would do real, irrecoverable
+  damage (a Slack write, a port, a token, the phone's access), and the contracts of runtime interfaces (a tool's
+  arguments, a script's return value). egdb's own rules (undo only your newest change) stay.
+
+When in doubt, remove the check and handle the bad value where it is read.
+
 ## Special rules
 
 [`docs/special-rules.md`](./docs/special-rules.md) lists every place the app treats an item type, a value, a link

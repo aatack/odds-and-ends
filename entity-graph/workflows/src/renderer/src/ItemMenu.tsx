@@ -132,7 +132,7 @@ export function ItemMenu({ act, overview, recent }: { overview: Overview; recent
     {
       kind: 'pin',
       label: 'Pin to',
-      suggest: [...new Set([...(focused ? [focused] : []), ...recent.viewed])].filter((o) => o !== id && !pinnedIn.includes(o) && overview.items.some((i) => i.id === o && !(i.closed && i.type !== 'topic'))),
+      suggest: [...new Set([...(focused ? [focused] : []), ...recent.viewed])].filter((o) => o !== id && !pinnedIn.includes(o) && overview.items.some((i) => i.id === o)),
       has: pinnedIn,
       name: title,
       set: (other, on) => api().pin(other, [id], on),
@@ -140,7 +140,7 @@ export function ItemMenu({ act, overview, recent }: { overview: Overview; recent
     {
       kind: 'assign',
       label: 'Assign to',
-      suggest: info?.closed && info.type !== 'topic' ? [] : people.filter((p) => !assignees.includes(p)),
+      suggest: people.filter((p) => !assignees.includes(p)),
       has: assignees,
       name: who,
       set: (other, on) => api().assign(id, other, on),
@@ -168,8 +168,8 @@ export function ItemMenu({ act, overview, recent }: { overview: Overview; recent
       ],
     },
     ...(menu.edit ? [{ key: 'edit', label: 'Edit', run: done(menu.edit) }] : []),
-    // A topic on screen is renamed in its header.
-    ...(info?.type === 'topic' && sameView(onScreen, { kind: 'event', id }) ? [{ key: 'rename', label: 'Rename', dynamic: true, run: done(() => setRename(id)) }] : []),
+    // What is on screen is renamed in its header.
+    ...(info && sameView(onScreen, { kind: 'event', id }) ? [{ key: 'rename', label: 'Rename', dynamic: true, run: done(() => setRename(id)) }] : []),
     {
       key: 'copy',
       label: 'Copy',

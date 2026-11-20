@@ -137,7 +137,7 @@ const subscribe = (l: () => void) => {
 
 /**
  * The tree from `root`, as it is to be shown, loading what it lacks: every item reached through `notes` links from
- * the root (below it, only topics' notes), each with its link groups. Until the root is loaded, it is `seed`.
+ * the root, each with its link groups. Until the root is loaded, it is `seed`.
  */
 export function useNotes(root: string, seed: ItemInfo): { tree: NotesTree; error: string | null } {
   const egdb = useEgdb()
@@ -155,7 +155,7 @@ export function useNotes(root: string, seed: ItemInfo): { tree: NotesTree; error
       if (!record?.values || (!record.local && GROUPS.some((g) => !record.links[key(g)]))) missing.push(id)
       const info = infoOf(view, id)
       if (info) infos.set(id, info)
-      const ks = id === root || info?.type === 'topic' ? others(view, id, ['notes', 'outbound']) : []
+      const ks = others(view, id, ['notes', 'outbound'])
       kids.set(id, ks)
       ks.forEach(visit)
     }

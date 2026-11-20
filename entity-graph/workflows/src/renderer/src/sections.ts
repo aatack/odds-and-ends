@@ -34,13 +34,12 @@ export type Recent = {
 
 /** Whose finder it is: `who`, or the person signed in. */
 const whose = (r: Recent): string[] => (r.who?.length ? r.who : [r.me])
-const open = (i: Item) => !i.closed
 
 export const SECTIONS: Record<SectionId, Section> = {
-  assigned: { label: 'Assigned', items: (items, r) => items.filter((i) => open(i) && i.assignees.some((a) => whose(r).includes(a))) },
+  assigned: { label: 'Assigned', items: (items, r) => items.filter((i) => i.assignees.some((a) => whose(r).includes(a))) },
   owned: {
     label: 'Owned',
-    items: (items, r) => items.filter((i) => open(i) && !!i.owner && whose(r).includes(i.owner) && !i.assignees.some((a) => whose(r).includes(a))),
+    items: (items, r) => items.filter((i) => !!i.owner && whose(r).includes(i.owner) && !i.assignees.some((a) => whose(r).includes(a))),
   },
   pinned: { label: 'Pinned', items: (_items, r) => r.pinned ?? [] },
   unassigned: { label: 'Recently unassigned', items: (_items, r) => r.unassigned ?? [] },

@@ -7,10 +7,8 @@ import { shortTime, time } from './time'
 import { useAtomValue } from 'jotai'
 import { shows } from './components/ui/Markdown'
 import { findAtom } from './views'
-import { api } from './useWorkflows'
 import { Margin } from './Margin'
-import { modalOpen } from './state/ui'
-import { TextInput, type Mentions } from './TextInput'
+import type { Mentions } from './TextInput'
 
 type Act = (fn: () => Promise<unknown>) => Promise<void>
 
@@ -32,13 +30,12 @@ const words = (e: ItemInfo) => (e.type === 'topic' ? String(e.params.text ?? '')
  * A topic's chat: its comments (its `comments` links), in the order they were added, each as its card. What
  * the person looking added is on the right; everything else on the left, with who it came from as its picture (and,
  * for other people, their name). A note is its words; a child task, its card (which opens it); a script, its summary
- * as a message. Cancelled items (but scripts) are small notes in the middle.
+ * as a message.
  * While Ctrl+F's find line has a phrase in it, only what shows the phrase is left, with the phrase marked.
- * A topic's words are edited in its bubble: Edit in its menu.
+ * Anything is edited in its bubble (Edit in its menu), as its card says (`CARDS`).
  */
 export function Chat(props: { detail: ItemDetail; overview: Overview; catalog: Catalog; act: Act; onOpen: (id: string) => void; mentions: Mentions; mobile?: boolean }) {
   const { detail, overview, catalog } = props
-  const menu = useItemMenu()
   const find = useAtomValue(findAtom)?.trim() ?? ''
   // The callbacks are the same from one render to the next (calling the latest given), so a message that hasn't
   // changed isn't drawn again: a long chat stays quick.
@@ -52,12 +49,7 @@ export function Chat(props: { detail: ItemDetail; overview: Overview; catalog: C
   return (
     <section className={`chat ${props.mobile ? 'mobile' : ''}`}>
       {find && !shown.length && <div className="chat-note">Nothing here says “{find}”.</div>}
-      {shown.map((e) =>
-        e.cancelled && e.type !== 'topic' && e.type !== 'script' ? (
-          <div key={e.id} className="chat-note" title={time(e.createdAt)} {...menu(e.id)}>
-            {e.message}
-          </div>
-        ) : (
+      {shown.map((e) => (
           <Message
             key={e.id}
             info={e}
@@ -75,8 +67,7 @@ export function Chat(props: { detail: ItemDetail; overview: Overview; catalog: C
             // Only the one being edited is given these, so the rest aren't drawn again as they change.
             mentions={editing === e.id ? props.mentions : undefined}
           />
-        ),
-      )}
+      ))}
     </section>
   )
 }
@@ -93,7 +84,7 @@ type MessageProps = {
   catalog: Catalog
   act: Act
   onOpen: (id: string) => void
-  /** Starts editing a topic's words (its id), or stops (null). */
+  /** Starts editing an item where its card is (its id), or stops (null). */
   onEdit: (id: string | null) => void
   /** Given while it is being edited: what its box's `@` picks from. */
   mentions?: Mentions
@@ -103,14 +94,13 @@ type MessageProps = {
 const Message = memo(function Message(props: MessageProps) {
   const { info: e, mine, me, who, act } = props
   const menu = useItemMenu()
-  const editable = e.type === 'topic' && !e.cancelled
   return (
     <div className={`bubble-row ${mine ? 'mine' : 'theirs'}`}>
       {!mine && <ItemAvatar info={e} owner={props.ownerId ? { name: props.ownerName ?? props.ownerId, onOpen: () => props.onOpen(props.ownerId!) } : null} />}
       <div className="bubble-stack">
-        <div className={`bubble bubble-${e.type}`} title={`${who ? `${who}, ` : ''}${time(e.createdAt)}`} {...menu(e.id, editable ? () => props.onEdit(e.id) : undefined)}>
+        <div className={`bubble bubble-${e.type}`} title={`${who ? `${who}, ` : ''}${time(e.createdAt)}`} {...menu(e.id, () => props.onEdit(e.id))}>
           {!mine && who && <span className="bubble-who">{who}</span>}
-          {props.mentions ? <EditBox info={e} mentions={props.mentions} act={act} onDone={() => props.onEdit(null)} /> : <ItemCard {...props} />}
+          <ItemCard {...props} editing={props.mentions ? { mentions: props.mentions, onDone: () => props.onEdit(null) } : undefined} />
           <span className="bubble-time">{shortTime(e.createdAt)}</span>
         </div>
       </div>
@@ -123,41 +113,3 @@ const Message = memo(function Message(props: MessageProps) {
   const { info: eb, ...rb } = b
   return (Object.keys(ra) as (keyof typeof ra)[]).every((k) => ra[k] === rb[k]) && JSON.stringify(ea) === JSON.stringify(eb)
 })
-
-/**
- * A topic's words, being edited in its bubble: Enter (or leaving the box) writes them, Shift+Enter is a new line, and
- * Escape leaves them as they were.
- */
-function EditBox({ info, mentions, act, onDone }: { info: ItemInfo; mentions: Mentions; act: Act; onDone: () => void }) {
-  const before = String(info.params.text ?? '')
-  const [draft, setDraft] = useState(before)
-  const done = useRef(false)
-  const finish = (save: boolean) => {
-    if (done.current) return
-    done.current = true
-    onDone()
-    if (save && draft.trim() && draft !== before) void act(() => api().setValue(info.id, 'text', draft))
-  }
-  return (
-    <TextInput
-      autoFocus
-      className="bubble-edit"
-      value={draft}
-      mentions={mentions}
-      onText={setDraft}
-      onFocus={(t) => t.target.setSelectionRange(t.target.value.length, t.target.value.length)}
-      // Not when the `@` finder took the focus: it gives it back.
-      onBlur={() => !modalOpen() && finish(true)}
-      onKeyDown={(k) => {
-        if (k.key === 'Enter' && !k.shiftKey) {
-          k.preventDefault()
-          finish(true)
-        } else if (k.key === 'Escape') {
-          k.preventDefault()
-          k.stopPropagation()
-          finish(false)
-        }
-      }}
-    />
-  )
-}

@@ -178,7 +178,7 @@ export const slackMessage: ItemType = {
   params: slackMessageParams,
   data: '—',
   blocking: false,
-  describe: (p) => (p.link ? `Slack message ${p.link}` : `Slack message ${p.ts} in ${p.channel}`),
+  describe: (p) => p.title ? String(p.title) : (p.link ? `Slack message ${p.link}` : `Slack message ${p.ts} in ${p.channel}`),
 }
 
 export const slackChannel: ItemType = {
@@ -187,7 +187,7 @@ export const slackChannel: ItemType = {
   params: slackChannelParams,
   data: '—',
   blocking: false,
-  describe: (p) => `Slack ${p.channel}, ${at(p.oldest)} to ${p.latest ? at(p.latest) : 'now'}`,
+  describe: (p) => (p.title ? String(p.title) : `Slack ${p.channel}, ${at(p.oldest)} to ${p.latest ? at(p.latest) : 'now'}`),
 }
 
 export const file: ItemType = {
