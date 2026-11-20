@@ -225,7 +225,7 @@ export async function loadStore(
 ): Promise<{ store: Store; sink: EgdbSink }> {
   const branch = await storeBranch(client)
   // egdb's cache, in the backend: everything is loaded into it now, and every write goes through it.
-  const egdb = new Egdb({ client, branch, author: 'system', ordered: true, maxBytes: MAX_BYTES, onError: (e) => onError?.(`egdb: ${(e as Error)?.message ?? e}`) })
+  const egdb = new Egdb({ client, branch, author: 'system', ordered: true, readBack: false, maxBytes: MAX_BYTES, onError: (e) => onError?.(`egdb: ${(e as Error)?.message ?? e}`) })
   const stored = new Map<string, Record<string, unknown>>()
   const settings: [string, unknown][] = []
   const itemIds = await egdb.loadAll({ and: [{ not_null: { key: 'type' } }, { not: { in: { key: 'type', values: OWN_TYPES } } }] }, LOADED_GROUPS)
