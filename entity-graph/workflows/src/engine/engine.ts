@@ -15,11 +15,13 @@ import { execCli, type Action, type ActionContext, type Author, type ItemType, t
 import { PRESETS, type Preset } from './presets'
 import { IDLE_MINUTES, MAX_SCRIPTS, plainSecrets, Settings, type Secrets } from './settings'
 export { IDLE_MINUTES, MAX_SCRIPTS } from './settings'
-import type { Egdb, Op, Values } from 'egdb-client'
+import type { Egdb, EntityView, Op, Values } from 'egdb-client'
 import { ROOT, STATE_KEYS, Store, type ItemRow, type Inspection, type Landed, type Via } from './store'
 import { viewText, type Size, type Who } from './views'
 import { walk, type Graph } from '../shared/walk'
 import { assignedTo, changesTo, ofType, runnableScripts, seqOf, type Stamp } from '../shared/reads'
+import { ended, infoOf, key, notAnItem, others } from '../shared/model'
+import { legacyValues } from '../shared/legacy'
 import { focusKind, titleKey } from '../shared/views'
 import { inferPasted, inferType, inferUrl } from '../shared/infer'
 
@@ -272,31 +274,58 @@ export class Engine extends EventEmitter {
     return this.store.items.get(id)
   }
 
+  /**
+   * An item as egdb's cache holds it: the shared model's `infoOf`, with what its type says of it, and what memory keeps
+   * of a script's runs. Null for an id the cache has no item for, or an entity that is no item (`notAnItem`).
+   */
+  private infoIn(view: EntityView, id: string): ItemInfo | null {
+    const base = infoOf(view, id)
+    if (!base || notAnItem(base.type)) return null
+    const x = legacyValues(view.get(id)!.values as Record<string, unknown>)
+    const type = this.type(base.type)
+    const topic = base.type === 'topic'
+    const cancelled = !topic && x.cancelled === true
+    const data = topic ? null : x.data && typeof x.data === 'object' && !Array.isArray(x.data) ? (x.data as Record<string, unknown>) : null
+    const summary = base.type === 'bot' ? this.agentName(id) : type.describe(base.params)
+    // What memory keeps of a script's runs (not in the store).
+    const mem = this.row(id)
+    return {
+      ...base,
+      cancelled,
+      data,
+      summary,
+      message: topic ? summary : type.blocking && !data && !cancelled ? null : cancelled ? `Cancelled: ${summary}` : type.said ? type.said(base.params, data ?? {}) : summary,
+      nextCheckAt: mem?.next_check_at ?? null,
+      runs: mem?.runs ?? 0,
+      lastError: mem?.last_error ?? null,
+    }
+  }
+
+  /** An item, read from egdb's cache (`infoIn`). */
   info(id: string): ItemInfo | null {
-    const r = this.row(id)
-    return r ? this.toInfo(r) : null
+    return this.infoIn(this.egdb.view(), id)
   }
 
-  /** The comments in an item (its chat), oldest first; only the open blockers among them with `open`. */
+  /** The comments in an item (its chat), oldest first; only the open blockers among them with `open`. From egdb's cache. */
   children(itemId: string, open = false): ItemInfo[] {
-    return this.store
-      .children(itemId, 'comments')
-      .filter((r) => !open || (!this.ended(r) && this.blocking(r.type)))
-      .map((r) => this.toInfo(r))
+    const view = this.egdb.view()
+    return others(view, itemId, ['comments', 'outbound'])
+      .flatMap((k) => this.infoIn(view, k) ?? [])
+      .filter((i) => !open || (!ended(view.get(i.id)?.values) && this.blocking(i.type)))
   }
 
-  /** The notes in an item (its tree's first level), oldest first. */
+  /** The notes in an item (its tree's first level), oldest first. From egdb's cache. */
   notes(itemId: string): ItemInfo[] {
-    return this.store.children(itemId, 'notes').map((r) => this.toInfo(r))
+    const view = this.egdb.view()
+    return others(view, itemId, ['notes', 'outbound']).flatMap((k) => this.infoIn(view, k) ?? [])
   }
 
   /** An item's name: a topic's first line, a bot's @name, a script's name; anything else as its type describes it. */
-  private title(id: string, params: Record<string, unknown>): string {
-    const r = this.row(id)
-    if (r?.type === 'bot') return this.agentName(id)
-    if (r?.type === 'script') return String(params.name ?? params.description ?? 'Script')
-    if (r?.type === 'topic') return String(params.text ?? '').split('\n')[0]
-    return r ? this.type(r.type).describe(params).split('\n')[0] : id
+  private title(id: string, params: Record<string, unknown>, type: string | undefined = this.row(id)?.type): string {
+    if (type === 'bot') return this.agentName(id)
+    if (type === 'script') return String(params.name ?? params.description ?? 'Script')
+    if (type === 'topic') return String(params.text ?? '').split('\n')[0]
+    return type ? this.type(type).describe(params).split('\n')[0] : id
   }
 
   /**
@@ -412,41 +441,38 @@ export class Engine extends EventEmitter {
     return this.store.assignees(itemId)
   }
 
-  private toItem(r: ItemRow, viewer = this.me()): Item {
-    const id = r.id
-    const kids = this.store.children(id, 'comments')
+  /** An item as the lists read it, from egdb's cache: what blocks it, who has it, and when it was last touched. */
+  private itemIn(view: EntityView, id: string, viewer: string): Item | null {
+    const info = this.infoIn(view, id)
+    if (!info) return null
+    const kids = others(view, id, ['comments', 'outbound']).flatMap((k) => this.infoIn(view, k) ?? [])
     // Neither a script nor a topic sits in another as a dependency: a topic waits on something by being assigned to it.
-    const blockers = kids.filter((k) => !this.ended(k) && k.type !== 'script' && this.blocking(k.type)).map((k) => this.toInfo(k))
-    const assignees = this.assignees(id)
-    const touched = Math.max(
-      r.created_at,
-      ...kids.map((k) => k.created_at),
-      ...assignees.map((a) => this.store.assignment(id, a)!.at),
-    )
-    const closed = this.done(id)
+    const blockers = kids.filter((k) => !ended(view.get(k.id)?.values) && k.type !== 'script' && this.blocking(k.type))
+    const given = (view.get(id)?.links[key(['assignees', 'outbound'])] ?? []).map((l) => l.event?.timestamp ?? Number(l.sort ?? 0))
+    const touched = Math.max(info.createdAt, ...kids.map((k) => k.createdAt), ...given)
+    const closed = info.closed
     const bot = [...this.running.values()].find((run) => run.itemIds.includes(id))?.agentId ?? null
     return {
       id,
-      type: r.type as Item['type'],
-      title: this.title(id, r.params),
-      parentId: r.parent_id,
-      open: r.type === 'topic' ? (typeof r.params.open === 'boolean' ? r.params.open : null) : !closed,
+      type: info.type as Item['type'],
+      title: this.title(id, info.params, info.type),
+      parentId: info.parentId,
+      open: info.type === 'topic' ? (typeof info.params.open === 'boolean' ? info.params.open : null) : !closed,
       closed,
-      owner: this.owner(id),
+      owner: info.owner,
       blockers,
-      assignees,
-      withYou: !closed && assignees.includes(viewer) && blockers.length === 0,
+      assignees: info.assignees ?? [],
+      withYou: !closed && !!info.assignees?.includes(viewer) && blockers.length === 0,
       bot,
       since: touched,
-      createdAt: r.created_at,
-      ...(typeof r.params.display === 'string' ? { display: r.params.display } : {}),
+      createdAt: info.createdAt,
+      ...(typeof info.params.display === 'string' ? { display: info.params.display } : {}),
     }
   }
 
-  /** The item with this id as the lists read it (a topic, or anything else someone may have), or null; `withYou` for `viewer`. */
+  /** The item with this id as the lists read it (a topic, or anything else someone may have), or null; `withYou` for `viewer`. From egdb's cache. */
   get(id: string, viewer = this.me()): Item | null {
-    const r = this.row(id)
-    return r ? this.toItem(r, viewer) : null
+    return this.itemIn(this.egdb.view(), id, viewer)
   }
 
   private must(id: string, viewer = this.me()): Item {
@@ -460,13 +486,18 @@ export class Engine extends EventEmitter {
    * anything else someone has; the bots and the people.
    */
   overview(viewer = this.me()): Overview {
-    const held = new Set(this.store.allAssignments().map((a) => a.item))
-    // What anyone owns is listed too (bots and scripts among it): a search page can be anyone's.
-    for (const r of [...this.rowsOf('bot'), ...this.rowsOf('script')]) if (this.owner(r.id)) held.add(r.id)
-    const items = [...this.store.items.values()]
-      // A topic is listed while it is a task (someone owns it) or someone has it; anything else while someone has it.
-      .filter((r) => (r.type === 'topic' ? held.has(r.id) || !!this.owner(r.id) : held.has(r.id) && !this.isClosed(r.id)))
-      .map((r) => this.toItem(r, viewer))
+    const view = this.egdb.view()
+    const items = this.egdb
+      .findLoaded({ not_null: { key: 'type' } })
+      .filter((id) => {
+        const values = view.get(id)?.values
+        const has = others(view, id, ['assignees', 'outbound']).length > 0
+        const owned = others(view, id, ['owns', 'inbound']).length > 0
+        // A topic is listed while it is a task (someone owns it) or someone has it; anything else while someone has it,
+        // and a bot or script someone owns (a search page can be anyone's), unless it is closed.
+        return values?.type === 'topic' ? has || owned : (has || ((values?.type === 'bot' || values?.type === 'script') && owned)) && !ended(values)
+      })
+      .flatMap((id) => this.itemIn(view, id, viewer) ?? [])
       // The most recently touched first: what is moving stays on top.
       .sort((a, b) => b.since - a.since)
     const scripts = this
@@ -478,18 +509,19 @@ export class Engine extends EventEmitter {
 
   /** Whoever `viewer` gave the tasks they have now, the most recently first. */
   private recentAssignees(viewer: string): string[] {
-    const given = this.store
-      .allAssignments()
-      .filter((a) => a.given.by === viewer && a.to !== viewer)
-      .sort((a, b) => b.given.at - a.given.at || b.given.n - a.given.n)
+    const view = this.egdb.view()
+    const given = this.egdb
+      .findLoaded({ not_null: { key: 'type' } })
+      .flatMap((id) => view.get(id)?.links[key(['assignees', 'outbound'])] ?? [])
+      .flatMap((l) => (l.event && l.event.author === viewer && l.destination !== viewer ? [{ to: l.destination, given: l.event }] : []))
+      .sort((a, b) => b.given.timestamp - a.given.timestamp || seqOf(b.given) - seqOf(a.given))
     return [...new Set(given.map((a) => a.to))]
   }
 
   /** Any item in full, its comments being its chat (a bot's or script's own chat; a person's, a file's: any item has one). */
   detail(id: string, viewer = this.me()): ItemDetail | null {
-    const r = this.row(id)
-    if (!r) return null
-    const item = this.toItem(r, viewer)
+    const item = this.get(id, viewer)
+    if (!item) return null
     const parent = item.parentId ? this.get(item.parentId) : null
     return { item, parent: parent && { id: parent.id, title: parent.title }, children: this.children(id) }
   }
@@ -500,7 +532,7 @@ export class Engine extends EventEmitter {
     const info = this.info(id) ?? this.inferredInfo(id)
     if (!info) return null
     const parent = info.parentId ? this.get(info.parentId) : null
-    const infos = (ids: string[]) => ids.flatMap((i) => (this.row(i) ? [this.toInfo(this.row(i)!)] : []))
+    const infos = (ids: string[]) => ids.flatMap((i) => this.info(i) ?? [])
     return {
       info,
       parent: parent && { id: parent.id, title: parent.title },
@@ -701,6 +733,9 @@ export class Engine extends EventEmitter {
 
   /** A bot's settings: its params (egdb keeps every value they had). A script's too, where both run alike. */
   private agentParams(id: string): Record<string, unknown> {
+    const v = this.store.egdb?.view().get(id)?.values
+    if (v) return v.type === 'bot' || v.type === 'script' ? (legacyValues(v as Record<string, unknown>) as Record<string, unknown>) : {}
+    // Made in the batch still being written (not in the cache yet).
     const r = this.row(id)
     return r?.type === 'bot' || r?.type === 'script' ? r.params : {}
   }
@@ -896,14 +931,14 @@ export class Engine extends EventEmitter {
     const first = !own && !seen.includes(itemId)
     // What is new: what was added since its mark, less what it did itself.
     const added = this.addedIn(itemId)
-    const news = (e: ItemRow) => { const s = added.get(e.id); return !!s && after(s, mark) && s.author !== self }
-    const children = this.store.children(itemId, 'comments').filter((e) => first || news(e)).map((e) => this.toInfo(e))
+    const news = (e: ItemInfo) => { const s = added.get(e.id); return !!s && after(s, mark) && s.author !== self }
+    const children = this.children(itemId).filter((e) => first || news(e))
     // What is pinned to it: all of it the first time, then what was pinned since it last ran on it. Each at its focus
     // (a topic showing its notes, with its tree), but a chat as its pill: its history is long, and get_item reads it.
     const pins = own
       ? []
-      : this.store
-          .pins(itemId)
+      : (this.egdb.view().get(itemId)?.links[key(['pins', 'outbound'])] ?? [])
+          .map((l) => ({ id: l.destination, at: l.event?.timestamp ?? Number(l.sort ?? 0) }))
           .filter((p) => first || p.at >= mark.at)
           .flatMap((p) => {
             const info = this.info(p.id)

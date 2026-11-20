@@ -194,7 +194,11 @@ When in doubt, remove the check and handle the bad value where it is read.
   - The engine still reads its own in-memory `Store` (engine/store.ts) and its indexes (children, assignees, owners,
     pins) for the bots' loop and the MCP tools. The backend already holds egdb-client's `Egdb` (`EgdbSink.egdb`):
     everything is loaded into it on start (`loadAll`), every write goes through it, and it follows the change feed;
-    the `Store` is built from it. What is left is moving the reads onto it (`shared/reads.ts`) and deleting `Store`.
+    the `Store` is built from it. Read from it already: the bots' and scripts' queues, the scripts the loop runs, and
+    an item as the engine reads it (`info`, `children`, `notes`, `get`, `overview`'s items, `detail`: the shared
+    model's `infoOf` over `egdb.view()`), so the MCP tools and the bots' text view too. Still on the `Store`: name
+    lookup (`holder`), a type's scripts, `assignees`/`owner` for writes, and what memory keeps of a script's runs.
+    What is left is moving those and deleting `Store`.
   - The window reads most of what it shows from the backend's derived views (`overview`, `itemInfoDetail`, `next`,
     `finder`…), worked out from that `Store`, rather than from egdb's hooks. The notes view, the editing it does and
     "copy as text" are on egdb's hooks.

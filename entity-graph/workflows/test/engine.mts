@@ -453,6 +453,8 @@ await engine.close(loose)
     'bot',
   )
   const [loose] = await engine.addItems(from, [{ type: 'note', params: { text: 'not pinned' } }])
+  // Pinned in the same millisecond: egdb's order says which came first, once it has them.
+  await engine.store.flush()
   assert.deepEqual(engine.info(from)!.pins, [made, sub, pr])
   assert.ok(!engine.info(from)!.pins.includes(loose))
   assert.equal(engine.info(pr)!.parentId, null, 'a link added with pin is pinned, not said in the chat')
@@ -1111,6 +1113,8 @@ await engine.close(bad)
   await engine.assign(a, r2, true)
   await engine.deleteAgent(r2)
   assert.ok(engine.isClosed(r2))
+  // Given in the same millisecond: egdb's order says which came first, once it has them.
+  await engine.store.flush()
   assert.deepEqual(item(a).assignees, ['human', r2])
   await engine.close(a)
 }

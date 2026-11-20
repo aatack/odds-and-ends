@@ -304,7 +304,12 @@ export async function loadStore(
 
   // Who made each item, and when: who set its `type`.
   const made = new Map<string, { at: number; by: string }>()
-  for (const [id, keys] of await setBy(client, branch, ['type'])) if (keys.type && stored.has(id)) made.set(id, keys.type)
+  // Into the cache too (`set`), where the shared model reads it.
+  await egdb.loadSetBy({ keys: ['type'] })
+  for (const id of stored.keys()) {
+    const e = egdb.view().get(id)?.set?.type
+    if (e) made.set(id, { at: e.timestamp, by: e.author })
+  }
   const rows: ItemRow[] = []
   for (const [id, raw] of stored) {
     const x = legacyValues(raw)

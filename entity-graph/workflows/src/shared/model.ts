@@ -19,7 +19,9 @@ export const GROUPS: LinkPair[] = [
 ]
 export const key = ([t, d]: LinkPair) => `${t}\u0000${d}`
 /** The values an item's params leave out: how it stands, not what it was given (as engine/store.ts's STATE_KEYS). */
-export const STATE_KEYS = new Set(['type', 'cancelled', 'data', 'state', 'reactions'])
+export const STATE_KEYS = new Set(['type', 'cancelled', 'data', 'state'])
+/** Entities that are no item: the app's own (`wf.*`), and an older build's leftovers (widgets, processes, searches, approvals). */
+export const notAnItem = (type: string) => type.startsWith('wf.') || ['widget', 'process', 'search', 'approval'].includes(type)
 
 /** What an item sits in, by which link: its notes or its comments. */
 export function placeOf(view: EntityView, id: string): { parent: string; via: 'notes' | 'comments' } | null {
@@ -31,8 +33,18 @@ export function placeOf(view: EntityView, id: string): { parent: string; via: 'n
   return null
 }
 
-export const others = (view: EntityView, id: string, pair: LinkPair) =>
-  (view.get(id)?.links[key(pair)] ?? []).map((l) => (pair[1] === 'outbound' ? l.destination : l.source))
+/**
+ * The items at the other end of an item's links of a kind, in egdb's order: by sort key, and links with the same key in
+ * the order they landed (egdb's seq; one not landed yet after those that have), as the server's id order can't say.
+ */
+export const others = (view: EntityView, id: string, pair: LinkPair) => {
+  const links = view.get(id)?.links[key(pair)] ?? []
+  const seq = (i: number) => (links[i].event?.seq || Infinity)
+  return links
+    .map((_, i) => i)
+    .sort((a, b) => (links[a].sort === links[b].sort ? seq(a) - seq(b) || a - b : a - b))
+    .map((i) => (pair[1] === 'outbound' ? links[i].destination : links[i].source))
+}
 
 /** Whether an item other than a topic is closed (`open: false`): it never runs, and lists leave it out. A topic's `open` is only a checkbox. */
 export function ended(values: Record<string, unknown> | undefined): boolean {
@@ -53,8 +65,8 @@ export function infoOf(view: EntityView, id: string): ItemInfo | undefined {
   const params = Object.fromEntries(Object.entries(x).filter(([k]) => !STATE_KEYS.has(k)))
   const type = String(x.type) as ItemKind
   const place = placeOf(view, id)
-  // Made when (and by whom) it was put where it sits.
-  const made = place && view.get(id)?.links[key([place.via, 'inbound'])]?.[0]?.event
+  // Made by whoever set its type, when (`set`: egdb's `loadSetBy`, a write or the feed); else when it was put where it sits.
+  const made = view.get(id)?.set?.type ?? (place ? view.get(id)?.links[key([place.via, 'inbound'])]?.[0]?.event : null)
   const owner = others(view, id, ['owns', 'inbound'])[0] ?? null
   const assignees = others(view, id, ['assignees', 'outbound'])
   // Done as the engine says (`done`): a topic nobody owns or has; anything else closed.
