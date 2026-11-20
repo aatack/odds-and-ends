@@ -8,6 +8,9 @@ import { loadDetail, loadNotes } from '../../shared/reads'
 import { infoOf } from '../../shared/model'
 import type { Egdb } from 'egdb-client'
 
+/** How many messages, rows or values a focus copied from the window shows: far more than a bot's default, to export. */
+export const COPY_LIMIT = 2500
+
 export async function itemText(egdb: Egdb, id: string, size: Size, overview: Overview, opts: { counts?: boolean } = {}): Promise<string | null> {
   // Each item read with egdb's own loads into the window's cache (shared/reads.ts `loadDetail`).
   const details = new Map<string, ItemInfoDetail>()
@@ -28,5 +31,5 @@ export async function itemText(egdb: Egdb, id: string, size: Size, overview: Ove
     notes: (i) => tree?.notes(i) ?? [],
   }
   const who = { name: (a: string) => nameOf(overview, a.replace(/^bot:/, '')), person: (a: string) => overview.users.some((u) => u.id === a) }
-  return viewText(read, id, size, { ids: false, who, ...opts })
+  return viewText(read, id, size, { ids: false, who, limit: COPY_LIMIT, ...opts })
 }
