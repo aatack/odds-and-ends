@@ -65,9 +65,15 @@ The same request is not sent two times. After a write, a preload can be sent aga
 4. If the server accepts the write, the browser reads the changed entities again. Then it replaces the pending write with the server's data in one update. Thus the screen does not flicker.
 5. A load that started before a write ends is not allowed to replace the data of that write. Each write increments a counter. Each entity keeps the counter of its last write. A load does not change an entity that has a later counter than the load.
 
+Options for a client that writes for many people (a backend):
+
+- `write(ops, { author, timestamp })` writes one batch as another author, or at a given time. The default is the `Egdb`'s `author` and the server's clock. The server does not let a branch's time go back, so an earlier timestamp gets the server's time.
+- `ordered: true` (on the `Egdb`) sends each write only after the one before it has landed or failed. Thus writes reach the server in the order they were made. Without it, writes go at once, and two can land out of order.
+- `maxBytes` (default 1 000 000) splits a larger write into several batches of about that size of JSON, sent one after another (egdb-server takes requests of 2 MB at most). An op larger than that goes alone. A split write is not atomic: if a later batch fails, the earlier ones stay, and the promise rejects. Its result spans the first to the last seq.
+
 **Undo and redo.** The client does all the work of undo, so undo and redo show at once, like writes. It keeps a stack of the batches that it wrote, from the moment that it writes them. With each batch it keeps the state of each target before the batch, as the cache knew it (`inverseOf`).
 
-1. `undo()` takes the newest batch off the stack. It adds the old state as a pending write, so all views show it immediately, and it puts the batch on the redo stack.
+1. `undo()` takes the newest batch of the `Egdb`'s author off the stack (`undo({ author })`: that author's). It adds the old state as a pending write, so all views show it immediately, and it puts the batch on the redo stack.
 2. Then, after the writes that came before it, it asks the server to undo the batch. It names the batch by its first sequence ID (`seq`). The server refuses if the author's newest batch is a different one (for example, the same author on a different client). Thus the client never removes a batch that it did not write.
 3. When the server accepts, the client reads the batch's entities again and drops the pending old state, in one update.
 4. When the server refuses, the client drops the pending old state, so the batch shows again. The batch goes back on the undo stack, and the promise rejects.
@@ -75,10 +81,13 @@ The same request is not sent two times. After a write, a preload can be sent aga
 6. `redo()` sends the newest batch on the redo stack again, as a new write. This write is optimistic, like all writes. A link that took its sort from the time of the write gets the sort that the server gave it the first time, so it goes back to the same place, not to the end.
 7. A write after an undo waits until the server has done the undo. A redo immediately after an undo thus works.
 8. A new write (not a redo) clears the redo stack.
+9. A split write is undone batch by batch, newest first. If the server refuses after it has undone some of them, the client reads the entities again and the promise rejects.
 
 Limit: the old state is what the cache knew. A target that was not loaded shows its new state until the server answers.
 
 A write to an entity that the cache does not know makes a new local entity. Its link groups are empty, not "not loaded". This is correct for a new entity. For an old entity that the browser did not load, the server's data replaces it when the write is confirmed.
+
+**Loading a whole set.** `loadAll(filter, groups)` loads every entity that the filter matches, with its values and those link groups, page by page (`find`, then `links` in batches). It answers the ids. With the feed (`loadNew`), the cache then holds the set and stays current, so reads from it need no requests.
 
 **Writes from elsewhere: the feed.** `follow()` keeps the cache up to date with writes that other clients, bots or the server make.
 
@@ -86,7 +95,8 @@ A write to an entity that the cache does not know makes a new local entity. Its 
 2. Each event is applied to what is loaded, with no reads: a value to an entity whose values are loaded; a link to each end whose link group is loaded (but not to an entity known to have no type, which the server would not show). Events on what is not loaded are passed over: a later load brings the server's data.
 3. The entities it changes get a new write counter, as a write's do. So a load that started earlier does not replace them, and a find checks them again against its filter.
 4. The answer's `head` is the next cursor, so a filter that matches nothing still moves on. `useLog` reads again each time it moves.
-5. `reset` (a cursor the server does not know, for example a replaced store) reads all cached entities again. A network error retries after 1, 2, 5, then 10 seconds.
+5. `follow({ loadNew: groups })` also loads, whole, each entity that gets a value but has no values loaded (one made elsewhere), with those link groups. A client that holds a whole kind of entity (see `loadAll`) thus keeps holding all of them.
+6. `reset` (a cursor the server does not know, for example a replaced store) reads all cached entities again. A network error retries after 1, 2, 5, then 10 seconds.
 
 Limits: the feed has the branch's own events, not the ones it sees through its parents. An entity that newly matches a cached find, with values that are not loaded, does not show until the find is read again.
 

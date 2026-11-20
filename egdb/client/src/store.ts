@@ -51,17 +51,40 @@ export interface EgdbOptions {
   preloadSteps?: number
   /** Called with every failed load or write (a write's promise rejects too). */
   onError?: (error: unknown) => void
+  /**
+   * Send each write only after the one before it has landed (or failed), so
+   * that writes reach the server in the order they were made. Default false:
+   * writes go at once, and two may land out of order.
+   */
+  ordered?: boolean
+  /**
+   * Bytes of ops (as JSON) per request, about. A larger write goes as several
+   * batches, one after another (egdb-server takes requests of 2 MB at most).
+   * Default 1 000 000.
+   */
+  maxBytes?: number
+}
+
+/** Options of one `Egdb.write`. */
+export interface WriteOptions {
+  /** Who writes this batch. Default: the `author` the `Egdb` was made with. */
+  author?: string
+  /** The batch's time (ms), as egdb's `timestamp`. Default: the server's clock. */
+  timestamp?: number
 }
 
 /** One of this client's batches, as undo and redo keep it. */
 interface Batch {
   ops: Op[]
+  author: string
   /** Ops that put back what the batch replaced, as far as the cache knew: undo shows them at once. */
   inverse: Op[]
   /** The local clock when it was written. */
   at: number
   /** Settles with the server's answer (its seqs and timestamp), or rejects if the write failed. */
   sent: Promise<WriteResult>
+  /** The server's answer to each request, when the write was split (else one). */
+  parts: Promise<WriteResult[]>
 }
 
 /** One `useFind` query's results so far. */
@@ -94,6 +117,10 @@ export class Egdb {
   readonly headAtom: PrimitiveAtom<number | null>
 
   private readonly preloadSteps: number
+  private readonly ordered: boolean
+  private readonly maxBytes: number
+  /** With `ordered`: settles when the last write sent has landed or failed. */
+  private sending: Promise<unknown> = Promise.resolve()
   private readonly onError?: (error: unknown) => void
   private writes = 0
   /** Per entity, the write counter of the last confirmed write to it. */
@@ -117,6 +144,8 @@ export class Egdb {
     this.store = options.store ?? createStore()
     this.preloadSteps = options.preloadSteps ?? 200
     this.onError = options.onError
+    this.ordered = options.ordered ?? false
+    this.maxBytes = options.maxBytes ?? 1_000_000
     this.cacheAtom = atom<CacheState>(emptyCache)
     this.viewAtom = atom((get) => viewOf(get(this.cacheAtom)))
     this.findsAtom = atom<ReadonlyMap<string, FindState>>(new Map())
@@ -223,17 +252,60 @@ export class Egdb {
     }
   }
 
+  /**
+   * Load every entity that `filter` matches into the cache: its values and,
+   * with `groups`, those link groups. Pages through `find`, then reads the
+   * links in batches of `batch` ids. Answers the ids, in find order.
+   */
+  async loadAll(
+    filter: Filter,
+    groups: readonly LinkPair[] = [],
+    options: { order?: FindOrder; include_archived?: boolean; pageSize?: number; batch?: number } = {},
+  ): Promise<EntityId[]> {
+    const since = this.writes
+    const ids: EntityId[] = []
+    const batch = options.batch ?? 500
+    try {
+      let cursor: string | null = null
+      do {
+        const page = await this.client.find(this.branch, filter, {
+          order: options.order ?? 'insertion',
+          include_archived: options.include_archived,
+          limit: options.pageSize ?? 2000,
+          cursor,
+          values: true,
+        })
+        const values = Object.fromEntries(page.rows.map((row) => [row.id, row.values]))
+        let links: Loaded['links']
+        if (groups.length > 0) {
+          links = {}
+          const found = page.rows.map((row) => row.id)
+          for (let i = 0; i < found.length; i += batch) {
+            Object.assign(links, await this.client.links(this.branch, found.slice(i, i + batch), [...groups]))
+          }
+        }
+        this.merge({ values, links }, since)
+        for (const row of page.rows) ids.push(row.id)
+        cursor = page.next
+      } while (cursor)
+    } catch (error) {
+      this.fail(error)
+      throw error
+    }
+    return ids
+  }
+
   // --- writing ---------------------------------------------------------------
 
   /**
    * Write a batch. It shows in every view at once; the promise settles when
    * the server has it. If the server refuses it, it leaves the views again.
    */
-  write(ops: Op | readonly Op[]): Promise<WriteResult> {
+  write(ops: Op | readonly Op[], options: WriteOptions = {}): Promise<WriteResult> {
     const batch = Array.isArray(ops) ? [...ops] : [ops as Op]
     // A new change makes the undone batches stale.
     this.undone = []
-    return this.track(this.send(batch))
+    return this.track(this.send(batch, undefined, options.author ?? this.author, options.timestamp))
   }
 
   private track<T>(promise: Promise<T>): Promise<T> {
@@ -252,16 +324,30 @@ export class Egdb {
    * Show `batch` at once and send it. `wire` gives the ops to send, when they
    * differ from the ones shown (a redo's links, fixed at the server's time).
    */
-  private async send(batch: Op[], wire: () => Promise<Op[]> = async () => batch): Promise<WriteResult> {
-    const pending: PendingWrite = { id: ++this.pendingId, ops: batch, timestamp: Date.now() }
+  private async send(
+    batch: Op[],
+    wire: () => Promise<Op[]> = async () => batch,
+    author: string = this.author,
+    timestamp?: number,
+  ): Promise<WriteResult> {
+    const pending: PendingWrite = { id: ++this.pendingId, ops: batch, timestamp: timestamp ?? Date.now() }
     const drop = (state: CacheState) => state.pending.filter((p) => p !== pending)
     const inverse = inverseOf(this.view(), batch)
     this.store.set(this.cacheAtom, (state) => ({ ...state, pending: [...state.pending, pending] }))
-    // After the undos already asked for: they must reach the server first.
-    const sent = this.undoing.then(async () =>
-      this.client.write({ branch: this.branch, author: this.author, ops: await wire() }),
-    )
-    const entry: Batch = { ops: batch, inverse, at: pending.timestamp, sent }
+    // After the undos already asked for: they must reach the server first. With
+    // `ordered`, after the writes already sent too.
+    const before = this.ordered ? Promise.all([this.undoing, this.sending]) : this.undoing
+    const parts = before.then(async () => {
+      const out: WriteResult[] = []
+      // A big write goes as several batches, in order.
+      for (const ops of splitOps(await wire(), this.maxBytes)) {
+        out.push(await this.client.write({ branch: this.branch, author, ops, ...(timestamp !== undefined && { timestamp }) }))
+      }
+      return out
+    })
+    if (this.ordered) this.sending = parts.catch(() => undefined)
+    const sent = parts.then(joinResults)
+    const entry: Batch = { ops: batch, author, inverse, at: Date.now(), sent, parts }
     // Undoable at once: an undo before the server answers waits for the answer.
     this.done.push(entry)
     this.syncUndo()
@@ -344,11 +430,14 @@ export class Egdb {
    * refuses, the batch shows again and the promise rejects. `null`: nothing to
    * undo (none, too old, or a write that never landed).
    */
-  undo(): Promise<UndoOutcome | null> {
-    const entry = this.done[this.done.length - 1]
+  undo(options: { author?: string } = {}): Promise<UndoOutcome | null> {
+    const author = options.author ?? this.author
+    let index = this.done.length - 1
+    while (index >= 0 && this.done[index]!.author !== author) index--
+    const entry = this.done[index]
     // The server would refuse it; don't show an undo that cannot happen.
     if (!entry || Date.now() - entry.at >= UNDO_WINDOW_MS) return Promise.resolve(null)
-    this.done.pop()
+    this.done.splice(index, 1)
     this.undone.push(entry)
     this.syncUndo()
     const overlay: PendingWrite = { id: ++this.pendingId, ops: entry.inverse, timestamp: Date.now() }
@@ -362,25 +451,46 @@ export class Egdb {
     }
     const before = [...this.inflight]
     const run = this.undoing.then(async () => {
-      let result: WriteResult
+      let parts: WriteResult[]
       try {
-        result = await entry.sent
+        parts = (await entry.parts).filter((r) => r.first_seq <= r.last_seq)
       } catch {
         // It never landed; its own failure already took it off the views.
         notUndone()
         unshow()
         return null
       }
-      if (result.first_seq > result.last_seq) {
+      if (parts.length === 0) {
         notUndone()
         unshow()
         return null
       }
       await Promise.allSettled(before)
-      let outcome: UndoOutcome | null
+      let outcome: UndoOutcome | null = null
       try {
-        outcome = await this.client.undo(this.branch, this.author, result.first_seq)
+        // A split write: its batches, newest first (egdb undoes only an author's newest).
+        for (const part of [...parts].reverse()) {
+          const one = await this.client.undo(this.branch, entry.author, part.first_seq)
+          if (!one) {
+            if (outcome) throw new Error('Only part of a split write could be undone')
+            break
+          }
+          outcome = outcome
+            ? {
+                removed: [Math.min(outcome.removed[0], one.removed[0]), Math.max(outcome.removed[1], one.removed[1])],
+                events: outcome.events + one.events,
+                restored: outcome.restored + one.restored,
+              }
+            : one
+        }
       } catch (error) {
+        if (outcome) {
+          // Some of it is off the server: read back what is there now.
+          notUndone()
+          await this.readBack(entry.ops, () => drop)
+          this.fail(error)
+          throw error
+        }
         notUndone()
         unshow()
         // Back in its place among the batches undo can reach.
@@ -412,8 +522,10 @@ export class Egdb {
     const entry = this.undone.pop()
     if (!entry) return undefined
     this.syncUndo()
-    const sent = this.send(pinTimestamps(entry.ops, entry.at), async () =>
-      pinTimestamps(entry.ops, (await entry.sent).timestamp),
+    const sent = this.send(
+      pinTimestamps(entry.ops, entry.at),
+      async () => pinTimestamps(entry.ops, (await entry.sent).timestamp),
+      entry.author,
     )
     // Refused: it can be redone again later.
     sent.catch(() => {
@@ -455,7 +567,7 @@ export class Egdb {
    * cached finds re-check them and older loads in flight don't undo them. A cursor the server doesn't know (`reset`)
    * reads everything held again. Network errors retry, backing off. Answers how to stop.
    */
-  follow(options: { wait?: number; limit?: number } = {}): () => void {
+  follow(options: { wait?: number; limit?: number; loadNew?: readonly LinkPair[] } = {}): () => void {
     let stopped = false
     const wait = options.wait ?? 25_000
     const limit = options.limit ?? 1000
@@ -478,11 +590,21 @@ export class Egdb {
           } else if (page.events.length > 0) {
             const since = ++this.writes
             this.preloads.clear()
+            let fresh: EntityId[] = []
             this.store.set(this.cacheAtom, (state) => {
               const { base, touched } = applyChanges(state.base, page.events)
               for (const id of touched) this.stamps.set(id, since)
+              if (options.loadNew) {
+                // Values of entities not loaded: load them whole (a new entity,
+                // made elsewhere). The stamp makes older loads of them stand down.
+                const unknown = new Set<EntityId>()
+                for (const e of page.events) if (e.kind === 'value' && !base.get(e.entity)?.values) unknown.add(e.entity)
+                for (const id of unknown) this.stamps.set(id, since)
+                fresh = [...unknown]
+              }
               return { ...state, base }
             })
+            if (fresh.length > 0) void this.load(fresh, options.loadNew ?? [])
             cursor = page.head
           } else cursor = page.head
           this.store.set(this.headAtom, cursor)
@@ -589,4 +711,31 @@ export function stableJson(value: unknown): string {
       ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
       : v,
   )
+}
+
+/** Ops in runs of at most about `maxBytes` of JSON each (a bigger op goes alone), in order. */
+export function splitOps(ops: readonly Op[], maxBytes: number): Op[][] {
+  const encoder = new TextEncoder()
+  const out: Op[][] = []
+  let run: Op[] = []
+  let bytes = 0
+  for (const op of ops) {
+    const size = encoder.encode(JSON.stringify(op)).length
+    if (run.length > 0 && bytes + size > maxBytes) {
+      out.push(run)
+      run = []
+      bytes = 0
+    }
+    run.push(op)
+    bytes += size
+  }
+  if (run.length > 0 || out.length === 0) out.push(run)
+  return out
+}
+
+/** One answer for a write sent as several batches: from the first seq written to the last. */
+function joinResults(parts: WriteResult[]): WriteResult {
+  const landed = parts.filter((r) => r.first_seq <= r.last_seq)
+  if (landed.length === 0) return parts[parts.length - 1]!
+  return { ...landed[0]!, last_seq: landed[landed.length - 1]!.last_seq }
 }

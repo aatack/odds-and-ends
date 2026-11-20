@@ -1,0 +1,118 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { f } from '../src/filter.js'
+import { op } from '../src/ops.js'
+import { Egdb, splitOps } from '../src/store.js'
+import type { LinkPair } from '../src/types.js'
+import { haveServer, startServer, treeOps, type Running } from './server.js'
+
+describe('splitOps', () => {
+  it('cuts ops into runs of about maxBytes, in order, a big op alone', () => {
+    const ops = Array.from({ length: 10 }, (_, i) => op.set(`e${i}`, 'text', 'x'.repeat(i === 4 ? 500 : 10)))
+    const runs = splitOps(ops, 200)
+    expect(runs.flat()).toEqual(ops)
+    expect(runs.length).toBeGreaterThan(2)
+    expect(runs.some((r) => r.length === 1 && r[0] === ops[4])).toBe(true)
+    expect(splitOps([], 200)).toEqual([[]])
+  })
+})
+
+describe.skipIf(!haveServer)('Egdb against egdb-server', () => {
+  let server: Running
+  let branch: string
+  const groups: LinkPair[] = [
+    ['child', 'outbound'],
+    ['child', 'inbound'],
+  ]
+
+  beforeAll(async () => {
+    server = await startServer()
+    branch = await server.client.createBranch('main')
+    await server.client.write({ branch, author: 'test', ops: treeOps(3, 4) })
+  })
+  afterAll(() => server?.stop())
+
+  const fresh = (options: Partial<ConstructorParameters<typeof Egdb>[0]> = {}) =>
+    new Egdb({ client: server.client, branch, author: 'test', ...options })
+  const authorOf = async (entity: string) =>
+    (await server.client.log(branch, { entities: [entity], limit: 1 })).events[0]?.event.author
+
+  it('writes as another author, and undoes per author', async () => {
+    const egdb = fresh()
+    await egdb.write(op.set('au.1', 'text', 'mine'))
+    const later = Date.now() + 60_000
+    await egdb.write(op.set('au.2', 'text', 'bob'), { author: 'bob', timestamp: later })
+    expect(await authorOf('au.1')).toBe('test')
+    expect(await authorOf('au.2')).toBe('bob')
+    const bobs = (await server.client.log(branch, { entities: ['au.2'], limit: 1 })).events[0]!
+    expect(bobs.event.timestamp).toBe(later)
+    // The default undo is the constructor's author's newest, not bob's newer one.
+    expect(await egdb.undo()).not.toBeNull()
+    expect(await server.client.value(branch, 'au.1', 'text')).toBeNull()
+    expect(await server.client.value(branch, 'au.2', 'text')).toBe('bob')
+    expect(await egdb.undo({ author: 'bob' })).not.toBeNull()
+    expect(await server.client.value(branch, 'au.2', 'text')).toBeNull()
+  })
+
+  it('with ordered, writes land in the order they were made', async () => {
+    const egdb = fresh({ ordered: true })
+    const sent = Array.from({ length: 30 }, (_, i) => egdb.write(op.set('ord.1', 'n', i)))
+    const results = await Promise.all(sent)
+    for (let i = 1; i < results.length; i++) expect(results[i]!.first_seq).toBeGreaterThan(results[i - 1]!.last_seq)
+    expect(await server.client.value(branch, 'ord.1', 'n')).toBe(29)
+  })
+
+  it('splits a big write into batches, and undoes them all', async () => {
+    // Count the requests.
+    const sizes: number[] = []
+    const client = Object.create(server.client) as typeof server.client
+    client.write = (batch) => {
+      sizes.push(batch.ops.length)
+      return server.client.write(batch)
+    }
+    const egdb = fresh({ client, maxBytes: 300 })
+    const ops = Array.from({ length: 20 }, (_, i) => op.set(`big.${i}`, 'text', `value ${i}`.padEnd(40, '.')))
+    const result = await egdb.write(ops)
+    expect(result.last_seq - result.first_seq + 1).toBe(20)
+    expect(sizes.length).toBeGreaterThan(2)
+    expect(sizes.reduce((a, b) => a + b, 0)).toBe(20)
+    expect(await server.client.value(branch, 'big.19', 'text')).toMatch(/^value 19/)
+    const undone = await egdb.undo()
+    expect(undone?.events).toBe(20)
+    expect(await server.client.value(branch, 'big.0', 'text')).toBeNull()
+    expect(await server.client.value(branch, 'big.19', 'text')).toBeNull()
+  })
+
+  it('loadAll loads every match with its link groups', async () => {
+    const egdb = fresh()
+    const ids = await egdb.loadAll(f.eq('type', 'list'), groups, { pageSize: 3, batch: 2 })
+    const all = await server.client.find(branch, f.eq('type', 'list'), { limit: 10_000 })
+    expect(new Set(ids)).toEqual(new Set(all.rows.map((r) => r.id)))
+    const view = egdb.view()
+    for (const id of ids) {
+      expect(view.get(id)?.values?.type).toBe('list')
+      expect(view.get(id)?.links['child\u0000outbound']).toBeDefined()
+    }
+    expect(view.get('root')!.links['child\u0000outbound']!.map((l) => l.destination)).toContain('root.0')
+  })
+
+  it('follow with loadNew loads entities made elsewhere', async () => {
+    const egdb = fresh()
+    await egdb.loadAll(f.eq('type', 'list'), groups)
+    const stop = egdb.follow({ wait: 200, loadNew: groups })
+    try {
+      await new Promise((r) => setTimeout(r, 300))
+      await server.client.write({
+        branch,
+        author: 'elsewhere',
+        ops: [op.set('new.1', 'type', 'list'), op.set('new.1', 'text', 'made elsewhere'), op.link('root', 'new.1', 'child')],
+      })
+      for (let i = 0; i < 100 && !egdb.view().get('new.1')?.links['child\u0000inbound']; i++) await new Promise((r) => setTimeout(r, 50))
+      const record = egdb.view().get('new.1')!
+      expect(record.values).toMatchObject({ type: 'list', text: 'made elsewhere' })
+      expect(record.links['child\u0000inbound']!.map((l) => l.source)).toEqual(['root'])
+      expect(egdb.view().get('root')!.links['child\u0000outbound']!.map((l) => l.destination)).toContain('new.1')
+    } finally {
+      stop()
+    }
+  })
+})
