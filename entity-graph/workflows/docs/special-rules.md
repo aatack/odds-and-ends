@@ -21,7 +21,7 @@ follow a link) is not listed. Keep this list current: see AGENTS.md. Each rule i
 
 | Value | Meaning | Where |
 |---|---|---|
-| `type`, `cancelled`, `data`, `state` | How an item stands, not its params (`STATE_KEYS`). Not settable with `set_value`; anything else is (duck typed: a type's params are advice, never checked, on add too). A raw write may set `type`, and clearing it archives the item (`Store.archive`: no item now, what sat in it in none). | B `store.ts`, `setValue`, `writeLanding` |
+| `type`, `cancelled`, `data`, `state` | How an item stands, not its params (`STATE_KEYS`). Not settable with `set_value`; anything else is (duck typed: a type's params are advice, never checked, on add too). A raw write may set `type`, and clearing it archives the item (no item now; egdb keeps the old type). | B `model.ts`, `setValue`, `writeLanding` |
 | `session_id`, `seen`, `last_run`, `last_seen`, `last_wake` (old), `handoff`, `key` | Kept by the app for itself (`OWN_KEYS`), but settable like any value (overriding one is on whoever does it); left out of a bot's recap. Only `session_id`, `handoff` and `key` are still written; `seen`, `last_run` and `last_seen` are older builds' (an old `last_seen` is read once, as the app loads). | B `engine.ts` (`setMark`, `lastRuns`) |
 | `open`, `display` | A topic's checkbox in the notes, and nothing else (see `topic`); a bot's or script's, whether it is closed (`false`). And `display`, on any item, which view it opens on (focus, comments, notes, assignments; without one, its type's: `DISPLAY`). | B `setValue`, `setOpen`; F `displayOf`, `ViewPicker` |
 | `cycle_minutes` | On bots and scripts: how long before it runs on an item it still holds again (30). An old `debounce_minutes` is ignored. | B `cycleMinutes`, `due` |
@@ -36,7 +36,7 @@ follow a link) is not listed. Keep this list current: see AGENTS.md. Each rule i
 | `pins` | From an item to what is pinned to it: artefacts useful in actioning it. Followed back, where an item is referenced. A task is pinned to the topic it is made in; `pin: true` on an added item pins it where it is added. Counts for nothing else. | B `store.ts` (`pin`, `unpin`), `egdb.ts` loader, `addNow`, `pin`; F `Pins`, `ItemMenu` |
 | `assignees` | From any item to a person, bot or script (closed ones too, by id or name): who has it. Drives `withYou`, Next, the search page, what bots and scripts run on, hand-backs. | B `setAssignee`, `assignees`, `assignedTo`, `due`, `settle` |
 | `owns` | From a person or bot to the tasks, bots and scripts they own (who is to close each out): who an item goes back to, and the finder's *Owned*. | B `ownerFor`, `setOwner`, `handBack`; F `sections.ts` |
-| any other | Written as it is by a raw write (`Store.rawLink`), to anything, and read by nothing. |
+| any other | Written as it is by a raw write (`writeLanding`), to anything, and read by nothing. |
 | `contains`, `assigned_to` | An older build's. Read once into the above by `migrate` (added links, nothing rewritten), past `migration.links_until`. | B `egdb.ts` |
 
 ## Ids and actors

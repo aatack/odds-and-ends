@@ -37,7 +37,7 @@ export async function egdbCall(target: EgdbTarget, engine: Engine, route: string
   if (route === 'write') {
     if (!Array.isArray(args.ops)) throw new Error('A write is { ops: [...] }.')
     const { made, landed } = await engine.writeLanding(args.ops as Op[], user)
-    await engine.store.flush()
+    await engine.db.flush()
     // In egdb before answering (where it landed says so), so a read made next (egdb-client reads back what it wrote)
     // has it. Its seqs are what an undo names; none (first after last) when it did not land as one batch of the person's.
     return { branch: target.branch, first_seq: landed?.first ?? 1, last_seq: landed?.last ?? 0, timestamp: landed?.timestamp ?? Date.now(), made }

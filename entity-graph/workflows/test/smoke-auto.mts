@@ -8,7 +8,7 @@ import { Engine } from '../src/engine/engine.ts'
 import { startMcp } from '../src/engine/mcp.ts'
 import { BotRunner } from '../src/engine/workers.ts'
 
-const engine = new Engine({ dataDir: mkdtempSync(join(tmpdir(), 'workflows-smoke-')), store: (await egdbStore()).store })
+const engine = new Engine({ dataDir: mkdtempSync(join(tmpdir(), 'workflows-smoke-')), db: (await egdbStore()).sink })
 engine.settings.set('mcp.port', 0)
 const mcp = await startMcp(engine)
 await engine.signIn('human')

@@ -7,7 +7,6 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
-import type { Store } from './store'
 
 export interface Secrets {
   encrypt: (plain: string) => string
@@ -64,12 +63,13 @@ export class Settings {
 
   /** `file`: where they are kept; with none (the tests), in memory only. */
   constructor(
-    store: Store,
+    /** An older build's settings, as they were in the store (`EgdbSink.settings`). */
+    stored: ReadonlyMap<string, unknown>,
     private secrets: Secrets = plainSecrets,
     private file: string | null = null,
   ) {
     const kept = file ? read(file) : null
-    this.values = kept ?? new Map([...store.settings].filter(([k]) => !STORE_KEYS.has(k)))
+    this.values = kept ?? new Map([...stored].filter(([k]) => !STORE_KEYS.has(k)))
     if (file && !kept) this.save()
   }
 

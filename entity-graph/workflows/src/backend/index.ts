@@ -48,13 +48,10 @@ async function main(): Promise<void> {
   const log = (...a: unknown[]) => console.log(new Date().toISOString(), ...a)
   const token = randomBytes(24).toString('base64url')
   const egdbToken = randomBytes(24).toString('base64url')
-  // Any type is read (one the app has nothing for is shown as any item is), but an older build's types since removed
-  // (widgets, processes, searches, approvals) are left out: they are its leftovers, not anyone's items now.
-  const known = (type: string) => !['widget', 'process', 'search', 'approval'].includes(type)
-  const { store, sink, egdb, client } = await openStore(file, egdbToken, (m) => log(m), known)
+  const { sink, egdb, client } = await openStore(file, egdbToken, (m) => log(m))
   // For the window's `/egdb/*` (egdbProxy.ts): egdb-server and the store's branch, never handed out.
   const egdbTarget = { url: egdb.url, token: egdbToken, branch: await storeBranch(client) }
-  const engine = new Engine({ store, dataDir: dir, secrets: keyFileSecrets(dir) })
+  const engine = new Engine({ db: sink, dataDir: dir, secrets: keyFileSecrets(dir) })
 
   const mcp = await startMcp(engine)
   const runner = new BotRunner(engine, mcp.runUrl)

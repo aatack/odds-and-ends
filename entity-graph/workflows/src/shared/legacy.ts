@@ -1,4 +1,4 @@
-// Reading an older build's values, as the engine (engine/store.ts) and the window (egdb-client's records) both do.
+// Reading an older build's values, as the engine and the window (egdb-client's records) both do.
 
 type Values = Record<string, unknown>
 const num = (x: unknown): number | null => (typeof x === 'number' ? x : null)

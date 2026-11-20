@@ -18,12 +18,11 @@ import { PHONE_REFUSED } from '../src/backend/http.ts'
 import { API_METHODS, type WorkflowsAPI } from '../src/shared/types.ts'
 import { egdbServerPath, loadStore, LOADED_GROUPS, startEgdb, storeBranch } from '../src/engine/egdb.ts'
 import { Engine } from '../src/engine/engine.ts'
-import { ITEM_TYPES } from '../src/engine/itemTypes.ts'
 import { walk } from '../src/shared/walk.ts'
 
 /** An item and what is in its notes, each once, depth first: by egdb's walk, as the window reads a tree. */
-const notesTree = (e: { graph: Engine['graph']; info: Engine['info'] }, id: string) =>
-  [...new Set(walk(e.graph(), id, { follow: ['notes'] }).map((r) => r.id))].map((i) => e.info(i)!)
+const notesTree = (e: Engine, id: string) =>
+  [...new Set(walk({ values: (i) => e.egdb.view().get(i)?.values, out: (i) => e.notes(i).map((n) => n.id) }, id, { follow: ['notes'] }).map((r) => r.id))].map((i) => e.info(i)!)
 
 const bin = egdbServerPath()
 if (bin === 'egdb-server' || !existsSync(bin)) {
@@ -36,8 +35,8 @@ const token = 'test-token'
 const open = async (file: string) => {
   const egdb = await startEgdb(file, token)
   const client = new EgdbClient({ url: egdb.url, token })
-  const { store, sink } = await loadStore(client)
-  return { egdb, client, store, sink }
+  const { sink } = await loadStore(client)
+  return { egdb, client, sink }
 }
 
 // ---- 1. What the engine writes is read back the same ----
@@ -46,8 +45,8 @@ let clock = Date.now()
 const now = () => clock
 const file = join(dir, 'round-trip.egdb')
 {
-  const { egdb, store, sink, client } = await open(file)
-  const engine = new Engine({ store, now, dataDir: dir })
+  const { egdb, sink, client } = await open(file)
+  const engine = new Engine({ db: sink, now, dataDir: dir })
   await engine.signIn('alex')
   const bot = await engine.saveAgent({ name: 'Threepio', instructions: 'Be polite.', provider: 'claude', model: 'opus', cycleMinutes: 2 })
   await engine.saveAgent({ id: bot, name: 'Threepio', instructions: 'Be very polite.', provider: 'claude', model: 'opus', cycleMinutes: 2 })
@@ -78,14 +77,14 @@ const file = join(dir, 'round-trip.egdb')
   await engine.assign(back, 'alex', false, 'alex')
   await engine.assign(back, 'alex', true, 'alex')
   const still = (await engine.create('Still yours', { actor: 'alex' }))!
-  await store.flush()
+  await sink.flush()
   const unassigned = unassignedFrom((await sink.egdb.client.log(sink.egdb.branch, unassignedLog(['alex']))).events, ['alex'], 16)
   assert.deepEqual(unassigned.slice(0, 2), [back, was], 'the latest taken off first, even if given back since')
   assert.ok(!unassigned.includes(still), 'not what was never taken off')
   engine.settings.set('mcp.port', 1234)
   const done = (await engine.create('Done'))!
   await engine.close(done)
-  await store.flush()
+  await sink.flush()
   // Every write went through egdb's cache (`Egdb`), which holds what the store holds.
   const cached = sink.egdb.view()
   assert.equal(cached.get(id)?.values?.text, 'Round trip')
@@ -106,7 +105,7 @@ const file = join(dir, 'round-trip.egdb')
 
   // A new server on the same file, and a new engine.
   const again = await open(file)
-  const engine2 = new Engine({ store: again.store, now, dataDir: dir })
+  const engine2 = new Engine({ db: again.sink, now, dataDir: dir })
   const after = { items: engine2.listed(), overview: engine2.overview(), detail: engine2.detail(id)!, bot: engine2.agent(bot)! }
   const listed = (items: typeof before.items) => items.map((i) => [i.id, i.title, i.closed, i.assignees, i.blockers.map((b) => b.type)]).sort((a, b) => String(a[0]).localeCompare(String(b[0])))
   assert.deepEqual(listed(after.items), listed(before.items))
@@ -117,16 +116,16 @@ const file = join(dir, 'round-trip.egdb')
   assert.deepEqual(after.detail.children.map((e) => [e.id, e.type, e.params, e.data, e.closed, e.createdBy]),
     before.detail.children.map((e) => [e.id, e.type, e.params, e.data, e.closed, e.createdBy]))
   assert.ok(after.detail.children.filter((e) => !e.closed && e.type !== 'topic' && e.type !== 'script').every((e) => e.nextCheckAt === clock))
-  assert.equal(again.store.items.get(after.detail.children.filter((e) => e.type === 'script').at(-1)!.id)!.memo, 41)
+  assert.equal(again.sink.view().get(after.detail.children.filter((e) => e.type === 'script').at(-1)!.id)!.values!.state, 41)
   assert.equal(after.detail.children.find((e) => e.id === hi)!.params.colour, 'blue')
   assert.deepEqual([engine2.info('https://example.com/a?b=1#c')!.type, engine2.info('https://example.com/a?b=1#c')!.parentId], ['link', null], 'an item whose id is a URL reads back, in no task')
   // The edit log: what was done, by whom and when, the newest first.
-  const log = await again.store.log({ entities: [hi] })
+  const log = await again.sink.log({ entities: [hi] })
   assert.deepEqual(log.filter((e) => e.key === 'colour').map((e) => [e.by, e.value]), [[`bot:${bot}`, 'blue'], ['alex', 'red']])
   assert.ok(log.some((e) => e.kind === 'link' && e.key === 'comments' && e.other === hi))
-  const renamed = await again.store.log({ entities: [id], keys: ['text'] })
+  const renamed = await again.sink.log({ entities: [id], keys: ['text'] })
   assert.deepEqual(renamed.map((e) => e.value), ['Round trip'])
-  assert.deepEqual(await again.store.log({ authors: ['nobody'] }), [])
+  assert.deepEqual(await again.sink.log({ authors: ['nobody'] }), [])
   // The two log tools: what happened to an item, and what someone did.
   const ctx = { engine: engine2, author: 'bot' as const, actor: 'bot', itemId: null, runId: null }
   const toItem = (await engine2.callAction('edit_log', { item_id: hi }, ctx)) as { entity: string; other: string | null }[]
@@ -153,43 +152,39 @@ const file = join(dir, 'round-trip.egdb')
   assert.deepEqual([engine2.owner(done), engine2.assignees(done), engine2.info(done)!.closed], [null, [], true])
   assert.equal(engine2.settings.mcpPort(), 1234)
   const branch = (await again.client.branches())[0].id
-  await again.store.flush()
+  await again.sink.flush()
   // Reopened, a task is open when read back too.
   await engine2.reopen(done, 'alex')
-  await again.store.flush()
+  await again.sink.flush()
   // A pin is a `pins` link, not a move: read back, the comment still sits where it was made, and is pinned. A later
   // `contains` link (an older build's link_items) is read in as a pin, once: unpinned, it stays unpinned.
   const linkedTo = (await engine2.create('Linked'))!
   await engine2.pin(linkedTo, [note.id], true, 'alex')
   const older = (await engine2.create('Older'))!
-  await again.store.flush()
+  await again.sink.flush()
   await again.client.write({ branch, author: 'alex', timestamp: Date.now() + 1000, ops: [{ link: { source: older, destination: note.id, link_type: 'contains', sort: { explicit: Date.now() + 1000 } } }] })
-  await again.store.flush()
-  const third = await loadStore(again.client)
-  assert.equal(third.store.items.get(note.id)!.parent_id, id)
-  assert.deepEqual(third.store.pins(linkedTo).map((p) => p.id), [note.id])
-  assert.deepEqual(third.store.pinnedIn(note.id), [linkedTo, older])
-  third.store.unpin(older, note.id, 'alex', Date.now())
-  third.store.unpin(linkedTo, note.id, 'alex', Date.now())
-  await third.store.flush()
-  const fourth = await loadStore(again.client)
-  assert.deepEqual(fourth.store.pinnedIn(note.id), [], 'unpinned, both stay unpinned')
-  assert.equal(fourth.store.items.get(note.id)!.parent_id, id)
-  assert.equal(third.store.owner(done)?.owner, 'alex', 'a reopened task reads back owned')
+  await again.sink.flush()
+  const third = new Engine({ db: (await loadStore(again.client)).sink, now, dataDir: dir })
+  assert.equal(third.info(note.id)!.parentId, id)
+  assert.deepEqual(third.info(linkedTo)!.pins, [note.id])
+  assert.deepEqual(third.info(note.id)!.pinnedIn, [linkedTo, older])
+  await third.pin(older, [note.id], false, 'alex')
+  await third.pin(linkedTo, [note.id], false, 'alex')
+  await third.db.flush()
+  const fourth = new Engine({ db: (await loadStore(again.client)).sink, now, dataDir: dir })
+  assert.deepEqual(fourth.info(note.id)!.pinnedIn, [], 'unpinned, both stay unpinned')
+  assert.equal(fourth.info(note.id)!.parentId, id)
+  assert.equal(third.owner(done), 'alex', 'a reopened task reads back owned')
   // A move is a link removed and another added: read back, the item sits where it went (made when and by whom it was).
-  const notes = fourth.store
-  const [moved, into] = ['n-moved', 'n-into'].map((nid, i) => {
-    notes.insertItem({ id: nid, parent_id: id, via: 'notes', seq: notes.nextSeq(id) + i, type: 'topic', params: { text: nid }, created_by: 'alex', created_at: Date.now(), cancelled: false, data: null, memo: null, next_check_at: null, last_error: null, runs: 0, added_n: 0 })
-    return nid
-  })
-  const movedAt = Date.now() + 5000
-  notes.move(moved, into, 'notes', 'bea', movedAt)
-  notes.move(into, null, 'notes', 'bea', movedAt)
-  await notes.flush()
-  const fifth = await loadStore(again.client)
-  assert.deepEqual([fifth.store.items.get(moved)!.parent_id, fifth.store.items.get(moved)!.via, fifth.store.items.get(moved)!.created_by], [into, 'notes', 'alex'])
-  assert.equal(fifth.store.items.get(into)!.parent_id, null)
-  assert.deepEqual(fifth.store.pinnedIn(moved), [], 'a move is not read back as a pin')
+  const [moved, into] = await fourth.addItems(id, [{ type: 'topic', params: { text: 'n-moved' } }, { type: 'topic', params: { text: 'n-into' } }], 'alex', 'human', 'notes')
+  clock += 5000
+  await fourth.moveItem(moved, into, 'bea')
+  await fourth.moveItem(into, null, 'bea')
+  await fourth.db.flush()
+  const fifth = new Engine({ db: (await loadStore(again.client)).sink, now, dataDir: dir })
+  assert.deepEqual([fifth.info(moved)!.parentId, fifth.info(moved)!.via, fifth.info(moved)!.createdBy], [into, 'notes', 'alex'])
+  assert.equal(fifth.info(into)!.parentId, null)
+  assert.deepEqual(fifth.info(moved)!.pinnedIn, [], 'a move is not read back as a pin')
   again.egdb.stop()
 }
 
@@ -229,10 +224,9 @@ const file = join(dir, 'round-trip.egdb')
   const before = await olds()
   const count = async (type: string) => Object.values(await client.links(branch, ids, [[type, 'outbound']])).flat().reduce((n, g) => n + g.links.length, 0)
 
-  const known = (type: string) => ITEM_TYPES.some((t) => t.type === type)
-  const first = await loadStore(client, undefined, known)
-  await first.store.flush()
-  const engine = new Engine({ store: first.store, now: () => Date.now(), dataDir: dir })
+  const first = await loadStore(client)
+  await first.sink.flush()
+  const engine = new Engine({ db: first.sink, now: () => Date.now(), dataDir: dir })
   await engine.signIn('alex')
   assert.deepEqual(['old-task', 'old-comment', 'old-done', 'old-plan', 'old-step', 'old-sub'].map((i) => engine.info(i)!.type), Array(6).fill('topic'), 'tasks and notes are topics, by the same ids')
   assert.deepEqual([engine.get('old-task')!.title, engine.get('old-task')!.closed, engine.get('old-done')!.closed], ['Old task', false, true])
@@ -249,9 +243,9 @@ const file = join(dir, 'round-trip.egdb')
 
   // Loaded again, nothing is added twice; what the older build adds since is read in.
   await client.write({ branch, author: 'alex', timestamp: Date.now() + 10, ops: [...set('old-later', { type: 'note', text: 'Later' }), contains('old-task', 'old-later', 2)] })
-  const second = await loadStore(client, undefined, known)
-  await second.store.flush()
-  const engine2 = new Engine({ store: second.store, now: () => Date.now(), dataDir: dir })
+  const second = await loadStore(client)
+  await second.sink.flush()
+  const engine2 = new Engine({ db: second.sink, now: () => Date.now(), dataDir: dir })
   assert.deepEqual(engine2.children('old-task').map((c) => c.id), ['old-comment', 'old-sub', 'old-later'])
   assert.deepEqual({ comments: await count('comments'), notes: await count('notes'), assignees: await count('assignees'), owns: await count('owns') }, { ...added, comments: 3 }, 'the new comment is put in, and owned by nobody: a comment is no task')
   egdb.stop()

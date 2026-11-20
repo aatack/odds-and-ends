@@ -20,7 +20,7 @@ export const GROUPS: LinkPair[] = [
   ['pins', 'inbound'],
 ]
 export const key = ([t, d]: LinkPair) => `${t}\u0000${d}`
-/** The values an item's params leave out: how it stands, not what it was given (as engine/store.ts's STATE_KEYS). */
+/** The values an item's params leave out: how it stands, not what it was given. */
 export const STATE_KEYS = new Set(['type', 'cancelled', 'data', 'state'])
 /** Entities that are no item: the app's own (`wf.*`), and an older build's leftovers (widgets, processes, searches, approvals). */
 export const notAnItem = (type: string) => type.startsWith('wf.') || ['widget', 'process', 'search', 'approval'].includes(type)

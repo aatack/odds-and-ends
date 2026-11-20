@@ -52,13 +52,14 @@ if (!existsSync(join(built, 'index.html'))) throw new Error('No built renderer i
 
 // ---- the app, in memory ----
 const dir = mkdtempSync(join(tmpdir(), 'yawn-shot-'))
-// On an egdb-server of its own, on a file in the temp folder, as the backend runs (the window reads through `egdb`);
-// in memory only when there is no egdb-server binary (npm run egdb:build), and then the window's egdb reads fail.
+// On an egdb-server of its own, on a file in the temp folder, as the backend runs: it needs the egdb-server binary
+// (npm run egdb:build).
 const bin = egdbServerPath()
 const egdbToken = 'shot'
-const opened = bin !== 'egdb-server' && existsSync(bin) ? await openStore(join(dir, 'shot.egdb'), egdbToken) : null
-const egdbTarget = opened ? { url: opened.egdb.url, token: egdbToken, branch: await storeBranch(opened.client) } : null
-const engine = new Engine({ dataDir: dir, exec: async () => '', ...(opened ? { store: opened.store } : {}) })
+if (bin === 'egdb-server' || !existsSync(bin)) throw new Error('No egdb-server binary: npm run egdb:build, or set EGDB_SERVER.')
+const opened = await openStore(join(dir, 'shot.egdb'), egdbToken)
+const egdbTarget = { url: opened.egdb.url, token: egdbToken, branch: await storeBranch(opened.client) }
+const engine = new Engine({ dataDir: dir, exec: async () => '', db: opened.sink })
 await engine.signIn(ME)
 const extra: Record<string, string> = value('seed') ? await (await import(pathToFileURL(resolve(value('seed')!)).href)).default(engine) : await fixture(engine)
 const mcp = { operator: () => ({ url: 'http://127.0.0.1:0/mcp', error: null }), restartOperator: async () => {} } as unknown as Mcp

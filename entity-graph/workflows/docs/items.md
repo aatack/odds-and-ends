@@ -135,19 +135,19 @@ An older build's `widget`, `process`, `search` and `approval` items are left out
   call the app makes says who it is from (`x-workflows-user`). Signing in as a
   username nobody has yet makes that person.
 - **Assignment is a link, not an event**: an `assignees` link in egdb from any
-  item to the person, bot or script (`Store.setAssigned`), sorted by when; taking
+  item to the person, bot or script (`putAssigned`), sorted by when; taking
   it off removes the link. The items someone has are their `assignees` links
   followed backwards (`Engine.assignedTo`, the longest held first). egdb keeps
   the link's history: who assigned it, and when.
 - **Ownership is a link too**: an `owns` link from a person or bot to each
-  task, bot and script they own (`Store.setOwner`; `set_owner` changes it). A
+  task, bot and script they own (`putOwner`; `set_owner` changes it). A
   new bot or script is owned as it is made; a topic only once it is given to
   someone (`assignees` as it is made, or assigned later while nobody owns it),
   and `create` gives it to its maker. Either way the owner is whoever made or
   gave it if a person; else the owner of what it is in; else the owner of the
   bot that made it (`Engine.ownerFor`). A comment or a note is nobody's.
 - **Pinning is a link too**: a `pins` link from an item to what is pinned to it
-  (`Store.pin` / `unpin`), sorted by when; followed backwards, where an item is
+  (`putPin`), sorted by when; followed backwards, where an item is
   referenced. A task is pinned to the topic it is made in; an item added with
   `pin: true` (beside `type` and `params`) to the item it is added in. See
   AGENTS.md, Pins.

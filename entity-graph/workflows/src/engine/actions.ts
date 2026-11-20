@@ -279,7 +279,7 @@ export const itemActions: Action[] = [
     },
     run: async (a, { engine }) => {
       const { item_id, ...rest } = a as { item_id?: string } & Record<string, unknown>
-      return engine.store.log({ ...rest, ...(item_id ? { entities: [item_id] } : {}) })
+      return engine.db.log({ ...rest, ...(item_id ? { entities: [item_id] } : {}) })
     },
   },
   {
@@ -292,7 +292,7 @@ export const itemActions: Action[] = [
     run: async (a, { engine }) => {
       const who = String(a.who).replace(/^@/, '')
       const bot = engine.findAgent(who)
-      return engine.store.log({ authors: bot ? [`bot:${bot.id}`] : [who.toLowerCase()], limit: Number(a.limit), ...(a.since ? { since: Number(a.since) } : {}) })
+      return engine.db.log({ authors: bot ? [`bot:${bot.id}`] : [who.toLowerCase()], limit: Number(a.limit), ...(a.since ? { since: Number(a.since) } : {}) })
     },
   },
   {

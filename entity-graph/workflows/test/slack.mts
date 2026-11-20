@@ -62,7 +62,7 @@ if (!haveEgdb()) {
   console.log('slack: skipped (no egdb-server binary: npm run egdb:build)')
   process.exit(0)
 }
-const engine = new Engine({ now: () => clock, fetch: fakeFetch, dataDir: '/tmp', store: (await egdbStore()).store })
+const engine = new Engine({ now: () => clock, fetch: fakeFetch, dataDir: '/tmp', db: (await egdbStore()).sink })
 await engine.signIn('alex')
 const admin = new Admin(engine, { operator: () => ({ url: '', error: null }) } as never, fakeFetch)
 const ctx = { engine, author: 'bot' as const, actor: 'bot', itemId: null, runId: null }

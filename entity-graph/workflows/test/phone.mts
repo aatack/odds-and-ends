@@ -52,7 +52,7 @@ if (!haveEgdb()) {
   console.log('phone: skipped (no egdb-server binary: npm run egdb:build)')
   process.exit(0)
 }
-const engine = new Engine({ exec, dataDir: dir, store: (await egdbStore()).store })
+const engine = new Engine({ exec, dataDir: dir, db: (await egdbStore()).sink })
 await engine.signIn('human')
 const admin = new Admin(engine, {} as Mcp)
 const source = join(dir, 'tasks.sqlite')
@@ -77,7 +77,7 @@ assert.equal(phone.status().error, null)
 
 const token = engine.settings.phoneToken()
 assert.equal(engine.settings.phoneToken(), token, 'the phone token lasts')
-assert.ok(engine.store.settings.get('phone.token') !== token, 'and is kept as a secret, not as it is')
+assert.ok(engine.settings.get('phone.token', null) !== token, 'and is kept as a secret, not as it is')
 
 const rpc = (base: string, method: string, args: unknown[] = [], headers: Record<string, string> = {}) =>
   fetch(`${base}/rpc/${method}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-workflows-user': 'human', ...headers }, body: JSON.stringify(args) })
@@ -351,11 +351,11 @@ if (qrencode) {
   const id = '0b5c1e57-3f0e-4a4b-9d0e-6b8f2c1a9e10'
   assert.equal((await rpc(deskUrl, 'create', ['Made on the phone', null, id], bearer('desk-token')).then((r) => r.json()) as { result: string }).result, id)
   await rpc(deskUrl, 'create', ['Made on the phone', null, id], bearer('desk-token'))
-  assert.equal(engine.store.ofType('topic').filter((r) => r.params.text === 'Made on the phone').length, 1, 'made once')
+  assert.equal(engine.egdb.findLoaded({ eq: { key: 'text', value: 'Made on the phone' } }).length, 1, 'made once')
   const comment = '7d3f0c2a-5b6e-4c1d-8a9f-0e1d2c3b4a59'
   await rpc(deskUrl, 'send', [id, 'note', 'Said once', comment], bearer('desk-token'))
   await rpc(deskUrl, 'send', [id, 'note', 'Said once', comment], bearer('desk-token'))
-  assert.equal(engine.store.children(id, 'comments').filter((r) => r.id === comment).length, 1, 'said once')
+  assert.equal(engine.children(id).filter((r) => r.id === comment).length, 1, 'said once')
   // Any id the app chooses is taken as it is.
   assert.equal((await (await rpc(deskUrl, 'create', ['x', null, 'not-a-uuid'], bearer('desk-token'))).json() as { result: string }).result, 'not-a-uuid')
 }

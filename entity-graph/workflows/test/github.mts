@@ -21,7 +21,7 @@ if (!haveEgdb()) {
   console.log('github: skipped (no egdb-server binary: npm run egdb:build)')
   process.exit(0)
 }
-const engine = new Engine({ exec, now: () => 1_800_000_000_000, dataDir: '/tmp', store: (await egdbStore()).store })
+const engine = new Engine({ exec, now: () => 1_800_000_000_000, dataDir: '/tmp', db: (await egdbStore()).sink })
 await engine.signIn('alex')
 const admin = new Admin(engine, { operator: () => ({ url: '', error: null }) } as never)
 const bot = { engine, author: 'bot' as const, actor: 'bot', itemId: null, runId: null }

@@ -15,13 +15,13 @@ import { execCli, type Action, type ActionContext, type Author, type ItemType, t
 import { PRESETS, type Preset } from './presets'
 import { IDLE_MINUTES, MAX_SCRIPTS, plainSecrets, Settings, type Secrets } from './settings'
 export { IDLE_MINUTES, MAX_SCRIPTS } from './settings'
-import type { Egdb, EntityView, Op, Values } from 'egdb-client'
-import { ROOT, STATE_KEYS, Store, type ItemRow, type Inspection, type Landed, type Via } from './store'
+import type { Egdb, EntityView, Op, Value } from 'egdb-client'
+import { STATE_KEYS, type Inspection, type Landed, type Via } from './store'
+import type { EgdbSink } from './egdb'
 import { viewText, type Size, type Who } from './views'
-import { walk, type Graph } from '../shared/walk'
 import { assignedTo, byTouched, changesTo, isListed, LISTED, ofType, runnableScripts, seqOf, type Stamp } from '../shared/reads'
 import { genericKind } from '../shared/kinds'
-import { detailOf, ended, inferredInfoOf, infoOf, itemOf, key, notAnItem, others } from '../shared/model'
+import { detailOf, ended, inferredInfoOf, infoOf, itemOf, key, notAnItem, others, placeOf } from '../shared/model'
 import { legacyValues } from '../shared/legacy'
 import { focusKind, titleKey } from '../shared/views'
 import { inferPasted, inferType, inferUrl } from '../shared/infer'
@@ -138,7 +138,8 @@ function genericType(name: string): ItemType {
 const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'bot'
 
 export interface EngineOptions {
-  store?: Store
+  /** The store: egdb, through the backend's `Egdb` (egdb.ts's `loadStore`). */
+  db: EgdbSink
   secrets?: Secrets
   exec?: Exec
   fetch?: typeof fetch
@@ -154,7 +155,8 @@ export interface EngineOptions {
  * is egdb's: every write says who made it and when.
  */
 export class Engine extends EventEmitter {
-  readonly store: Store
+  /** The store: egdb, read through its cache (`view`) and written as ops (`put`). */
+  readonly db: EgdbSink
   readonly settings: Settings
   readonly exec: Exec
   readonly fetch: typeof fetch
@@ -188,27 +190,41 @@ export class Engine extends EventEmitter {
   /** Who pressed play on each item about to run (`runNow`): its next check is theirs. */
   private pressed = new Map<string, string>()
   private queues = new Map<string, Promise<unknown>>()
+  /** What memory keeps of each script's runs since the app started: how many, its last error, when it is next due. */
+  private scriptRuns = new Map<string, { runs: number; lastError: string | null; nextCheckAt: number | null }>()
 
-  constructor(opts: EngineOptions = {}) {
+  constructor(opts: EngineOptions) {
     super()
-    this.store = opts.store ?? new Store(null, opts.now)
-    this.settings = new Settings(this.store, opts.secrets ?? plainSecrets, opts.dataDir ? join(opts.dataDir, 'settings.json') : null)
+    this.db = opts.db
+    this.settings = new Settings(this.db.settings, opts.secrets ?? plainSecrets, opts.dataDir ? join(opts.dataDir, 'settings.json') : null)
     this.exec = opts.exec ?? execCli
     this.fetch = opts.fetch ?? fetch
     this.now = opts.now ?? Date.now
     this.dataDir = opts.dataDir ?? join(tmpdir(), 'workflows')
     this.files = new Files(join(this.dataDir, 'files'))
-    for (const r of [...this.store.ofType('bot'), ...this.store.ofType('script')]) {
-      const seen = r.params.last_seen && typeof r.params.last_seen === 'object' ? (r.params.last_seen as Record<string, number>) : {}
-      this.marks.set(r.id, new Map(Object.entries(seen).map(([item, at]) => [item, { pos: null, at: Number(at) }])))
+    // An older build's marks (`last_seen`), read once.
+    for (const id of [...this.ofType('bot'), ...this.ofType('script')]) {
+      const last = this.cached().get(id)?.values?.last_seen
+      const seen = last && typeof last === 'object' && !Array.isArray(last) ? (last as Record<string, number>) : {}
+      this.marks.set(id, new Map(Object.entries(seen).map(([item, at]) => [item, { pos: null, at: Number(at) }])))
     }
   }
 
-  /** What the engine reads from: egdb-client's cache, which holds everything and follows the change feed. */
+  /** egdb-client's cache, which holds everything and follows the change feed. */
   get egdb(): Egdb {
-    const egdb = this.store.egdb
-    if (!egdb) throw new Error('This engine has no egdb to read from: give it a store loaded from egdb (loadStore).')
-    return egdb
+    return this.db.egdb
+  }
+
+  /** The store as the engine reads it now: egdb's cache, with what the batch running has written (`EgdbSink.view`). */
+  private cached(): EntityView {
+    return this.db.view()
+  }
+
+  /** The ids of a type's items, from egdb's cache, with those the batch running has made. */
+  private ofType(type: string): string[] {
+    const view = this.cached()
+    const held = this.db.heldEntities().filter((id) => view.get(id)?.values?.type === type)
+    return [...new Set([...ofType(this.egdb, type).filter((id) => view.get(id)?.values?.type === type), ...held])]
   }
 
   type(name: string): ItemType {
@@ -236,42 +252,91 @@ export class Engine extends EventEmitter {
     while (this.queues.size) await Promise.all(this.queues.values())
   }
 
-  // ---- reads ----
+  // ---- writes: egdb ops, put through the backend's `Egdb` (`EgdbSink.put`), as `by` at `at` ----
 
-  /** A row as the shared item shape, its text filled in by its type. */
-  private toInfo(r: ItemRow): ItemInfo {
-    const type = this.type(r.type)
-    const params = r.params
-    const data = r.data
-    const summary = type.type === 'bot' ? this.title(r.id, params) : type.describe(params)
-    return {
-      id: r.id,
-      parentId: r.parent_id,
-      via: r.parent_id ? (r.via ?? 'comments') : null,
-      owner: this.owner(r.id),
-      type: type.type,
-      params,
-      createdBy: r.created_by,
-      createdAt: r.created_at,
-      closed: this.done(r.id),
-      cancelled: r.cancelled,
-      data,
-      actor: r.created_by,
-      summary,
-      message: r.type === 'topic' ? summary : type.blocking && !r.data && !r.cancelled ? null : r.cancelled ? `Cancelled: ${summary}` : type.said ? type.said(params, data ?? {}) : summary,
-      nextCheckAt: r.next_check_at,
-      runs: r.runs,
-      lastError: r.last_error,
-      pins: this.store.pins(r.id).map((p) => p.id),
-      pinnedIn: this.store.pinnedIn(r.id),
-      comments: this.store.children(r.id, 'comments').length,
-      notes: this.store.children(r.id, 'notes').length,
-      assignees: this.assignees(r.id),
-    }
+  /** An item: its type and values, and the link to it from where it sits (if anywhere), in its place there. */
+  private putItem(id: string, type: string, params: Record<string, unknown>, place: { parent: string; via: Via; seq: number } | null, by: string, at = this.now()): void {
+    const ops: Op[] = [{ set: { entity: id, key: 'type', value: type } }]
+    for (const [key, value] of Object.entries(params)) if (value !== undefined && value !== null) ops.push({ set: { entity: id, key, value: value as Value } })
+    if (place) ops.push({ link: { source: place.parent, destination: id, link_type: place.via, sort: { explicit: place.seq } } })
+    this.db.put(ops, by, at)
   }
 
-  private row(id: string): ItemRow | undefined {
-    return this.store.items.get(id)
+  /** Values on an entity, those that changed (null, or undefined, clears one). */
+  private putValues(id: string, values: Record<string, unknown>, by: string, at = this.now()): void {
+    const now = this.cached().get(id)?.values ?? {}
+    const ops: Op[] = Object.entries(values)
+      .filter(([k, v]) => JSON.stringify(now[k] ?? null) !== JSON.stringify(v ?? null))
+      .map(([key, v]) => ({ set: { entity: id, key, value: (v ?? null) as Value } }))
+    this.db.put(ops, by, at)
+  }
+
+  /** The next place in an item's comments and notes: after the last. */
+  private nextSeq(parentId: string): number {
+    const links = (['comments', 'notes'] as const).flatMap((v) => this.cached().get(parentId)?.links[key([v, 'outbound'])] ?? [])
+    return Math.max(0, ...links.map((l) => l.sort)) + 1
+  }
+
+  /**
+   * Moves an item into another (null: into none), at its end, by `via`: the links it sits by are removed (egdb keeps
+   * that they were) and one from where it goes is added. Who made it, and when, stay.
+   */
+  private putMove(id: string, to: string | null, via: Via, by: string, at = this.now()): void {
+    const place = placeOf(this.cached(), id)
+    if (place?.parent === to && place?.via === via) return
+    if (!place && to === null) return
+    const links = this.cached().get(id)?.links ?? {}
+    const from = (['comments', 'notes'] as const).flatMap((v) => (links[key([v, 'inbound'])] ?? []).map((l) => ({ source: l.source, via: v })))
+    this.db.put(
+      [
+        ...from.map((f): Op => ({ link: { source: f.source, destination: id, link_type: f.via, sort: 'removed' } })),
+        ...(to ? [{ link: { source: to, destination: id, link_type: via, sort: { explicit: this.nextSeq(to) } } }] : []),
+      ],
+      by,
+      at,
+    )
+  }
+
+  /** Gives an item to an owner (an `owns` link to it, sorted by when), taking it from whoever owned it; null: nobody. */
+  private putOwner(itemId: string, owner: string | null, by: string, at = this.now()): void {
+    const had = others(this.cached(), itemId, ['owns', 'inbound'])
+    if (owner !== null && had.length === 1 && had[0] === owner) return
+    this.db.put(
+      [
+        ...had.filter((o) => o !== owner).map((o): Op => ({ link: { source: o, destination: itemId, link_type: 'owns', sort: 'removed' } })),
+        ...(owner && !had.includes(owner) ? [{ link: { source: owner, destination: itemId, link_type: 'owns', sort: { explicit: at } } }] : []),
+      ],
+      by,
+      at,
+    )
+  }
+
+  /** Assigns an item (an `assignees` link from it, sorted by when), or takes it off someone (the link removed). */
+  private putAssigned(itemId: string, to: string, on: boolean, by: string, at = this.now()): void {
+    this.db.put([{ link: { source: itemId, destination: to, link_type: 'assignees', sort: on ? { explicit: at } : 'removed' } }], by, at)
+  }
+
+  /** Pins an item to another (a `pins` link), or unpins it. Pinning one twice, or to itself, does nothing. */
+  private putPin(from: string, id: string, on: boolean, by: string, at = this.now()): void {
+    const pinned = others(this.cached(), from, ['pins', 'outbound']).includes(id)
+    if (on ? id === from || pinned : !pinned) return
+    this.db.put([{ link: { source: from, destination: id, link_type: 'pins', sort: on ? { explicit: at } : 'removed' } }], by, at)
+  }
+
+  /** What memory keeps of a script's runs. */
+  private ran(id: string): { runs: number; lastError: string | null; nextCheckAt: number | null } {
+    const had = this.scriptRuns.get(id)
+    if (had) return had
+    const fresh = { runs: 0, lastError: null, nextCheckAt: null }
+    this.scriptRuns.set(id, fresh)
+    return fresh
+  }
+
+  // ---- reads ----
+
+  /** An item, as the engine reads it (`info`); undefined for an id no item has. */
+  private row(id: string): ItemInfo | undefined {
+    return this.info(id) ?? undefined
   }
 
   /**
@@ -282,18 +347,18 @@ export class Engine extends EventEmitter {
     const base = infoOf(view, id)
     if (!base) return null
     // What memory keeps of a script's runs (not in the store).
-    const mem = this.row(id)
-    return { ...base, nextCheckAt: mem?.next_check_at ?? null, runs: mem?.runs ?? 0, lastError: mem?.last_error ?? null }
+    const mem = this.scriptRuns.get(id)
+    return { ...base, nextCheckAt: mem?.nextCheckAt ?? null, runs: mem?.runs ?? 0, lastError: mem?.lastError ?? null }
   }
 
   /** An item, read from egdb's cache (`infoIn`). */
   info(id: string): ItemInfo | null {
-    return this.infoIn(this.egdb.view(), id)
+    return this.infoIn(this.cached(), id)
   }
 
   /** The comments in an item (its chat), oldest first; only the open blockers among them with `open`. From egdb's cache. */
   children(itemId: string, open = false): ItemInfo[] {
-    const view = this.egdb.view()
+    const view = this.cached()
     return others(view, itemId, ['comments', 'outbound'])
       .flatMap((k) => this.infoIn(view, k) ?? [])
       .filter((i) => !open || (!ended(view.get(i.id)?.values) && this.blocking(i.type)))
@@ -301,7 +366,7 @@ export class Engine extends EventEmitter {
 
   /** The notes in an item (its tree's first level), oldest first. From egdb's cache. */
   notes(itemId: string): ItemInfo[] {
-    const view = this.egdb.view()
+    const view = this.cached()
     return others(view, itemId, ['notes', 'outbound']).flatMap((k) => this.infoIn(view, k) ?? [])
   }
 
@@ -323,10 +388,10 @@ export class Engine extends EventEmitter {
   }
 
   /**
-   * Whether an item other than a topic is closed, from its row: `open: false`. A topic's `open` is only whether the
+   * Whether an item other than a topic is closed: `open: false`. A topic's `open` is only whether the
    * notes draw it as a checkbox.
    */
-  private ended(r: ItemRow): boolean {
+  private ended(r: Pick<ItemInfo, 'type' | 'params'>): boolean {
     return r.type !== 'topic' && r.params.open === false
   }
 
@@ -342,7 +407,7 @@ export class Engine extends EventEmitter {
 
   /** Who owns an item (its `owns` link), or null. */
   owner(itemId: string): string | null {
-    return this.store.owner(itemId)?.owner ?? null
+    return others(this.cached(), itemId, ['owns', 'inbound'])[0] ?? null
   }
 
   /** Who a new item is owned by: the person who made it; else the owner of what it is in; else the owner of the bot that made it. */
@@ -361,20 +426,20 @@ export class Engine extends EventEmitter {
     if (!this.row(itemId)) throw new Error(`No item ${itemId}.`)
     const isType = owner !== null && this.itemTypes.some((t) => t.type === owner)
     const to = owner === null ? null : isType ? owner : this.resolveAssignee(owner)
-    this.store.setOwner(itemId, to, actor, this.now())
+    this.putOwner(itemId, to, actor)
     this.emit('change')
   }
 
   /** What someone owns: their tasks (topics they are to close out), and bots and scripts that last. */
   ownedBy(owner: string): string[] {
-    return this.store.owned(owner).filter((id) => this.row(id) && !this.isClosed(id))
+    return others(this.cached(), owner, ['owns', 'outbound']).filter((id) => this.row(id) && !this.isClosed(id))
   }
 
   /** The open scripts an item type owns: offered in the right pane of every item of that type. */
   typeScripts(type: string): ItemInfo[] {
-    return this.store.owned(type).flatMap((id) => {
+    return others(this.cached(), type, ['owns', 'outbound']).flatMap((id) => {
       const r = this.row(id)
-      return r?.type === 'script' && !this.ended(r) ? [this.toInfo(r)] : []
+      return r?.type === 'script' && !this.ended(r) ? [r] : []
     })
   }
 
@@ -383,24 +448,12 @@ export class Engine extends EventEmitter {
    * on (a walk along `owns` links, through bots). Anyone else's, or nobody's, run only when pressed.
    */
   runnableScripts(): Set<string> {
-    return runnableScripts(this.egdb.view(), this.me())
-  }
-
-  /** The store as egdb's walk reads it (shared/walk.ts): each item's values, and where its `notes` and `owns` links go. */
-  graph(): Graph {
-    return {
-      values: (id) => {
-        const r = this.row(id)
-        return r ? ({ ...r.params, type: r.type } as Values) : undefined
-      },
-      out: (id, linkType) =>
-        linkType === 'owns' ? this.store.owned(id) : linkType === 'notes' || linkType === 'comments' ? this.store.children(id, linkType).map((r) => r.id) : [],
-    }
+    return runnableScripts(this.cached(), this.me())
   }
 
   /** Who an item is assigned to: its `assignees` links, the earliest first. */
   assignees(itemId: string): string[] {
-    return this.store.assignees(itemId)
+    return others(this.cached(), itemId, ['assignees', 'outbound'])
   }
 
   /** An item as the lists read it, from egdb's cache (the shared model's `itemOf`), with the bot running on it now. */
@@ -411,7 +464,7 @@ export class Engine extends EventEmitter {
 
   /** The item with this id as the lists read it (a topic, or anything else someone may have), or null; `withYou` for `viewer`. From egdb's cache. */
   get(id: string, viewer = this.me()): Item | null {
-    return this.itemIn(this.egdb.view(), id, viewer)
+    return this.itemIn(this.cached(), id, viewer)
   }
 
   private must(id: string, viewer = this.me()): Item {
@@ -422,7 +475,7 @@ export class Engine extends EventEmitter {
 
   /** What the lists show, as `viewer` sees them (shared/reads.ts `LISTED`, from egdb's cache): the most recently touched first. */
   listed(viewer = this.me()): Item[] {
-    const view = this.egdb.view()
+    const view = this.cached()
     return this.egdb
       .findLoaded(LISTED)
       .filter((id) => isListed(view, id))
@@ -435,10 +488,10 @@ export class Engine extends EventEmitter {
     const scripts = this
       .rowsOf('script')
       .filter((r) => !this.ended(r) && (r.params.name || this.assignedTo(r.id).length))
-      .map((r) => ({ id: r.id, named: !!r.params.name, name: String(r.params.name ?? r.params.description ?? 'Script'), wakesAt: r.next_check_at, running: this.checking.has(r.id) }))
+      .map((r) => ({ id: r.id, named: !!r.params.name, name: String(r.params.name ?? r.params.description ?? 'Script'), wakesAt: r.nextCheckAt, running: this.checking.has(r.id) }))
     const running = Object.fromEntries([...this.running.values()].flatMap((run) => run.itemIds.map((i) => [i, run.agentId] as const)))
     const scriptRuns = Object.fromEntries(
-      this.rowsOf('script').map((r) => [r.id, { runs: r.runs, lastError: r.last_error, nextCheckAt: r.next_check_at }] as const),
+      this.rowsOf('script').map((r) => [r.id, { runs: r.runs, lastError: r.lastError, nextCheckAt: r.nextCheckAt }] as const),
     )
     return {
       me: this.user(viewer) ?? { id: viewer, name: viewer }, bots: this.agents(), users: this.users(), recentAssignees: this.recentAssignees(viewer), scripts,
@@ -448,7 +501,7 @@ export class Engine extends EventEmitter {
 
   /** Whoever `viewer` gave the tasks they have now, the most recently first. */
   private recentAssignees(viewer: string): string[] {
-    const view = this.egdb.view()
+    const view = this.cached()
     const given = this.egdb
       .findLoaded({ not_null: { key: 'type' } })
       .flatMap((id) => view.get(id)?.links[key(['assignees', 'outbound'])] ?? [])
@@ -467,7 +520,7 @@ export class Engine extends EventEmitter {
 
   /** Any item, with what its views need (the shared model's `detailOf`); an id no item has, as what it looks like. */
   itemInfoDetail(id: string, viewer = this.me()): ItemInfoDetail | null {
-    const view = this.egdb.view()
+    const view = this.cached()
     const bot = [...this.running.values()].find((run) => run.itemIds.includes(id))?.agentId ?? null
     const d = detailOf(view, id, viewer, (i) => this.infoIn(view, i), bot)
     if (d) return { ...d, typeScripts: this.typeScripts(d.info.type) }
@@ -478,7 +531,7 @@ export class Engine extends EventEmitter {
   /** An item as egdb holds it: its values and links, and who made it and when. */
   /** An item as egdb holds it, with the type it looks like (`inferType`), for the debug view to offer. */
   async inspect(id: string): Promise<Inspection> {
-    const it = await this.store.inspect(id)
+    const it = await this.db.inspect(id)
     const got = inferType(id, it.values)
     return { ...it, inferred: got && this.typeOrNull(got.type) ? got.type : null }
   }
@@ -490,7 +543,7 @@ export class Engine extends EventEmitter {
    * unless someone else has changed it (or what sits in it) since.
    */
   next(skip: string[] = [], viewer = this.me(), later: string[] = [], viewed: Record<string, number> = {}): string | null {
-    const view = this.egdb.view()
+    const view = this.cached()
     const stale = (id: string) => id in viewed && !changesTo(view, id).some((c) => c.author !== viewer && c.timestamp > viewed[id])
     const open = this.assignedTo(viewer)
       .flatMap((id) => this.get(id, viewer) ?? [])
@@ -510,7 +563,7 @@ export class Engine extends EventEmitter {
     if (row.type !== 'topic') return this.setValue(itemId, titleKey(row.type), t || null, actor)
     if (!t || this.must(itemId).title === t) return
     const rest = String(this.row(itemId)!.params.text ?? '').split('\n').slice(1)
-    this.store.setParams(itemId, { ...this.row(itemId)!.params, text: [t, ...rest].join('\n') }, actor, this.now())
+    this.putValues(itemId, { text: [t, ...rest].join('\n') }, actor)
     this.emit('change')
   }
 
@@ -548,9 +601,8 @@ export class Engine extends EventEmitter {
     if (key === 'open' && row.type !== 'topic' && value === false && !this.isClosed(id)) return this.close(id, { actor })
     if (key === 'open' && row.type !== 'topic' && value === true && this.isClosed(id)) return this.reopen(id, actor)
     // Duck typed: any key, any value. A type's params are advice, not a check.
-    const next = { ...row.params, [key]: value ?? undefined }
     if (JSON.stringify(row.params[key] ?? null) === JSON.stringify(value ?? null)) return
-    this.store.setParams(id, Object.fromEntries(Object.entries(next).filter(([, v]) => v !== undefined)), actor, this.now())
+    this.putValues(id, { [key]: value ?? null }, actor)
     this.emit('change')
   }
 
@@ -562,7 +614,7 @@ export class Engine extends EventEmitter {
     const row = this.row(id)
     if (!row) throw new Error(`No item ${id}.`)
     if ((row.params.open ?? null) === open) return
-    this.store.setOpen(id, open, actor, this.now())
+    this.putValues(id, { open }, actor)
     this.emit('change')
   }
 
@@ -570,10 +622,9 @@ export class Engine extends EventEmitter {
 
   /** Every person, the first made first. */
   users(): User[] {
-    return this.store
-      .ofType('user')
+    return this.rowsOf('user')
       .filter((r) => !this.ended(r))
-      .sort((a, b) => a.created_at - b.created_at)
+      .sort((a, b) => a.createdAt - b.createdAt)
       .map((r) => this.user(r.id)!)
   }
 
@@ -590,14 +641,14 @@ export class Engine extends EventEmitter {
 
   /** Who the engine acts as when nobody says: the first person, else NOBODY. The app always says. */
   me(): string {
-    return this.store.ofType('user').find((r) => !this.ended(r))?.id ?? NOBODY
+    return this.rowsOf('user').sort((a, b) => a.createdAt - b.createdAt).find((r) => !this.ended(r))?.id ?? NOBODY
   }
 
   /** Adds a person (or names one anew). Their username is their id, and stays. */
   async saveUser(username: string, name = '', actor = this.me()): Promise<User> {
     const id = username.trim().toLowerCase()
     if (this.user(id)) {
-      if (name.trim() && name.trim() !== this.user(id)!.name) this.store.setParams(id, { ...this.row(id)!.params, name: name.trim() }, actor, this.now())
+      if (name.trim() && name.trim() !== this.user(id)!.name) this.putValues(id, { name: name.trim() }, actor)
       this.emit('change')
       return this.user(id)!
     }
@@ -620,10 +671,10 @@ export class Engine extends EventEmitter {
     if (this.user(r.toLowerCase())) return r.toLowerCase()
     const kind = this.row(ref.trim())?.type
     if (kind === 'script' || kind === 'bot') return ref.trim()
-    const named = (x: ItemRow) => String(x.params.name ?? '').toLowerCase() === r.toLowerCase()
-    // A name the open ones have first; else a closed one's. From the store, not egdb's cache: an update names a script it
-    // makes in the same batch, which the cache has not been given yet (until writes go through egdb: step 5).
-    const all = [...this.store.ofType('bot'), ...this.store.ofType('script')].filter(named)
+    const named = (x: ItemInfo) => String(x.params.name ?? '').toLowerCase() === r.toLowerCase()
+    // A name the open ones have first; else a closed one's. With what the batch running made: an update names a script
+    // it makes in the same batch.
+    const all = [...this.rowsOf('bot'), ...this.rowsOf('script')].filter(named)
     return (all.find((x) => !this.ended(x)) ?? all[0])?.id ?? null
   }
 
@@ -645,10 +696,10 @@ export class Engine extends EventEmitter {
     // Not with `own` false (Ctrl+U in the window): that only sets or unsets the assignee.
     const r = this.row(itemId)!
     if (own && on && r.type === 'topic' && !this.owner(itemId)) {
-      const owner = this.ownerFor(actor, r.parent_id)
-      if (owner) this.store.setOwner(itemId, owner, actor, this.now())
+      const owner = this.ownerFor(actor, r.parentId)
+      if (owner) this.putOwner(itemId, owner, actor)
     }
-    this.store.setAssigned(itemId, to, on, actor, this.now())
+    this.putAssigned(itemId, to, on, actor)
     for (const run of this.running.values()) if (run.id === runId) run.assigned.add(itemId)
     this.emit('change')
   }
@@ -665,11 +716,8 @@ export class Engine extends EventEmitter {
 
   /** A bot's settings: its params (egdb keeps every value they had). A script's too, where both run alike. */
   private agentParams(id: string): Record<string, unknown> {
-    const v = this.store.egdb?.view().get(id)?.values
-    if (v) return v.type === 'bot' || v.type === 'script' ? (legacyValues(v as Record<string, unknown>) as Record<string, unknown>) : {}
-    // Made in the batch still being written (not in the cache yet).
-    const r = this.row(id)
-    return r?.type === 'bot' || r?.type === 'script' ? r.params : {}
+    const v = this.cached().get(id)?.values
+    return v && (v.type === 'bot' || v.type === 'script') ? (legacyValues(v as Record<string, unknown>) as Record<string, unknown>) : {}
   }
 
   private agentName(id: string): string {
@@ -692,17 +740,17 @@ export class Engine extends EventEmitter {
 
   /** The open items assigned to someone (their `assignees` links, followed backwards), the longest held first. */
   assignedTo(assignee: string): string[] {
-    return assignedTo(this.egdb.view(), assignee).map((a) => a.item)
+    return assignedTo(this.cached(), assignee).map((a) => a.item)
   }
 
-  /** The ids of a type's items, from egdb's cache, as the store's rows (the store goes with step 5 of the reads plan). */
-  private rowsOf(type: string): ItemRow[] {
-    return ofType(this.egdb, type).flatMap((id) => this.row(id) ?? [])
+  /** A type's items, from egdb's cache (`ofType`). */
+  private rowsOf(type: string): ItemInfo[] {
+    return this.ofType(type).flatMap((id) => this.row(id) ?? [])
   }
 
   /** Now in the branch's order, for a bot or script that runs on an item now: what comes after is new to it. */
   private markNow(at = this.now()): Mark {
-    const { seq, landed } = this.store.position()
+    const { seq, landed } = this.db.position()
     const pos = { seq, settled: false }
     // What was written before now but has not landed yet is not new: once it lands, it is before the mark.
     const ready = landed.then((s) => {
@@ -727,7 +775,7 @@ export class Engine extends EventEmitter {
       folder: p.folder ? String(p.folder) : join(this.dataDir, 'bots', `${slug(name)}-${id.slice(0, 8)}`),
       sessionId: (p.session_id as string) ?? null,
       lastRun: this.lastRuns.get(id) ?? null,
-      createdAt: r.created_at,
+      createdAt: r.createdAt,
       deleted: this.ended(r),
       runId: this.running.get(id)?.id ?? null,
       wakesAt: this.ended(r) ? null : (this.due(id)?.at ?? null),
@@ -741,7 +789,7 @@ export class Engine extends EventEmitter {
   agents(): Agent[] {
     return this.rowsOf('bot')
       .filter((r) => !this.ended(r))
-      .sort((a, b) => a.created_at - b.created_at)
+      .sort((a, b) => a.createdAt - b.createdAt)
       .map((r) => this.agent(r.id)!)
   }
 
@@ -773,7 +821,7 @@ export class Engine extends EventEmitter {
     if (!this.agent(a.id) || this.agent(a.id)!.deleted) throw new Error(`No bot ${a.id}.`)
     const changed = Object.fromEntries(Object.entries(params).filter(([k, v]) => String(now[k] ?? '') !== String(v ?? '')))
     if (Object.keys(changed).length) {
-      this.store.setParams(a.id, { ...this.row(a.id)!.params, ...changed }, actor, this.now())
+      this.putValues(a.id, changed, actor)
       this.emit('change')
     }
     return a.id
@@ -816,7 +864,7 @@ export class Engine extends EventEmitter {
     const self = this.row(agentId)?.type === 'bot' ? [`bot:${agentId}`] : [agentId, 'script']
     const cycle = this.cycleMinutes(agentId) * MINUTE
     let next: { item: string; at: number } | null = null
-    const view = this.egdb.view()
+    const view = this.cached()
     const queue = assignedTo(view, agentId)
     const held = queue.map((a) => a.item)
     for (const { item: itemId, given } of queue) {
@@ -869,7 +917,7 @@ export class Engine extends EventEmitter {
     // (a topic showing its notes, with its tree), but a chat as its pill: its history is long, and get_item reads it.
     const pins = own
       ? []
-      : (this.egdb.view().get(itemId)?.links[key(['pins', 'outbound'])] ?? [])
+      : (this.cached().get(itemId)?.links[key(['pins', 'outbound'])] ?? [])
           .map((l) => ({ id: l.destination, at: l.event?.timestamp ?? Number(l.sort ?? 0) }))
           .filter((p) => first || p.at >= mark.at)
           .flatMap((p) => {
@@ -895,15 +943,15 @@ export class Engine extends EventEmitter {
   async recap(agentId: string, limit = 40): Promise<string | null> {
     const actor = `bot:${agentId}`
     const [did, given] = await Promise.all([
-      this.store.log({ authors: [actor], limit: limit * 2 }),
-      this.store.log({ entities: [agentId], keys: ['assignees', 'assigned_to'], limit }),
+      this.db.log({ authors: [actor], limit: limit * 2 }),
+      this.db.log({ entities: [agentId], keys: ['assignees', 'assigned_to'], limit }),
     ])
     const name = (id: string | null): string => {
       const r = id ? this.row(id) : undefined
       if (!id || !r) return String(id)
       if (r.type === 'user') return `@${this.actorName(id)}`
       if ((r.type === 'topic' && (this.owner(id) || this.assignees(id).length)) || r.type === 'bot' || r.type === 'script') return `"${this.title(id, r.params)}" [${id}]`
-      return `a ${r.type} [${id}]${r.parent_id ? ` in ${name(r.parent_id)}` : ''}`
+      return `a ${r.type} [${id}]${r.parentId ? ` in ${name(r.parentId)}` : ''}`
     }
     const brief = (v: unknown) => {
       const t = (typeof v === 'string' ? v : JSON.stringify(v)).replace(/\s+/g, ' ')
@@ -941,7 +989,7 @@ export class Engine extends EventEmitter {
 
   /** When, and by whom, each item in an item (its comments and notes) was put there: the event of its link, from egdb. */
   private addedIn(itemId: string): Map<string, Stamp> {
-    const record = this.egdb.view().get(itemId)
+    const record = this.cached().get(itemId)
     const out = new Map<string, Stamp>()
     for (const via of ['comments', 'notes'] as const)
       for (const l of record?.links[`${via}\u0000outbound`] ?? []) out.set(l.destination, l.event ?? { seq: 0, timestamp: l.sort, author: '' })
@@ -1069,7 +1117,7 @@ export class Engine extends EventEmitter {
     }
     // What came before the run started has landed, so what is new since is known.
     await run.mark.ready
-    this.store.batch(() => {
+    this.db.batch(() => {
       // A failure is said in each task the bot has, which go back to their owners.
       const failed = (itemId: string, why: string) => {
         if (this.isClosed(itemId) || !this.assignees(itemId).includes(agentId)) return
@@ -1093,7 +1141,7 @@ export class Engine extends EventEmitter {
       // it to), and wakes again for it. What the run itself did (its own assign calls) is not news to it.
       const mark = run.mark
       const givenAgain = (itemId: string) => {
-        const given = assignedTo(this.egdb.view(), agentId).find((a) => a.item === itemId)?.given
+        const given = assignedTo(this.cached(), agentId).find((a) => a.item === itemId)?.given
         return !!given && given.author !== actor && after(given, mark)
       }
       const heard = (itemId: string) => givenAgain(itemId) || this.heardFrom(itemId, mark)
@@ -1205,16 +1253,12 @@ export class Engine extends EventEmitter {
    * owner of the bot that made it. Answers the ids added.
    */
   add(parentId: string | null, specs: ItemSpec[], createdBy: string, via: Via = 'comments'): string[] {
-    return this.store.batch(() => this.addNow(parentId, specs, createdBy, parentId, via))
+    return this.db.batch(() => this.addNow(parentId, specs, createdBy, parentId, via))
   }
 
   /** Adds one plain item with an id of its own choosing (a URL), in no item. */
   private addAs(id: string, spec: ItemSpec, createdBy: string): void {
-    const at = this.now()
-    this.store.insertItem({
-      id, parent_id: null, via: null, seq: this.store.nextSeq(null), type: spec.type, params: this.prepare([spec], 'human')[0].params, created_by: createdBy, created_at: at,
-      cancelled: false, data: null, memo: null, next_check_at: null, last_error: null, runs: 0, added_n: 0,
-    })
+    this.putItem(id, spec.type, this.prepare([spec], 'human')[0].params, null, createdBy)
   }
 
   private addNow(parentId: string | null, specs: ItemSpec[], createdBy: string, pinTo = parentId, via: Via = 'comments'): string[] {
@@ -1227,7 +1271,7 @@ export class Engine extends EventEmitter {
     // So was a person whose username is taken.
     specs = specs.filter((s) => !keyed(s) && !(s.id && this.row(s.id)) && !(s.type === 'user' && this.row(String(s.params.username))))
     const ids: string[] = []
-    const seq = this.store.nextSeq(parentId)
+    const seq = parentId ? this.nextSeq(parentId) : 0
     const at = this.now()
     specs.forEach((spec, i) => {
       const type = this.type(spec.type)
@@ -1236,17 +1280,14 @@ export class Engine extends EventEmitter {
       ids.push(id)
       const { assignees, comments, notes, detached: _d, ...params } = spec.params
       const topic = spec.type === 'topic'
-      this.store.insertItem({
-        id, parent_id: parentId, via: parentId ? via : null, seq: seq + i, type: spec.type, params, created_by: createdBy, created_at: at,
-        cancelled: false, data: null, memo: null, next_check_at: null, last_error: null, runs: 0, added_n: 0,
-      })
+      this.putItem(id, spec.type, params, parentId ? { parent: parentId, via, seq: seq + i } : null, createdBy, at)
       // A topic given to someone as it is made is a task: owned (by whoever is to close it out) and theirs to action.
       // Anything else a person or a bot may own (a bot, a script) is owned as it is made. A topic given to nobody (a
       // comment, a note) is owned by nobody.
       const given = topic && Array.isArray(assignees) && assignees.length && !spec.bare ? (assignees as string[]) : []
       if (!spec.bare && (topic ? given.length > 0 : OWNED.includes(spec.type))) {
         const owner = this.ownerFor(createdBy, parentId)
-        if (owner) this.store.setOwner(id, owner, createdBy, at)
+        if (owner) this.putOwner(id, owner, createdBy, at)
       }
       if (topic) {
         if (Array.isArray(comments) && comments.length) this.addNow(id, comments as ItemSpec[], createdBy, id, 'comments')
@@ -1254,7 +1295,7 @@ export class Engine extends EventEmitter {
         for (const a of given) this.setAssignee(id, a, true, createdBy)
       }
       // A task made in another topic's comments is pinned to it (a subtask), as is anything added with `pin`.
-      if (pinTo && (spec.pin || (given.length > 0 && via === 'comments' && this.row(pinTo)?.type === 'topic'))) this.store.pin(pinTo, id, createdBy, at)
+      if (pinTo && (spec.pin || (given.length > 0 && via === 'comments' && this.row(pinTo)?.type === 'topic'))) this.putPin(pinTo, id, true, createdBy, at)
     })
     // Whatever a topic's text links to is pulled in, as an item whose id is its URL (a Slack message or channel, or a
     // link), in no topic: made the first time, so `[url]()` (or the URL itself) opens it. It shows in no chat; pin it
@@ -1283,12 +1324,12 @@ export class Engine extends EventEmitter {
   private scriptItem(id: string | null | undefined): Record<string, unknown> | null {
     const r = id ? this.row(id) : null
     if (!r) return null
-    return { id: r.id, type: r.type, title: this.title(r.id, r.params), values: r.params, owner: this.owner(r.id), assignees: this.assignees(r.id), parentId: r.parent_id, closed: this.isClosed(r.id) }
+    return { id: r.id, type: r.type, title: this.title(r.id, r.params), values: r.params, owner: this.owner(r.id), assignees: this.assignees(r.id), parentId: r.parentId, closed: this.isClosed(r.id) }
   }
 
   /** Writes one param of an item: for the app's own bookkeeping, such as a bot's session and last run. */
   private setParam(itemId: string, key: string, value: unknown, by: string): void {
-    this.store.setParams(itemId, { ...this.row(itemId)!.params, [key]: value }, by, this.now())
+    this.putValues(itemId, { [key]: value }, by)
   }
 
   // ---- people ----
@@ -1334,7 +1375,7 @@ export class Engine extends EventEmitter {
     const specs = this.prepare(preset.build(text), 'human')
     if (commentId && specs.length) specs[0] = { ...specs[0], id: commentId }
     if (!specs.length && !to.length) throw new Error('Nothing to send.')
-    this.store.batch(() => {
+    this.db.batch(() => {
       if (specs.length) this.add(itemId, specs, actor)
       for (const a of to) this.setAssignee(itemId, a, true, actor)
       // Handing it on takes it off whoever sent it.
@@ -1394,13 +1435,13 @@ export class Engine extends EventEmitter {
     for (const o of rest) if (isSet(o) || KNOWN_LINKS.includes(o.link.link_type)) for (const e of touched(o)) if (!this.row(e) && !made.has(e) && !this.holder(e) && !this.itemTypes.some((t) => t.type === e)) throw new Error(`No item ${e}.`)
     const ids: string[] = []
     const at = () => this.now()
-    const { landed } = this.store.landing(() => this.store.batch(() => {
+    const { landed } = this.db.landing(() => this.db.batch(() => {
       for (const [id, m] of made) {
         if (m.parent && !this.row(m.parent) && !made.has(m.parent)) throw new Error(`No item ${m.parent}.`)
         // An item whose id is its address (a link, a Slack message…), as a paste or a pulled-in URL makes it.
         if (/^https?:\/\//.test(id)) {
           this.addAs(id, { type: m.type as ItemSpec['type'], params: m.params }, actor)
-          if (m.parent) this.store.move(id, m.parent, m.via, actor, at())
+          if (m.parent) this.putMove(id, m.parent, m.via, actor, at())
           ids.push(id)
           continue
         }
@@ -1410,30 +1451,22 @@ export class Engine extends EventEmitter {
       for (const o of rest) {
         if (isSet(o)) {
           const { entity: id, key, value } = o.set
-          const row = this.row(id)!
-          if (key === 'type' && value === null) this.store.archive(id, actor, at())
-          else if (key === 'type') this.store.setType(id, String(value), actor, at())
-          else if (key === 'open') this.store.setOpen(id, value === true || value === false ? value : null, actor, at())
-          else if (JSON.stringify(row.params[key] ?? null) !== JSON.stringify(value ?? null)) {
-            const params = { ...row.params, [key]: value }
-            if (value === null) delete params[key]
-            this.store.setParams(id, params, actor, at())
-          }
+          // Archiving (a `type` cleared) is the value cleared: egdb keeps the old one, and it is no item now.
+          this.putValues(id, { [key]: value }, actor, at())
           continue
         }
         const { source, destination, link_type: type, sort } = o.link
         const off = sort === 'removed'
         if (type === 'comments' || type === 'notes') {
-          const row = this.row(destination)!
-          if (!off) this.store.move(destination, source, type, actor, at())
-          else if (row.parent_id === source) this.store.move(destination, null, type, actor, at())
+          if (!off) this.putMove(destination, source, type, actor, at())
+          else if (this.row(destination)?.parentId === source) this.putMove(destination, null, type, actor, at())
         } else if (type === 'assignees') this.setAssignee(source, off ? destination : this.resolveAssignee(destination), !off, actor)
         else if (type === 'owns') {
-          if (!off) this.store.setOwner(destination, source, actor, at())
-          else if (this.owner(destination) === source) this.store.setOwner(destination, null, actor, at())
-        } else if (type !== 'pins') this.store.rawLink(source, destination, type, off, actor, at())
-        else if (off) this.store.unpin(source, destination, actor, at())
-        else if (source !== destination) this.store.pin(source, destination, actor, at())
+          if (!off) this.putOwner(destination, source, actor, at())
+          else if (this.owner(destination) === source) this.putOwner(destination, null, actor, at())
+        } else if (type === 'pins') {
+          if (source !== destination) this.putPin(source, destination, !off, actor, at())
+        } else this.db.put([{ link: { source, destination, link_type: type, sort: off ? 'removed' : { explicit: at() } } }], actor, at())
       }
     }))
     this.emit('change')
@@ -1443,15 +1476,14 @@ export class Engine extends EventEmitter {
 
   /**
    * Undoes the actor's newest change, if it is the one that landed at `seq` (`writeLanding`): egdb takes its events off
-   * (only the actor's own, from its last five minutes), and what it touched is read back into memory as egdb now has it.
+   * (only the actor's own, from its last five minutes), and what it touched is read into egdb's cache again.
    * Null: nothing to undo (too old). Refused (thrown) when that is not their newest, or a later change replaced it.
    */
   async undo(seq: number, actor = this.me()): Promise<[number, number] | null> {
-    const undone = await this.store.undo(actor, seq)
-    if (!undone) return null
-    this.store.reload(undone.entities, (type) => !['widget', 'process', 'search', 'approval'].includes(type))
+    const removed = await this.db.undo(actor, seq)
+    if (!removed) return null
     this.emit('change')
-    return undone.removed
+    return removed
   }
 
   // ---- files ----
@@ -1479,16 +1511,16 @@ export class Engine extends EventEmitter {
     const into = 'into' in target ? target.into : null
     const via = ('into' in target && target.via) || 'comments'
     if (into && !this.row(into)) throw new Error(`No item ${into}.`)
-    const id = this.store.batch(() => {
+    const id = this.db.batch(() => {
       if (!got.id) return this.addNow(into, this.prepare([spec], 'human'), actor, into, via)[0]
       if (!this.row(got.id)) this.addAs(got.id, spec, actor)
       if (!into) return got.id
-      if (this.row(got.id)!.parent_id) return this.addNow(into, this.prepare([{ type: 'topic', params: { text: got.id } }], 'human'), actor, into, via)[0]
-      this.store.move(got.id, into, via, actor, this.now())
+      if (this.row(got.id)!.parentId) return this.addNow(into, this.prepare([{ type: 'topic', params: { text: got.id } }], 'human'), actor, into, via)[0]
+      this.putMove(got.id, into, via, actor)
       return got.id
     })
-    if ('pinTo' in target) this.store.pin(target.pinTo, id, actor, this.now())
-    if ('pinIn' in target) this.store.pin(id, target.pinIn, actor, this.now())
+    if ('pinTo' in target) this.putPin(target.pinTo, id, true, actor)
+    if ('pinIn' in target) this.putPin(id, target.pinIn, true, actor)
     this.emit('change')
     await this.idle()
     return id
@@ -1537,11 +1569,11 @@ export class Engine extends EventEmitter {
     const topics = this.rowsOf('topic')
     const comments = topics.filter((r) => typeof r.params.open !== 'boolean' && this.owner(r.id) && !this.assignees(r.id).length)
     const closed = topics.filter((r) => r.params.open === false && r.via !== 'notes' && (this.owner(r.id) || this.assignees(r.id).length))
-    this.store.batch(() => {
-      for (const r of comments) this.store.setOwner(r.id, null, actor, this.now())
+    this.db.batch(() => {
+      for (const r of comments) this.putOwner(r.id, null, actor)
       for (const r of closed) {
-        for (const a of this.assignees(r.id)) this.store.setAssigned(r.id, a, false, actor, this.now())
-        if (this.owner(r.id)) this.store.setOwner(r.id, null, actor, this.now())
+        for (const a of this.assignees(r.id)) this.putAssigned(r.id, a, false, actor)
+        if (this.owner(r.id)) this.putOwner(r.id, null, actor)
       }
     })
     this.emit('change')
@@ -1557,10 +1589,10 @@ export class Engine extends EventEmitter {
     const row = this.row(itemId)
     if (!row) throw new Error(`No item ${itemId}.`)
     if (!this.done(itemId)) return
-    this.store.batch(() => {
-      if (row.type !== 'topic' && row.params.open === false) this.store.setOpen(itemId, true, actor, this.now())
+    this.db.batch(() => {
+      if (row.type !== 'topic' && row.params.open === false) this.putValues(itemId, { open: true }, actor)
       if (this.isUser(actor)) {
-        if (this.owner(itemId) !== actor) this.store.setOwner(itemId, actor, actor, this.now())
+        if (this.owner(itemId) !== actor) this.putOwner(itemId, actor, actor)
         if (!this.assignees(itemId).includes(actor)) this.setAssignee(itemId, actor, true, actor)
       }
     })
@@ -1575,8 +1607,8 @@ export class Engine extends EventEmitter {
   async pin(itemId: string, itemIds: string[], on = true, actor = this.me()): Promise<void> {
     if (!this.row(itemId)) throw new Error(`No item ${itemId}.`)
     for (const id of itemIds) if (on && !this.row(id)) throw new Error(`No item ${id}.`)
-    this.store.batch(() => {
-      for (const id of itemIds) on ? this.store.pin(itemId, id, actor, this.now()) : this.store.unpin(itemId, id, actor, this.now())
+    this.db.batch(() => {
+      for (const id of itemIds) this.putPin(itemId, id, on, actor)
     })
     this.emit('change')
   }
@@ -1586,7 +1618,7 @@ export class Engine extends EventEmitter {
    * and link, and taking a note out of its parent. Who made it, and when, stay.
    */
   async moveItem(itemId: string, to: string | null, actor = this.me(), via: Via = 'notes'): Promise<void> {
-    this.store.batch(() => this.store.move(itemId, to, via, actor, this.now()))
+    this.putMove(itemId, to, via, actor)
     this.emit('change')
   }
 
@@ -1596,9 +1628,9 @@ export class Engine extends EventEmitter {
    */
   newNotes(title: string, pinTo: string | null, actor = this.me()): string {
     if (pinTo && !this.row(pinTo)) throw new Error(`No item ${pinTo}.`)
-    return this.store.batch(() => {
+    return this.db.batch(() => {
       const [id] = this.addNow(null, [{ type: 'topic', params: { text: title, display: 'notes' } }], actor)
-      if (pinTo) this.store.pin(pinTo, id, actor, this.now())
+      if (pinTo) this.putPin(pinTo, id, true, actor)
       this.emit('change')
       return id
     })
@@ -1627,10 +1659,9 @@ export class Engine extends EventEmitter {
     const got = inferType(id, row?.params ?? {})
     if (!got || !this.typeOrNull(got.type)) throw new Error(`${id} looks like no type.`)
     const params = this.prepare([{ type: got.type as ItemSpec['type'], params: got.params }], 'human')[0].params
-    this.store.batch(() => {
+    this.db.batch(() => {
       if (!row) return this.addAs(id, { type: got.type as ItemSpec['type'], params }, actor)
-      this.store.setType(id, got.type, actor, this.now())
-      this.store.setParams(id, params, actor, this.now())
+      this.putValues(id, { type: got.type, ...params }, actor)
     })
     this.emit('change')
   }
@@ -1651,10 +1682,10 @@ export class Engine extends EventEmitter {
     const row = this.row(itemId)
     if (!row) throw new Error(`No item ${itemId}.`)
     if (this.done(itemId)) return
-    this.store.batch(() => {
+    this.db.batch(() => {
       for (const a of this.assignees(itemId)) this.setAssignee(itemId, a, false, actor)
-      if (this.owner(itemId)) this.store.setOwner(itemId, null, actor, this.now())
-      if (row.type !== 'topic') this.store.setOpen(itemId, false, actor, this.now())
+      if (this.owner(itemId)) this.putOwner(itemId, null, actor)
+      if (row.type !== 'topic') this.putValues(itemId, { open: false }, actor)
     })
     if (row.type === 'bot' && this.running.has(itemId)) this.onCancel(itemId)
     this.emit('change')
@@ -1676,16 +1707,17 @@ export class Engine extends EventEmitter {
     const now = this.now()
     const runnable = this.runnableScripts()
     const open = this.rowsOf('script').filter((r) => !this.ended(r) && runnable.has(r.id))
-    for (const r of open) r.next_check_at = this.due(r.id)?.at ?? null
+    for (const r of open) this.ran(r.id).nextCheckAt = this.due(r.id)?.at ?? null
+    const nextAt = (id: string) => this.ran(id).nextCheckAt
     // Due at the same time: the one given its item first goes first.
-    const view = this.egdb.view()
+    const view = this.cached()
     const given = (id: string) => {
       const g = assignedTo(view, id)[0]?.given
       return g ? seqOf(g) : Infinity
     }
     const due = open
-      .filter((r) => r.next_check_at !== null && r.next_check_at <= now && !this.checking.has(r.id))
-      .sort((a, b) => a.next_check_at! - b.next_check_at! || given(a.id) - given(b.id))
+      .filter((r) => nextAt(r.id) !== null && nextAt(r.id)! <= now && !this.checking.has(r.id))
+      .sort((a, b) => nextAt(a.id)! - nextAt(b.id)! || given(a.id) - given(b.id))
     const room = Math.max(0, Number(this.settings.get('scripts.max_running', MAX_SCRIPTS)) - this.checking.size)
     await Promise.all(due.slice(0, room).map((r) => this.runScriptItem(r.id)))
   }
@@ -1716,37 +1748,38 @@ export class Engine extends EventEmitter {
         ...own,
         id,
         name: own.name ?? own.description ?? null,
-        runs: row.runs,
-        state: row.memo ?? null,
+        runs: this.ran(id).runs,
+        state: this.cached().get(id)?.values?.state ?? null,
         topics: topic ? [{ id: topic, title: this.get(topic)?.title ?? topic }] : [],
         now: new Date(woke).toISOString(),
         trigger: pressed ? 'press' : 'wake',
       }
       let error: string | null = null
       try {
-        const ran = await runScript(String(source ?? ''), context, (name, args) => this.callAction(name, args, { engine: this, author, actor, itemId: row.parent_id ?? id, runId: null }), {
+        const ran = await runScript(String(source ?? ''), context, (name, args) => this.callAction(name, args, { engine: this, author, actor, itemId: row.parentId ?? id, runId: null }), {
           item: this.scriptItem(topic),
           focus: this.scriptItem(given.focus),
         })
         const parsed = scriptResult.safeParse(ran.value)
         if (!parsed.success) throw new Error(`It returned ${JSON.stringify(ran.value)?.slice(0, 200)}, not { messages?, assign?, state? }.`)
         const r = parsed.data ?? {}
-        for (const m of r.messages ?? []) await this.addItems(m.item ?? row.parent_id ?? id, [{ type: 'topic', params: { text: m.text } }], 'script', author)
+        for (const m of r.messages ?? []) await this.addItems(m.item ?? row.parentId ?? id, [{ type: 'topic', params: { text: m.text } }], 'script', author)
         for (const a of r.assign ?? []) {
           const to = new Set(a.to.map((x) => (x === id ? x : this.resolveAssignee(x))))
           const now = this.assignees(a.item)
           for (const x of to) if (!now.includes(x)) await this.assign(a.item, x, true, 'script')
           for (const x of now) if (!to.has(x)) await this.assign(a.item, x, false, 'script')
         }
-        if ('state' in r) this.store.setState(id, r.state, this.now())
+        if ('state' in r) this.db.put([{ set: { entity: id, key: 'state', value: (r.state ?? null) as Value } }], 'system', this.now())
       } catch (e) {
         error = (e as Error).message
       }
-      row.runs++
+      const ran = this.ran(id)
+      ran.runs++
       // By `script`, so saying it is not something happening to it (which would wake it again).
-      if (error && error !== row.last_error) await this.addItems(row.parent_id ?? id, [{ type: 'topic', params: { text: `${this.title(id, row.params)} failed: ${error}` } }], 'script', author)
-      row.last_error = error
-      row.next_check_at = this.due(id)?.at ?? null
+      if (error && error !== ran.lastError) await this.addItems(row.parentId ?? id, [{ type: 'topic', params: { text: `${this.title(id, row.params)} failed: ${error}` } }], 'script', author)
+      ran.lastError = error
+      ran.nextCheckAt = this.due(id)?.at ?? null
       this.emit('change')
       return error
     }).finally(() => this.checking.delete(id))

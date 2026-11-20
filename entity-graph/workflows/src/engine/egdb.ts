@@ -1,16 +1,16 @@
-// The store's home: an egdb server, read and written through egdb-client's
-// `Egdb` (its cache). `loadStore` loads everything into that cache and builds
-// the store from it; `EgdbSink` writes the store's changes through it, in
-// order; and `startEgdb` runs an egdb-server of the backend's own on a file.
+// The store: an egdb server, read and written through egdb-client's `Egdb`
+// (its cache). `loadStore` loads everything into that cache; `EgdbSink` is how
+// the engine reads it (`view`) and writes it (`put`, as ops, in order); and
+// `startEgdb` runs an egdb-server of the backend's own on a file.
 
 import type { LogEntry, LogQuery } from '../shared/types'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { Egdb, EgdbClient, groupKey, UNDO_WINDOW_MS, type LinkPair, type Op, type WriteResult } from 'egdb-client'
-import {
-  itemFromValues, legacyValues, ROOT, Store, type ItemRow, type Inspection, type Landed, type LinkView, type Reloaded, type Sink, type Undone, type Via,
-} from './store'
+import { Egdb, EgdbClient, groupKey, UNDO_WINDOW_MS, viewOf, type EntityRecord, type EntityView, type LinkPair, type Op, type WriteResult } from 'egdb-client'
+import { legacyValues } from '../shared/legacy'
+import { ITEM_TYPES } from './itemTypes'
+import { ROOT, type Inspection, type Landed, type LinkView, type Via } from './store'
 
 const BRANCH_NAME = 'workflows'
 /** The kinds of entity that are not items. */
@@ -39,15 +39,19 @@ export const LOADED_GROUPS = [
   ['assigned_to', 'outbound'],
 ] as const satisfies readonly LinkPair[]
 
-/** The link types an undo reads back, for each entity it touched (this build's: an older build's are read in on load). */
-const RELOAD_LINKS = ['comments', 'notes', 'pins', 'assignees', 'owns'] as const
+/** Writes held while a `batch` runs: each its ops, author and time. */
+interface Held {
+  ops: Op[]
+  author: string
+  at: number
+}
 
 /**
- * Where the store's changes go: egdb-client's `Egdb` (its cache, which shows each write at once, then the server), with
- * writes sent in order (`ordered`) and a big one split (`maxBytes`). A write that fails is sent again, after a while,
- * until it lands; an op too big for egdb on its own is left out, and said so.
+ * The engine's way to the store: egdb-client's `Egdb` (its cache, which shows each write at once, then the server). It
+ * reads it (`view`) and writes it as ops (`put`), sent in order (`ordered`), a big one split (`maxBytes`). A write that
+ * fails is sent again, after a while, until it lands; an op too big for egdb on its own is left out, and said so.
  */
-export class EgdbSink implements Sink {
+export class EgdbSink {
   /** Writes not landed yet, retries included. */
   private pending = new Set<Promise<unknown>>()
   /** The last write that failed, while its ops wait to go again. */
@@ -59,11 +63,92 @@ export class EgdbSink implements Sink {
   /** The batches written lately (undo's window), by their first seq: their ops, so an undo knows what it touched. */
   private recent = new Map<number, { ops: Op[]; author: string; wrote: number }>()
 
+  /** Writes held back while a `batch` runs, so that they land together. */
+  private held: Held[] | null = null
+  /** The view with the held writes on it, while they are what they were when it was made. */
+  private overlay: { base: EntityView; n: number; view: EntityView } | null = null
+  /** While `landing` runs: where each of its writes will have landed. */
+  private landings: Promise<Landed | null>[] | null = null
+
   constructor(
     readonly egdb: Egdb,
     private onError: (message: string) => void = (m) => console.error(m),
+    /** An older build's settings, as they were in the store (`wf.setting`): settings.ts copies them into its file once. */
+    readonly settings: ReadonlyMap<string, unknown> = new Map(),
   ) {}
 
+  /**
+   * The store as the engine reads it: egdb's cache, with the writes a `batch` holds on it (as egdb shows a pending
+   * write), so what a batch wrote is read back within it. (To go once egdb-client's `Egdb` holds a batch itself.)
+   */
+  view(): EntityView {
+    const base = this.egdb.view()
+    const held = this.held
+    if (!held?.length) return base
+    if (this.overlay?.base === base && this.overlay.n === held.length) return this.overlay.view
+    const pending = held.map((h, i) => ({ id: -1 - i, ops: h.ops, timestamp: h.at, author: h.author, branch: this.egdb.branch }))
+    // viewOf reads its base by `get` only.
+    const view = viewOf({ base: base as unknown as ReadonlyMap<string, EntityRecord>, pending })
+    this.overlay = { base, n: held.length, view }
+    return view
+  }
+
+  /** The entities a running `batch` has written so far: what egdb's `findLoaded` can't see yet. */
+  heldEntities(): string[] {
+    return [...new Set((this.held ?? []).flatMap((h) => h.ops.flatMap((o) => ('set' in o ? [o.set.entity] : []))))]
+  }
+
+  /** Writes ops as `author` at `at`: at once, or with the rest of the `batch` running. */
+  put(ops: Op[], author: string, at: number): void {
+    if (!ops.length) return
+    if (this.held) this.held.push({ ops, author, at })
+    else this.toEgdb(ops, author, at)
+  }
+
+  private toEgdb(ops: Op[], author: string, at: number): void {
+    const landed = this.write(ops, author, at)
+    this.landings?.push(landed)
+  }
+
+  /** Runs `fn`, writing what it wrote together: what one author wrote in a row goes as one batch (at the first's time), so an undo takes it off whole. */
+  batch<T>(fn: () => T): T {
+    if (this.held) return fn()
+    this.held = []
+    try {
+      return fn()
+    } finally {
+      const held = this.held
+      this.held = null
+      this.overlay = null
+      const out: Held[] = []
+      for (const h of held) {
+        const last = out.at(-1)
+        if (last && last.author === h.author) last.ops = [...last.ops, ...h.ops]
+        else out.push({ ...h })
+      }
+      for (const h of out) this.toEgdb(h.ops, h.author, h.at)
+    }
+  }
+
+  /**
+   * Runs `fn` (which writes through `batch`), and answers what it answers with where its write landed in egdb: one
+   * batch, which an undo can name; null when it wrote nothing, or more than one batch (another author's too).
+   */
+  landing<T>(fn: () => T): { value: T; landed: Promise<Landed | null> } {
+    const outer = this.landings
+    this.landings = []
+    const mine = this.landings
+    let value: T
+    try {
+      value = fn()
+    } finally {
+      this.landings = outer
+    }
+    const landed = Promise.all(mine).then((all) => (all.length === 1 ? all[0] : null))
+    return { value, landed }
+  }
+
+  /** Sends ops to egdb as they are; `put` is the engine's way. */
   write(inOps: Op[], author: string, at: number): Promise<Landed | null> {
     const ops = inOps.filter((o) => {
       const bytes = Buffer.byteLength(JSON.stringify(o))
@@ -124,10 +209,10 @@ export class EgdbSink implements Sink {
 
   /**
    * Takes `author`'s newest batch off egdb, if it is the one starting at `seq` (egdb refuses otherwise, and when it is
-   * older than its undo window), and reads back each entity it touched as egdb now holds it. Null: nothing to undo.
-   * Only a batch written since the backend started can be: its ops say what it touched.
+   * older than its undo window), and reads each entity it touched into the cache again. Answers the seqs it took off;
+   * null: nothing to undo. Only a batch written since the backend started can be: its ops say what it touched.
    */
-  async undo(author: string, seq: number): Promise<Undone | null> {
+  async undo(author: string, seq: number): Promise<[number, number] | null> {
     await this.flush()
     const batch = this.recent.get(seq)
     if (!batch || batch.author !== author) throw new Error('That change was not written by this backend lately, so it cannot be undone here.')
@@ -136,32 +221,10 @@ export class EgdbSink implements Sink {
     if (!outcome) return null
     this.recent.delete(seq)
     const ids = [...new Set(batch.ops.flatMap((o) => ('set' in o ? [o.set.entity] : [o.link.source, o.link.destination])))]
-    const groups = RELOAD_LINKS.flatMap((t) => [[t, 'outbound'], [t, 'inbound']] as const)
-    const [values, events, links] = await Promise.all([
-      client.values(branch, ids),
-      setBy(client, branch, ['type'], ids),
-      client.linksIncludingArchived(branch, ids, groups),
-      // egdb's cache reads them again too.
-      this.egdb.load(ids, LOADED_GROUPS),
-    ])
-    const entities = new Map<string, Reloaded>()
-    for (const id of ids) {
-      const x = values[id] ?? {}
-      const keys = events.get(id) ?? {}
-      const r: Reloaded = { values: x, made: keys.type, placed: null, pins: [], assignees: [], owner: null }
-      for (const g of links[id] ?? [])
-        for (const l of g.links) {
-          const m = { at: l.event?.timestamp ?? 0, by: l.event?.author ?? 'system' }
-          const when = typeof l.sort === 'number' ? l.sort : m.at
-          if ((g.link_type === 'comments' || g.link_type === 'notes') && g.direction === 'inbound') {
-            if (!r.placed || r.placed.at > m.at) r.placed = { parent: l.source, via: g.link_type, seq: Number(l.sort ?? 0), ...m }
-          } else if (g.link_type === 'pins' && g.direction === 'outbound') r.pins.push({ id: l.destination, at: when, by: m.by })
-          else if (g.link_type === 'assignees' && g.direction === 'outbound') r.assignees.push({ to: l.destination, at: when, by: m.by })
-          else if (g.link_type === 'owns' && g.direction === 'inbound') r.owner = { owner: l.source, at: when, by: m.by }
-        }
-      entities.set(id, r)
-    }
-    return { removed: outcome.removed, entities }
+    // egdb's cache reads them again, as egdb now holds them, with who made each.
+    await this.egdb.load(ids, LOADED_GROUPS)
+    await this.egdb.loadSetBy({ keys: ['type'], entities: ids })
+    return outcome.removed
   }
 
   async log(query: LogQuery): Promise<LogEntry[]> {
@@ -227,8 +290,9 @@ interface Placed {
 }
 
 /**
- * A store read back from egdb, which writes its changes there from now on. A source written by an earlier build
- * (its items' params in one value) is refused: start a new one.
+ * The store, loaded from egdb into the backend's `Egdb`: every item, with its links (`LOADED_GROUPS`) and who made it,
+ * and each item type's `owns` links (the scripts a type owns). A source written by an earlier build (its items' params
+ * in one value) is refused: start a new one.
  *
  * An older build's links are read into this build's as it loads, by adding links and never rewriting any (so the older
  * build reads the source as it was; see `migrate`).
@@ -236,10 +300,8 @@ interface Placed {
 export async function loadStore(
   client: EgdbClient,
   onError?: (message: string) => void,
-  /** Whether an item type is known: what is not (a type since removed) is left out. */
-  known: (type: string) => boolean = () => true,
   now: () => number = Date.now,
-): Promise<{ store: Store; sink: EgdbSink }> {
+): Promise<{ sink: EgdbSink }> {
   const branch = await storeBranch(client)
   // egdb's cache, in the backend: everything is loaded into it now, and every write goes through it.
   const egdb = new Egdb({ client, branch, author: 'system', ordered: true, readBack: false, maxBytes: MAX_BYTES, onError: (e) => onError?.(`egdb: ${(e as Error)?.message ?? e}`) })
@@ -262,7 +324,7 @@ export async function loadStore(
       // A setting that does not read is left out, as if it were never set.
     }
   }
-  const sink = new EgdbSink(egdb, onError)
+  const sink = new EgdbSink(egdb, onError, new Map(settings))
   const at = now()
   const migratedUntil = Number(settings.find(([k]) => k === MIGRATED)?.[1] ?? 0)
 
@@ -302,35 +364,22 @@ export async function loadStore(
   const migrating = old.contains.size > 0 || old.assigned.length > 0
   if (migrating) migrate({ stored, placed, pinned, assigned, owners, old, sink, at })
 
-  // Who made each item, and when: who set its `type`.
-  const made = new Map<string, { at: number; by: string }>()
-  // Into the cache too (`set`), where the shared model reads it.
+  // Who made each item, and when (who set its `type`), into the cache (`set`), where the shared model reads it.
   await egdb.loadSetBy({ keys: ['type'] })
-  for (const id of stored.keys()) {
-    const e = egdb.view().get(id)?.set?.type
-    if (e) made.set(id, { at: e.timestamp, by: e.author })
-  }
-  const rows: ItemRow[] = []
-  for (const [id, raw] of stored) {
-    const x = legacyValues(raw)
-    if (!known(String(x.type))) continue
-    const p = placed.get(id)
-    const m = made.get(id) ?? { at: p?.at ?? 0, by: p?.by ?? 'system' }
-    rows.push(itemFromValues(id, x, { parent: p && stored.has(p.parent) ? p.parent : null, via: p?.via ?? null, seq: p?.seq ?? 0, at: m.at, by: m.by }))
-  }
-  const store = new Store(sink)
-  const kept = new Set(rows.map((r) => r.id))
-  store.restore({
-    items: rows,
-    settings,
-    assigned: assigned.filter((a) => kept.has(a.item)),
-    pinned: pinned.filter((p) => kept.has(p.from) && kept.has(p.id)),
-    owners: owners.filter((o) => kept.has(o.item)),
-  })
+  // The scripts each item type owns (`typeScripts`): a type's name is an entity with no values, so loadAll misses it.
+  const types = new Set([...ITEM_TYPES.map((t) => t.type), ...[...stored.values()].map((x) => String(x.type))])
+  await egdb.load([...types], [['owns', 'outbound']])
   // Read in up to the newest of them (egdb's own times, which a clock behind can't trust): the next load reads only what an
   // older build adds after.
-  if (migrating) store.setSetting(MIGRATED, newest)
-  return { store, sink }
+  if (migrating) {
+    const e = `setting:${MIGRATED}`
+    void sink.write([
+      { set: { entity: e, key: 'type', value: 'wf.setting' } },
+      { set: { entity: e, key: 'key', value: MIGRATED } },
+      { set: { entity: e, key: 'value', value: JSON.stringify(newest) } },
+    ], 'system', at)
+  }
+  return { sink }
 }
 
 /**
@@ -457,15 +506,15 @@ export function startEgdb(file: string, token: string, bin = egdbServerPath()): 
 }
 
 /** An egdb-server on `file`, and the store in it. */
-export async function openStore(file: string, token: string, onError?: (message: string) => void, known?: (type: string) => boolean) {
+export async function openStore(file: string, token: string, onError?: (message: string) => void) {
   const egdb = await startEgdb(file, token)
   const client = new EgdbClient({ url: egdb.url, token })
   try {
-    const { store, sink } = await loadStore(client, onError, known)
+    const { sink } = await loadStore(client, onError)
     // egdb's cache follows the change feed: what is written elsewhere reaches it too (a new entity, whole).
     const unfollow = sink.egdb.follow({ loadNew: LOADED_GROUPS })
     const stop = egdb.stop
-    return { store, sink, client, egdb: { ...egdb, stop: () => (unfollow(), stop()) } }
+    return { sink, client, egdb: { ...egdb, stop: () => (unfollow(), stop()) } }
   } catch (e) {
     egdb.stop()
     throw e

@@ -23,10 +23,11 @@ import type { ItemInfo } from '../src/shared/types.ts'
 import { walk } from '../src/shared/walk.ts'
 import { others } from '../src/shared/model.ts'
 import { egdbStore, haveEgdb, stopEgdbStores } from './egdbStore.mts'
+import { EgdbSink } from '../src/engine/egdb.ts'
 
 /** An item and what is in its notes, each once, depth first: by egdb's walk, as the window reads a tree. */
-const notesTree = (e: { graph: Engine['graph']; info: Engine['info'] }, id: string) =>
-  [...new Set(walk(e.graph(), id, { follow: ['notes'] }).map((r) => r.id))].map((i) => e.info(i)!)
+const notesTree = (e: Engine, id: string) =>
+  [...new Set(walk({ values: (i) => e.egdb.view().get(i)?.values, out: (i) => e.notes(i).map((n) => n.id) }, id, { follow: ['notes'] }).map((r) => r.id))].map((i) => e.info(i)!)
 
 const MINUTE = 60_000
 let clock = 1_000_000
@@ -47,7 +48,7 @@ if (!haveEgdb()) {
   process.exit(0)
 }
 const dataDir = mkdtempSync(join(tmpdir(), 'workflows-test-'))
-const engine = new Engine({ exec, now: () => clock, dataDir, store: (await egdbStore()).store })
+const engine = new Engine({ exec, now: () => clock, dataDir, db: (await egdbStore()).sink })
 // An unsafe action, for the tests alone: the app has none of its own for now.
 const posted: unknown[] = []
 engine.actions.push({
@@ -286,7 +287,7 @@ await engine.close(loose)
   behaviours.push(async () => out({ item: host, items: [{ type: 'task', params: { title: 'Unrelated', detached: true } }] }))
   await toBot(host, 'x')
   await settle()
-  const loose = engine.get([...engine.store.items.values()].find((r) => r.params.text === 'Unrelated')!.id)!
+  const loose = engine.get(engine.egdb.findLoaded({ eq: { key: 'text', value: 'Unrelated' } })[0])!
   assert.equal(loose.parentId, null)
   assert.deepEqual(loose.assignees, [], 'a bot decides who has what it makes')
   assert.equal(loose.owner, null)
@@ -395,7 +396,7 @@ await engine.close(loose)
   await engine.assign(t1, s1, true)
   await engine.assign(t2, s2, true)
   // Given in the same millisecond, they go in egdb's order, once it has them (before that, by id).
-  await engine.store.flush()
+  await engine.db.flush()
   clock += 1
   await engine.checkDue()
   await engine.idle()
@@ -455,7 +456,7 @@ await engine.close(loose)
   )
   const [loose] = await engine.addItems(from, [{ type: 'note', params: { text: 'not pinned' } }])
   // Pinned in the same millisecond: egdb's order says which came first, once it has them.
-  await engine.store.flush()
+  await engine.db.flush()
   assert.deepEqual(engine.info(from)!.pins, [made, sub, pr])
   assert.ok(!engine.info(from)!.pins.includes(loose))
   assert.equal(engine.info(pr)!.parentId, null, 'a link added with pin is pinned, not said in the chat')
@@ -880,7 +881,7 @@ return { state: { last: ids[0] } }`
   assert.equal(engine.info(t)!.params.sleepUntil, clock + 2 * 60 * MINUTE, 'its state is on the topic')
   await engine.send(t, 'note', 'news in the topic')
   // News is known as after its last run once what came before that run has landed in egdb (a minute's tick, live).
-  await engine.store.flush()
+  await engine.db.flush()
   clock += MINUTE
   await engine.checkDue()
   await engine.idle()
@@ -931,7 +932,7 @@ await engine.close(bad)
   await engine.assign(b, watch, true)
   assert.deepEqual(blockers(a), [], 'it blocks nothing')
   // Given in the same millisecond: egdb's order says which came first, once it has them.
-  await engine.store.flush()
+  await engine.db.flush()
   clock += 1
   await tick()
   assert.equal(last(a, 'topic').params.text, 'Still waiting on Watched A', 'given topics, it runs on the one it has held longest')
@@ -1115,7 +1116,7 @@ await engine.close(bad)
   await engine.deleteAgent(r2)
   assert.ok(engine.isClosed(r2))
   // Given in the same millisecond: egdb's order says which came first, once it has them.
-  await engine.store.flush()
+  await engine.db.flush()
   assert.deepEqual(item(a).assignees, ['human', r2])
   await engine.close(a)
 }
@@ -1215,13 +1216,13 @@ await engine.close(bad)
   // Claude checks the output schema strictly (no union types): one that fails breaks every bot's run.
   new Ajv({ strict: true }).compile(botOutputSchema(engine.itemTypes))
 
-  const e2 = new Engine({ now: () => clock, dataDir, store: (await egdbStore()).store })
+  const e2 = new Engine({ now: () => clock, dataDir, db: (await egdbStore()).sink })
   await e2.signIn('human')
   const b2 = await e2.saveAgent({ name: 'Cut', instructions: '', provider: 'claude', model: '' })
   const t2 = (await e2.create('Cut short'))!
   await e2.assign(t2, b2, true)
   e2.startRun(b2, [t2])
-  const e3 = new Engine({ store: e2.store, now: () => clock, dataDir })
+  const e3 = new Engine({ db: e2.db, now: () => clock, dataDir })
   // A run the app stopped during is gone with it (the runner's memory): the item is still the bot's, and due again.
   assert.ok(e3.get(t2)!.assignees.includes(b2))
   assert.equal(e3.agent(b2)!.lastRun, null)
@@ -1375,7 +1376,7 @@ assert.deepEqual(unexpected, [], 'no bot ran that no test expected')
 {
   const me = engine.me()
   const [said, task, held, shut] = await engine.addItems(null, [{ type: 'topic', params: { text: 'Said' } }, { type: 'topic', params: { text: 'A task', open: true } }, { type: 'topic', params: { text: 'Held' } }, { type: 'topic', params: { text: 'Shut long ago', open: false } }], me)
-  for (const id of [said, task, held, shut]) engine.store.setOwner(id, me, me, clock)
+  for (const id of [said, task, held, shut]) await engine.setOwner(id, me, me)
   engine.setAssignee(held, 'sam', true, me)
   engine.setAssignee(shut, 'sam', true, me)
   assert.ok(!engine.info(shut)!.closed, 'closed by an older build, its links left on: it reads as a task again')
@@ -1390,19 +1391,18 @@ assert.deepEqual(unexpected, [], 'no bot ran that no test expected')
 // in (not its migration mark); after that the file is what counts, and the store is never written.
 {
   const dir = mkdtempSync(join(tmpdir(), 'settings-'))
-  const store = new Engine({ dataDir: mkdtempSync(join(tmpdir(), 'unused-')) }).store
-  store.setSetting('bots.max_running', 2)
-  store.setSetting('migration.links_until', 9)
-  const a = new Engine({ store, dataDir: dir })
+  const stored = new Map<string, unknown>([['bots.max_running', 2], ['migration.links_until', 9]])
+  const store = new EgdbSink(engine.egdb, undefined, stored)
+  const a = new Engine({ db: store, dataDir: dir })
   assert.equal(a.settings.get('bots.max_running', 0), 2, 'copied from the store, once')
   assert.deepEqual(JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8')), { 'bots.max_running': 2 })
   a.settings.set('bots.max_running', 4)
-  assert.equal(store.settings.get('bots.max_running'), 2, 'the store is left as it was')
-  assert.equal(new Engine({ store, dataDir: dir }).settings.get('bots.max_running', 0), 4, 'the file counts after')
+  assert.equal(stored.get('bots.max_running'), 2, 'the store is left as it was')
+  assert.equal(new Engine({ db: store, dataDir: dir }).settings.get('bots.max_running', 0), 4, 'the file counts after')
   a.settings.set('bots.max_running', null)
-  assert.equal(new Engine({ store, dataDir: dir }).settings.get('bots.max_running', 0), 0, 'null forgets it')
+  assert.equal(new Engine({ db: store, dataDir: dir }).settings.get('bots.max_running', 0), 0, 'null forgets it')
   writeFileSync(join(dir, 'settings.json'), '{ not json')
-  assert.equal(new Engine({ store, dataDir: dir }).settings.get('bots.max_running', 0), 2, 'unreadable: from the store again')
+  assert.equal(new Engine({ db: store, dataDir: dir }).settings.get('bots.max_running', 0), 2, 'unreadable: from the store again')
   assert.ok(readdirSync(dir).some((f) => f.startsWith('settings.json.unreadable-')), 'and the unreadable file is kept aside')
 }
 

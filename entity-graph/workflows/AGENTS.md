@@ -100,9 +100,8 @@ window: there `window.workflows` is the preload's, as always.
   changes and pastes; not the calls still sent as the backend's own), with what each replaced, so an undo shows at once and a redo is a write again. Behind,
   egdb takes the change's events off (only the person's own, from the last five minutes, and only their newest: a
   change made since, any way, refuses it, and the refusal shows as an error with the change drawn again). The sink
-  keeps the ops of each batch it wrote lately (`EgdbSink.undo`), so the engine reads back exactly the entities it
-  touched and puts them back in memory as egdb now has them (`Store.reload`: rows, where they sit, pins, assignees,
-  owners; an item whose `type` went is gone, and what sat in it sits in none). Only a change this backend wrote can be
+  keeps the ops of each batch it wrote lately (`EgdbSink.undo`), so the backend's egdb cache reads exactly the entities
+  it touched again (`load`, and who made each: `loadSetBy`), and the engine reads them as egdb now has them. Only a change this backend wrote can be
   undone: after a restart, the window's stack is gone anyway.
 - **An item's details are read from the window's egdb** (`useItemDetail`, `state/detail.ts`): the shared model's
   `detailOf` (`src/shared/model.ts`) over `useEntityView()`, loading what it lacks (`detailNeeds`) with egdb's `load`.
@@ -191,17 +190,16 @@ When in doubt, remove the check and handle the bad value where it is read.
 - **A tree** (notes, ownership, anything along links) is egdb's walk: `useWalk` in a component; `computeWindow` over
   the cache (`egdb.view()`, loaded with `preloadWalk`) outside one; `shared/walk.ts` over the engine's data in the
   backend. Never recurse over links by hand.
+- **In the backend**, the engine reads only `EgdbSink.view()` (egdb's cache, with what a running `batch` holds) and
+  `egdb.findLoaded`, through the shared model (`infoOf`, `others`, `placeOf`) and shared/reads.ts; it writes only egdb
+  ops (`EgdbSink.put`, in the engine's `put*` helpers). It keeps no item of its own: what it holds in memory is only
+  what egdb doesn't (marks, runs going, a script's run count and last error).
 - **Missing in egdb?** Add it to egdb (ask Chromie, who builds it) rather than working around it here: the `*` follow
   key and `includeAncestors` came about this way.
 - **Known exceptions, to remove, not to copy:**
-  - The engine still reads its own in-memory `Store` (engine/store.ts) and its indexes (children, assignees, owners,
-    pins) for the bots' loop and the MCP tools. The backend already holds egdb-client's `Egdb` (`EgdbSink.egdb`):
-    everything is loaded into it on start (`loadAll`), every write goes through it, and it follows the change feed;
-    the `Store` is built from it. Read from it already: the bots' and scripts' queues, the scripts the loop runs, and
-    an item as the engine reads it (`info`, `children`, `notes`, `get`, `listed`, `detail`: the shared
-    model's `infoOf` over `egdb.view()`), so the MCP tools and the bots' text view too. Still on the `Store`: name
-    lookup (`holder`), a type's scripts, `assignees`/`owner` for writes, and what memory keeps of a script's runs.
-    What is left is moving those and deleting `Store`.
+  - A `batch`'s held writes are laid over the cache by the backend itself (`EgdbSink.view`, with egdb-client's
+    `viewOf`), and `ofType` adds the entities they made (`heldEntities`), since `findLoaded` can't see them. This goes
+    once egdb-client's `Egdb` holds a batch itself (asked of Chromie).
   - The window reads everything it shows of items from egdb's hooks and reads: the lists (`useListed`: `useFind`
     with shared/reads.ts `LISTED`), an item's details, the notes view, the finder, History, Next, the item menu,
     pills and "copy as text". Only the backend's `overview` remains, for what egdb doesn't hold: who is signed in,
@@ -600,13 +598,13 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
   - A bot keeps only its `session_id` and `handoff` as values. Its last run (`{ id, startedAt, endedAt, items, costUsd,
     turns, error, output }`) is the runner's, in memory (`lastRuns`); what happened in each run is egdb's edit log.
     Claude Code keeps its own session files.
-  - What happened in an item since a bot last ran on it is told by when things were written (`Store.moment()`),
+  - What happened in an item since a bot last ran on it is told by egdb's order (each link's and value's event),
     against the bot's mark on that item, set as each run starts, in memory only (`marks`). Older builds' `last_run`,
     `seen` and `last_seen` values are left as they are; only `last_seen` is read, once, as the app loads.
 - **The store is egdb.** The backend runs an egdb-server of its own on the
-  source's file (loopback, a token). The engine keeps the store in memory
-  (`store.ts`) and reads it synchronously; every change is also written as egdb ops
-  through egdb-client's `Egdb`, in order (`EgdbSink`). The tests use the store with no sink.
+  source's file (loopback, a token). The engine reads it synchronously from
+  egdb-client's `Egdb` (its cache, loaded whole on start and kept current by the change feed), and writes every change
+  as egdb ops through it, in order (`EgdbSink`). The tests run on an egdb-server of their own (test/egdbStore.mts).
 - **The backend is one process.** It holds the store, the loop (every minute; scripts checked each second),
   the bots' runner and the MCP server; the app is a window onto it, over HTTP
   (`/rpc/<method>` and `/events`, loopback, a token), and so is the phone (its own listener and token: see The phone). Every call the renderer
