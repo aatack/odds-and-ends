@@ -19,7 +19,7 @@ import type { Egdb, Op, Values } from 'egdb-client'
 import { ROOT, STATE_KEYS, Store, type ItemRow, type Inspection, type Landed, type Via } from './store'
 import { viewText, type Size, type Who } from './views'
 import { walk, type Graph } from '../shared/walk'
-import { runnableScripts } from '../shared/reads'
+import { assignedTo, changesTo, ofType, runnableScripts, seqOf, type Stamp } from '../shared/reads'
 import { focusKind, titleKey } from '../shared/views'
 import { inferPasted, inferType, inferUrl } from '../shared/infer'
 
@@ -54,15 +54,24 @@ export interface BotOutput {
   handoff?: string
 }
 
-/** A point in the order of things: a moment (`Store.moment`; 0 for what was loaded), and a time, for what was loaded. */
+/**
+ * A point in the branch's order: where egdb stood (`pos.seq`, raised once what was written before it lands) and the
+ * time. An older build's mark (`last_seen`) has no place in the order (`pos` null): it is a time only.
+ */
 interface Mark {
-  n: number
+  pos: { seq: number; settled: boolean } | null
+  /** Settles once what was written before the mark has landed, and `pos` holds it. */
+  ready?: Promise<unknown>
   at: number
-  /** Due again at once (a person wrote in the item while the run went on), though what came before `n` is not news. */
+  /** Due again at once (a person wrote in the item while the run went on), though what came before it is not news. */
   again?: boolean
 }
-/** Whether something at (`n`, `at`) came after `mark`. */
-const after = (n: number, at: number, mark: Mark) => n > mark.n || (n === mark.n && at > mark.at)
+/**
+ * Whether an event (egdb's: a link's or a value's) came after `mark`. A pending write's comes after every settled mark;
+ * while a mark is settling (what came before it still landing), only what has landed since counts.
+ */
+const after = (s: Stamp, mark: Mark) =>
+  !mark.pos ? s.timestamp > mark.at : mark.pos.settled ? seqOf(s) > mark.pos.seq : s.seq !== 0 && s.seq > mark.pos.seq
 
 /** A run going now: in memory only. */
 interface Run {
@@ -189,7 +198,7 @@ export class Engine extends EventEmitter {
     this.files = new Files(join(this.dataDir, 'files'))
     for (const r of [...this.store.ofType('bot'), ...this.store.ofType('script')]) {
       const seen = r.params.last_seen && typeof r.params.last_seen === 'object' ? (r.params.last_seen as Record<string, number>) : {}
-      this.marks.set(r.id, new Map(Object.entries(seen).map(([item, at]) => [item, { n: 0, at: Number(at) }])))
+      this.marks.set(r.id, new Map(Object.entries(seen).map(([item, at]) => [item, { pos: null, at: Number(at) }])))
     }
   }
 
@@ -453,15 +462,15 @@ export class Engine extends EventEmitter {
   overview(viewer = this.me()): Overview {
     const held = new Set(this.store.allAssignments().map((a) => a.item))
     // What anyone owns is listed too (bots and scripts among it): a search page can be anyone's.
-    for (const r of [...this.store.ofType('bot'), ...this.store.ofType('script')]) if (this.owner(r.id)) held.add(r.id)
+    for (const r of [...this.rowsOf('bot'), ...this.rowsOf('script')]) if (this.owner(r.id)) held.add(r.id)
     const items = [...this.store.items.values()]
       // A topic is listed while it is a task (someone owns it) or someone has it; anything else while someone has it.
       .filter((r) => (r.type === 'topic' ? held.has(r.id) || !!this.owner(r.id) : held.has(r.id) && !this.isClosed(r.id)))
       .map((r) => this.toItem(r, viewer))
       // The most recently touched first: what is moving stays on top.
       .sort((a, b) => b.since - a.since)
-    const scripts = this.store
-      .ofType('script')
+    const scripts = this
+      .rowsOf('script')
       .filter((r) => !this.ended(r) && (r.params.name || this.assignedTo(r.id).length))
       .map((r) => ({ id: r.id, named: !!r.params.name, name: String(r.params.name ?? r.params.description ?? 'Script'), wakesAt: r.next_check_at, running: this.checking.has(r.id) }))
     return { me: this.user(viewer) ?? { id: viewer, name: viewer }, items, bots: this.agents(), users: this.users(), recentAssignees: this.recentAssignees(viewer), scripts }
@@ -517,9 +526,9 @@ export class Engine extends EventEmitter {
    * unless someone else has changed it (or what sits in it) since.
    */
   next(skip: string[] = [], viewer = this.me(), later: string[] = [], viewed: Record<string, number> = {}): string | null {
-    const stale = (id: string) => id in viewed && !this.store.changedBy(id).some(([by, c]) => by !== viewer && c.at > viewed[id])
-    const open = this.store
-      .assignedTo(viewer)
+    const view = this.egdb.view()
+    const stale = (id: string) => id in viewed && !changesTo(view, id).some((c) => c.author !== viewer && c.timestamp > viewed[id])
+    const open = this.assignedTo(viewer)
       .flatMap((id) => this.get(id, viewer) ?? [])
       .filter((i) => i.withYou && !skip.includes(i.id) && !stale(i.id))
     const last = (id: string) => (later.includes(id) ? 1 : 0)
@@ -648,7 +657,8 @@ export class Engine extends EventEmitter {
     const kind = this.row(ref.trim())?.type
     if (kind === 'script' || kind === 'bot') return ref.trim()
     const named = (x: ItemRow) => String(x.params.name ?? '').toLowerCase() === r.toLowerCase()
-    // A name the open ones have first; else a closed one's.
+    // A name the open ones have first; else a closed one's. From the store, not egdb's cache: an update names a script it
+    // makes in the same batch, which the cache has not been given yet (until writes go through egdb: step 5).
     const all = [...this.store.ofType('bot'), ...this.store.ofType('script')].filter(named)
     return (all.find((x) => !this.ended(x)) ?? all[0])?.id ?? null
   }
@@ -656,7 +666,7 @@ export class Engine extends EventEmitter {
   resolveAssignee(ref: string): string {
     const id = this.holder(ref)
     if (id) return id
-    throw new Error(`Nobody is called ${ref}, to assign. People: ${this.users().map((u) => u.id).join(', ') || 'none'}; bots: ${this.agents().map((a) => a.name).join(', ') || 'none'}; scripts: ${this.store.ofType('script').filter((x) => !this.ended(x) && x.params.name).map((x) => String(x.params.name)).join(', ') || 'none'}.`)
+    throw new Error(`Nobody is called ${ref}, to assign. People: ${this.users().map((u) => u.id).join(', ') || 'none'}; bots: ${this.agents().map((a) => a.name).join(', ') || 'none'}; scripts: ${this.rowsOf('script').filter((x) => !this.ended(x) && x.params.name).map((x) => String(x.params.name)).join(', ') || 'none'}.`)
   }
 
   /**
@@ -715,14 +725,24 @@ export class Engine extends EventEmitter {
 
   /** The open items assigned to someone (their `assignees` links, followed backwards), the longest held first. */
   assignedTo(assignee: string): string[] {
-    return this.store
-      .assignedTo(assignee)
-      .filter((id) => this.row(id) && !this.isClosed(id))
-      .sort((a, b) => {
-        const x = this.store.assignment(a, assignee)!
-        const y = this.store.assignment(b, assignee)!
-        return x.at - y.at || x.n - y.n
-      })
+    return assignedTo(this.egdb.view(), assignee).map((a) => a.item)
+  }
+
+  /** The ids of a type's items, from egdb's cache, as the store's rows (the store goes with step 5 of the reads plan). */
+  private rowsOf(type: string): ItemRow[] {
+    return ofType(this.egdb, type).flatMap((id) => this.row(id) ?? [])
+  }
+
+  /** Now in the branch's order, for a bot or script that runs on an item now: what comes after is new to it. */
+  private markNow(at = this.now()): Mark {
+    const { seq, landed } = this.store.position()
+    const pos = { seq, settled: false }
+    // What was written before now but has not landed yet is not new: once it lands, it is before the mark.
+    const ready = landed.then((s) => {
+      pos.seq = Math.max(pos.seq, s)
+      pos.settled = true
+    })
+    return { pos, at, ready }
   }
 
   agent(id: string): Agent | null {
@@ -752,8 +772,7 @@ export class Engine extends EventEmitter {
 
   /** Every bot that lasts, the oldest first. */
   agents(): Agent[] {
-    return this.store
-      .ofType('bot')
+    return this.rowsOf('bot')
       .filter((r) => !this.ended(r))
       .sort((a, b) => a.created_at - b.created_at)
       .map((r) => this.agent(r.id)!)
@@ -830,18 +849,19 @@ export class Engine extends EventEmitter {
     const self = this.row(agentId)?.type === 'bot' ? [`bot:${agentId}`] : [agentId, 'script']
     const cycle = this.cycleMinutes(agentId) * MINUTE
     let next: { item: string; at: number } | null = null
-    const held = this.assignedTo(agentId)
-    for (const itemId of held) {
+    const view = this.egdb.view()
+    const queue = assignedTo(view, agentId)
+    const held = queue.map((a) => a.item)
+    for (const { item: itemId, given } of queue) {
       const mark = this.markOn(agentId, itemId)
-      const given = this.store.assignment(itemId, agentId)!
       // Changed by someone else since it last ran on it (not the app itself): due at once, whatever its cycle.
-      const changed = mark ? this.store.changedBy(itemId).filter(([by, c]) => !self.includes(by) && by !== 'system' && after(c.n, c.at, mark)) : []
-      const at = !mark || (after(given.n, given.at, mark) && !self.includes(given.by))
-        ? given.at
+      const changed = mark ? changesTo(view, itemId).filter((c) => !self.includes(c.author) && c.author !== 'system' && after(c, mark)) : []
+      const at = !mark || (after(given, mark) && !self.includes(given.author))
+        ? given.timestamp
         : mark.again
           ? mark.at
           : changed.length
-            ? Math.min(...changed.map(([, c]) => c.at))
+            ? Math.min(...changed.map((c) => c.timestamp))
             : cycle
               ? mark.at + cycle
               : null
@@ -871,11 +891,12 @@ export class Engine extends EventEmitter {
     if (agent.sessionId !== null && last?.endedAt && this.now() - last.endedAt > idle) this.setParam(agentId, 'session_id', null, `bot:${agentId}`)
     const seen = this.seen(agentId)
     const self = `bot:${agentId}`
-    const mark = this.markOn(agentId, itemId) ?? { n: 0, at: 0 }
+    const mark: Mark = this.markOn(agentId, itemId) ?? { pos: { seq: 0, settled: true }, at: 0 }
     const own = itemId === agentId
     const first = !own && !seen.includes(itemId)
     // What is new: what was added since its mark, less what it did itself.
-    const news = (e: ItemRow) => after(e.added_n, e.created_at, mark) && e.created_by !== self
+    const added = this.addedIn(itemId)
+    const news = (e: ItemRow) => { const s = added.get(e.id); return !!s && after(s, mark) && s.author !== self }
     const children = this.store.children(itemId, 'comments').filter((e) => first || news(e)).map((e) => this.toInfo(e))
     // What is pinned to it: all of it the first time, then what was pinned since it last ran on it. Each at its focus
     // (a topic showing its notes, with its tree), but a chat as its pill: its history is long, and get_item reads it.
@@ -951,6 +972,20 @@ export class Engine extends EventEmitter {
     return this.agentParams(agentId).session_id ? (this.sessionSeen.get(agentId) ?? []) : []
   }
 
+  /** When, and by whom, each item in an item (its comments and notes) was put there: the event of its link, from egdb. */
+  private addedIn(itemId: string): Map<string, Stamp> {
+    const record = this.egdb.view().get(itemId)
+    const out = new Map<string, Stamp>()
+    for (const via of ['comments', 'notes'] as const)
+      for (const l of record?.links[`${via}\u0000outbound`] ?? []) out.set(l.destination, l.event ?? { seq: 0, timestamp: l.sort, author: '' })
+    return out
+  }
+
+  /** Whether a person added something in an item after `mark`. */
+  private heardFrom(itemId: string, mark: Mark): boolean {
+    return [...this.addedIn(itemId).values()].some((s) => after(s, mark) && this.isUser(s.author))
+  }
+
   /**
    * Marks that a bot or script ran on an item (null: as if it never had): what comes after is new to it, and it is not
    * due there again for its cycle. In memory only (not the store's history), for the items it still holds; a store an
@@ -961,7 +996,7 @@ export class Engine extends EventEmitter {
     if (mark) marks.set(itemId, mark)
     else marks.delete(itemId)
     this.marks.set(agentId, marks)
-    const held = new Set(this.store.assignedTo(agentId))
+    const held = new Set(this.assignedTo(agentId))
     for (const k of marks.keys()) if (!held.has(k) && k !== itemId) marks.delete(k)
   }
 
@@ -969,7 +1004,7 @@ export class Engine extends EventEmitter {
   startRun(agentId: string, itemIds: string[]): string {
     const id = randomUUID()
     const at = this.now()
-    const mark = { n: this.store.moment(), at }
+    const mark = this.markNow(at)
     this.running.set(agentId, { id, agentId, itemIds, startedAt: at, assigned: new Set(), before: { mark: this.markOn(agentId, itemIds[0]) ?? undefined, seen: this.seen(agentId) }, mark })
     for (const itemId of itemIds) this.setMark(agentId, itemId, mark)
     const lastRun: LastRun = { id, startedAt: at, endedAt: null, items: itemIds, costUsd: null, turns: null, error: null, output: null }
@@ -1065,6 +1100,8 @@ export class Engine extends EventEmitter {
       this.emit('change')
       return
     }
+    // What came before the run started has landed, so what is new since is known.
+    await run.mark.ready
     this.store.batch(() => {
       // A failure is said in each task the bot has, which go back to their owners.
       const failed = (itemId: string, why: string) => {
@@ -1089,11 +1126,10 @@ export class Engine extends EventEmitter {
       // it to), and wakes again for it. What the run itself did (its own assign calls) is not news to it.
       const mark = run.mark
       const givenAgain = (itemId: string) => {
-        const given = this.store.assignment(itemId, agentId)
-        return !!given && given.by !== actor && after(given.n, given.at, mark)
+        const given = assignedTo(this.egdb.view(), agentId).find((a) => a.item === itemId)?.given
+        return !!given && given.author !== actor && after(given, mark)
       }
-      const heard = (itemId: string) =>
-        givenAgain(itemId) || this.store.children(itemId).some((e) => after(e.added_n, e.created_at, mark) && this.isUser(e.created_by))
+      const heard = (itemId: string) => givenAgain(itemId) || this.heardFrom(itemId, mark)
       for (const u of updates) {
         if (!this.row(u.item)) continue
         try {
@@ -1142,7 +1178,7 @@ export class Engine extends EventEmitter {
     const { blockers } = this.must(itemId)
     if (blockers.some((b) => b.createdBy === `bot:${agentId}`)) return
     // A person wrote in it while it ran: the run did not see that, so the bot keeps it, and is due on it again.
-    if (this.store.children(itemId).some((e) => after(e.added_n, e.created_at, run.mark) && this.isUser(e.created_by))) return void this.setMark(agentId, itemId, { ...run.mark, again: true })
+    if (this.heardFrom(itemId, run.mark)) return void this.setMark(agentId, itemId, { ...run.mark, again: true })
     this.handBack(itemId, agentId, run.id)
   }
 
@@ -1219,7 +1255,7 @@ export class Engine extends EventEmitter {
     // So does anything else added with `pin` that may sit in none (a link, a file, a Slack message): it is pinned, not said.
     const detached = parentId ? specs.filter((s) => (s.type === 'topic' && s.params.detached) || (s.pin && s.type !== 'topic')) : []
     if (detached.length) return [...this.addNow(parentId, specs.filter((s) => !detached.includes(s)), createdBy, pinTo, via), ...this.addNow(null, detached, createdBy, parentId)]
-    const keyed = (s: ItemSpec) => s.type === 'topic' && s.params.key && this.store.ofType('topic').some((r) => r.params.key === s.params.key)
+    const keyed = (s: ItemSpec) => s.type === 'topic' && s.params.key && this.rowsOf('topic').some((r) => r.params.key === s.params.key)
     // One with an id that is taken was added already (the same change, sent again).
     // So was a person whose username is taken.
     specs = specs.filter((s) => !keyed(s) && !(s.id && this.row(s.id)) && !(s.type === 'user' && this.row(String(s.params.username))))
@@ -1531,7 +1567,7 @@ export class Engine extends EventEmitter {
    * of each. A person's.
    */
   async disownComments(actor = this.me()): Promise<{ comments: number; closed: number }> {
-    const topics = this.store.ofType('topic')
+    const topics = this.rowsOf('topic')
     const comments = topics.filter((r) => typeof r.params.open !== 'boolean' && this.owner(r.id) && !this.assignees(r.id).length)
     const closed = topics.filter((r) => r.params.open === false && r.via !== 'notes' && (this.owner(r.id) || this.assignees(r.id).length))
     this.store.batch(() => {
@@ -1679,9 +1715,17 @@ export class Engine extends EventEmitter {
   async checkDue(): Promise<void> {
     const now = this.now()
     const runnable = this.runnableScripts()
-    const open = this.store.ofType('script').filter((r) => !this.ended(r) && runnable.has(r.id))
+    const open = this.rowsOf('script').filter((r) => !this.ended(r) && runnable.has(r.id))
     for (const r of open) r.next_check_at = this.due(r.id)?.at ?? null
-    const due = open.filter((r) => r.next_check_at !== null && r.next_check_at <= now && !this.checking.has(r.id)).sort((a, b) => a.next_check_at! - b.next_check_at!)
+    // Due at the same time: the one given its item first goes first.
+    const view = this.egdb.view()
+    const given = (id: string) => {
+      const g = assignedTo(view, id)[0]?.given
+      return g ? seqOf(g) : Infinity
+    }
+    const due = open
+      .filter((r) => r.next_check_at !== null && r.next_check_at <= now && !this.checking.has(r.id))
+      .sort((a, b) => a.next_check_at! - b.next_check_at! || given(a.id) - given(b.id))
     const room = Math.max(0, Number(this.settings.get('scripts.max_running', MAX_SCRIPTS)) - this.checking.size)
     await Promise.all(due.slice(0, room).map((r) => this.runScriptItem(r.id)))
   }
@@ -1706,7 +1750,7 @@ export class Engine extends EventEmitter {
       const due = this.due(id)
       // Pressed on an item, it runs on that; else on the topic it is due on (pressed: the first it holds), marked as seen.
       const topic = given.item ?? (due && (pressed || due.at <= woke) ? due.item : pressed ? (this.assignedTo(id)[0] ?? null) : null)
-      if (topic && !given.item) this.setMark(id, topic, { n: this.store.moment(), at: woke })
+      if (topic && !given.item) this.setMark(id, topic, this.markNow(woke))
       const { source, last_wake: _w, last_seen: _s, ...own } = row.params
       const context = {
         ...own,

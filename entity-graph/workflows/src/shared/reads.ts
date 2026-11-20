@@ -2,7 +2,7 @@
 // functions (`load`, `preloadWalk`), then works it out from the cache with egdb's walk and the shared model. For the
 // window (its `Egdb`) and the backend alike.
 
-import { computeWindow, pathKey, WILDCARD, type Egdb, type EntityView, type WalkQuery } from 'egdb-client'
+import { computeWindow, pathKey, WILDCARD, type Egdb, type EntityView, type EventRef, type WalkQuery } from 'egdb-client'
 import type { ItemInfo } from './types'
 import { ended, GROUPS, infoOf, key, others } from './model'
 
@@ -45,3 +45,41 @@ export function runnableScripts(view: EntityView, me: string): Set<string> {
   const live = (id: string) => !!view.get(id)?.values?.type && !ended(view.get(id)?.values)
   return new Set(rows.filter((r) => r.values?.type === 'script' && r.path.every(live)).map((r) => r.id))
 }
+
+/** A link's or value's event, as the cache holds it: a pending write's has seq 0 (it lands after everything landed so far). */
+export type Stamp = Pick<EventRef, 'seq' | 'timestamp' | 'author'>
+
+/** Where a stamp falls in the branch's order: a pending one after everything that has landed. */
+export const seqOf = (s: Stamp) => (s.seq === 0 ? Infinity : s.seq)
+
+/**
+ * The items assigned to someone (their `assignees` links, inbound), with the event that gave each: the longest held
+ * first (by time, then the branch's order, then id). Only items that are there and not ended (`ended`).
+ */
+export function assignedTo(view: EntityView, who: string): { item: string; given: Stamp }[] {
+  const links = view.get(who)?.links[key(['assignees', 'inbound'])] ?? []
+  return links
+    .filter((l) => !!view.get(l.source)?.values?.type && !ended(view.get(l.source)?.values))
+    .map((l) => ({ item: l.source, given: l.event ?? { seq: 0, timestamp: l.sort, author: '' } }))
+    .sort((a, b) => a.given.timestamp - b.given.timestamp || seqOf(a.given) - seqOf(b.given) || (a.item < b.item ? -1 : a.item > b.item ? 1 : 0))
+}
+
+/**
+ * Every change the cache knows of to an item, or to what sits in it: who set each of its values, each link out of it,
+ * and who set each value of an item in its comments or notes. Values loaded rather than written or followed carry no
+ * event (see egdb's `loadSetBy`), and a removed link leaves none.
+ */
+export function changesTo(view: EntityView, id: string): Stamp[] {
+  const record = view.get(id)
+  if (!record) return []
+  const out: Stamp[] = Object.values(record.set ?? {})
+  for (const [group, links] of Object.entries(record.links)) {
+    if (!group.endsWith('\u0000outbound')) continue
+    for (const l of links ?? []) if (l.event) out.push(l.event)
+  }
+  for (const child of [...others(view, id, ['comments', 'outbound']), ...others(view, id, ['notes', 'outbound'])]) out.push(...Object.values(view.get(child)?.set ?? {}))
+  return out
+}
+
+/** The items of a type the cache holds, by id. */
+export const ofType = (egdb: Egdb, type: string): string[] => egdb.findLoaded({ eq: { key: 'type', value: type } })

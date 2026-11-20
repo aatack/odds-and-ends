@@ -5,11 +5,12 @@
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { egdbStore } from './egdbStore.mts'
 import { Engine } from '../src/engine/engine.ts'
 import { startMcp } from '../src/engine/mcp.ts'
 import { BotRunner } from '../src/engine/workers.ts'
 
-const engine = new Engine({ dataDir: mkdtempSync(join(tmpdir(), 'workflows-smoke-')) })
+const engine = new Engine({ dataDir: mkdtempSync(join(tmpdir(), 'workflows-smoke-')), store: (await egdbStore()).store })
 engine.settings.set('mcp.port', 0)
 const mcp = await startMcp(engine)
 await engine.signIn('human')

@@ -117,6 +117,8 @@ export interface Sink {
   undo(author: string, seq: number): Promise<Undone | null>
   /** Settles once everything written so far has landed. */
   flush(): Promise<void>
+  /** Where the branch stands now, and will once what is written so far lands (`EgdbSink.position`). */
+  position(): { seq: number; landed: Promise<number> }
   /** An entity as egdb holds it. */
   inspect(id: string): Promise<Inspection>
   /** The edit log: every value and link item the query keeps, the newest first. */
@@ -191,6 +193,11 @@ export class Store {
   ) {}
 
   /** egdb-client's cache the store writes through, which the engine reads from; null in a store with no egdb. */
+  /** Where the branch stands now, and will once what is written so far lands; with no sink, nowhere. */
+  position(): { seq: number; landed: Promise<number> } {
+    return this.sink?.position() ?? { seq: 0, landed: Promise.resolve(0) }
+  }
+
   get egdb(): Egdb | null {
     return this.sink?.egdb ?? null
   }

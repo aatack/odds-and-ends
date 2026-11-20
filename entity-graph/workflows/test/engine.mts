@@ -372,7 +372,7 @@ await engine.close(loose)
   await settle()
   const said = engine.children(t1).map((e) => String(e.params.text ?? ''))
   assert.ok(said.includes('Over to Other'), 'the message lands')
-  assert.ok(!said.some((t) => /failed/.test(t)), 'nothing failed')
+  assert.ok(!said.some((t) => /failed/.test(t)), 'nothing failed: ' + said.join(' / '))
   assert.deepEqual(engine.assignees(t1), [other], 'the cancelled bot has it')
   await engine.assign(t1, other, false)
   await engine.assign(t1, 'Other', true)
@@ -393,6 +393,8 @@ await engine.close(loose)
   ])
   await engine.assign(t1, s1, true)
   await engine.assign(t2, s2, true)
+  // Given in the same millisecond, they go in egdb's order, once it has them (before that, by id).
+  await engine.store.flush()
   clock += 1
   await engine.checkDue()
   await engine.idle()
@@ -874,6 +876,8 @@ return { state: { last: ids[0] } }`
   assert.equal(engine.info(snooze)!.lastError, null)
   assert.equal(engine.info(t)!.params.sleepUntil, clock + 2 * 60 * MINUTE, 'its state is on the topic')
   await engine.send(t, 'note', 'news in the topic')
+  // News is known as after its last run once what came before that run has landed in egdb (a minute's tick, live).
+  await engine.store.flush()
   clock += MINUTE
   await engine.checkDue()
   await engine.idle()
@@ -923,6 +927,8 @@ await engine.close(bad)
   await engine.assign(a, watch, true)
   await engine.assign(b, watch, true)
   assert.deepEqual(blockers(a), [], 'it blocks nothing')
+  // Given in the same millisecond: egdb's order says which came first, once it has them.
+  await engine.store.flush()
   clock += 1
   await tick()
   assert.equal(last(a, 'topic').params.text, 'Still waiting on Watched A', 'given topics, it runs on the one it has held longest')
@@ -1204,7 +1210,7 @@ await engine.close(bad)
   // Claude checks the output schema strictly (no union types): one that fails breaks every bot's run.
   new Ajv({ strict: true }).compile(botOutputSchema(engine.itemTypes))
 
-  const e2 = new Engine({ now: () => clock, dataDir })
+  const e2 = new Engine({ now: () => clock, dataDir, store: (await egdbStore()).store })
   await e2.signIn('human')
   const b2 = await e2.saveAgent({ name: 'Cut', instructions: '', provider: 'claude', model: '' })
   const t2 = (await e2.create('Cut short'))!

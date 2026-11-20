@@ -52,6 +52,10 @@ export class EgdbSink implements Sink {
   private pending = new Set<Promise<unknown>>()
   /** The last write that failed, while its ops wait to go again. */
   error: string | null = null
+  /** The highest seq a write of this sink has landed at. */
+  private landedSeq = 0
+  /** The seq the newest write so far lands at, once it has (writes go in order, so the ones before it have landed too). */
+  private tail: Promise<number> = Promise.resolve(0)
   /** The batches written lately (undo's window), by their first seq: their ops, so an undo knows what it touched. */
   private recent = new Map<number, { ops: Op[]; author: string; wrote: number }>()
 
@@ -70,7 +74,9 @@ export class EgdbSink implements Sink {
     if (!ops.length) return Promise.resolve(null)
     // Split into several batches: no one batch is it, so an undo can't name it.
     const split = Buffer.byteLength(JSON.stringify(ops)) > MAX_BYTES
-    const landed = this.send(ops, author, at).then((wrote) => {
+    const sent = this.send(ops, author, at)
+    this.tail = sent.then((wrote) => (this.landedSeq = Math.max(this.landedSeq, wrote?.last_seq ?? 0)))
+    const landed = sent.then((wrote) => {
       if (!wrote || wrote.first_seq > wrote.last_seq || split) return null
       this.remember(wrote.first_seq, ops, author)
       return { first: wrote.first_seq, last: wrote.last_seq, timestamp: wrote.timestamp }
@@ -94,6 +100,15 @@ export class EgdbSink implements Sink {
         wait = Math.min(wait * 2, 10_000)
       }
     }
+  }
+
+  /**
+   * Where the branch stands now, as far as this backend knows (what it has written, and what the feed has brought), and
+   * where it will stand once what it has written so far has landed: what comes after is newer than now.
+   */
+  position(): { seq: number; landed: Promise<number> } {
+    const seq = () => Math.max(this.landedSeq, this.egdb.store.get(this.egdb.headAtom) ?? 0)
+    return { seq: seq(), landed: this.tail.then(seq, seq) }
   }
 
   async flush(): Promise<void> {
