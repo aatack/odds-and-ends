@@ -88,6 +88,20 @@ export interface WriteOptions {
   timestamp?: number
 }
 
+/** A write made inside `Egdb.batch`: shown at once, sent when the outermost `batch` returns. */
+interface Held {
+  ops: Op[]
+  author: string
+  /** The `timestamp` option, if given. */
+  timestamp: number | undefined
+  /** In `pending` from the start, so reads in the same `batch` see it. */
+  pending: PendingWrite
+  /** What puts back what it replaced, taken before it was shown. */
+  inverse: Op[]
+  resolve: (result: WriteResult) => void
+  reject: (error: unknown) => void
+}
+
 /** One of this client's batches, as undo and redo keep it. */
 interface Batch {
   ops: Op[]
@@ -147,6 +161,9 @@ export class Egdb {
   private readonly preloads = new Map<string, 'running' | 'done'>()
   private queued: { ids: Set<EntityId>; groups: Map<GroupKey, LinkPair> } | null = null
   private pendingId = 0
+  /** Inside `batch`: how deep, and the writes held until the outermost one returns. */
+  private batchDepth = 0
+  private held: Held[] = []
   /** This client's batches that undo can reach, oldest first, from the moment they are written. */
   private done: Batch[] = []
   /** Batches that undo took off, newest last: redo sends them again. */
@@ -412,7 +429,69 @@ export class Egdb {
     const batch = Array.isArray(ops) ? [...ops] : [ops as Op]
     // A new change makes the undone batches stale.
     this.undone = []
-    return this.track(this.send(batch, undefined, options.author ?? this.author, options.timestamp))
+    const author = options.author ?? this.author
+    if (this.batchDepth > 0) return this.hold(batch, author, options.timestamp)
+    return this.track(this.send(batch, undefined, author, options.timestamp))
+  }
+
+  /**
+   * Run `fn` (synchronous) and send the writes it makes together when it
+   * returns or throws. Each write shows in `view()`, `findLoaded` and the
+   * hooks at once, so later reads in `fn` see it. Consecutive writes by the
+   * same author are joined into one write, with the first one's timestamp
+   * (split by `maxBytes` as usual), so one undo takes it off whole. Each
+   * write's promise settles with the result of the write it was joined into.
+   * A `batch` inside another joins the outer one. Answers what `fn` answers.
+   */
+  batch<T>(fn: () => T): T {
+    this.batchDepth++
+    try {
+      return fn()
+    } finally {
+      if (--this.batchDepth === 0) this.sendHeld()
+    }
+  }
+
+  /** A write inside `batch`: shown now, sent by `sendHeld`. */
+  private hold(ops: Op[], author: string, timestamp: number | undefined): Promise<WriteResult> {
+    const inverse = inverseOf(this.view(), ops)
+    const pending: PendingWrite = { id: ++this.pendingId, ops, timestamp: timestamp ?? Date.now(), author, branch: this.branch }
+    this.store.set(this.cacheAtom, (state) => ({ ...state, pending: [...state.pending, pending] }))
+    return new Promise<WriteResult>((resolve, reject) => {
+      this.held.push({ ops, author, timestamp, pending, inverse, resolve, reject })
+    })
+  }
+
+  /** Send the held writes: one write per run of the same author, each in place of its parts in `pending`. */
+  private sendHeld() {
+    const held = this.held
+    this.held = []
+    if (held.length === 0) return
+    const runs: Held[][] = []
+    for (const h of held) {
+      const last = runs[runs.length - 1]
+      if (last && last[0]!.author === h.author) last.push(h)
+      else runs.push([h])
+    }
+    const joined = runs.map((run) => {
+      const first = run[0]!
+      const ops = run.flatMap((h) => h.ops)
+      const pending: PendingWrite = { ...first.pending, id: ++this.pendingId, ops }
+      // Undo shows the inverses in order: the last write's first, so the first write's old state wins.
+      const inverse = [...run].reverse().flatMap((h) => h.inverse)
+      return { run, ops, pending, inverse }
+    })
+    // Swap the parts for the joined writes in one step, keeping their place.
+    const parts = new Set(held.map((h) => h.pending))
+    this.store.set(this.cacheAtom, (state) => {
+      const rest = state.pending.filter((p) => !parts.has(p))
+      return { ...state, pending: [...rest, ...joined.map((j) => j.pending)] }
+    })
+    for (const { run, ops, pending, inverse } of joined) {
+      const first = run[0]!
+      const sent = this.track(this.send(ops, undefined, first.author, first.timestamp, { pending, inverse }))
+      for (const h of run) sent.then(h.resolve, h.reject)
+    }
   }
 
   private track<T>(promise: Promise<T>): Promise<T> {
@@ -436,11 +515,13 @@ export class Egdb {
     wire: () => Promise<Op[]> = async () => batch,
     author: string = this.author,
     timestamp?: number,
+    /** A write `batch` held: already in `pending`, with its inverse taken before it was shown. */
+    shown?: { pending: PendingWrite; inverse: Op[] },
   ): Promise<WriteResult> {
-    const pending: PendingWrite = { id: ++this.pendingId, ops: batch, timestamp: timestamp ?? Date.now(), author, branch: this.branch }
+    const pending: PendingWrite = shown?.pending ?? { id: ++this.pendingId, ops: batch, timestamp: timestamp ?? Date.now(), author, branch: this.branch }
     const drop = (state: CacheState) => state.pending.filter((p) => p !== pending)
-    const inverse = inverseOf(this.view(), batch)
-    this.store.set(this.cacheAtom, (state) => ({ ...state, pending: [...state.pending, pending] }))
+    const inverse = shown?.inverse ?? inverseOf(this.view(), batch)
+    if (!shown) this.store.set(this.cacheAtom, (state) => ({ ...state, pending: [...state.pending, pending] }))
     // After the undos already asked for: they must reach the server first. With
     // `ordered`, after the writes already sent too.
     const before = this.ordered ? Promise.all([this.undoing, this.sending]) : this.undoing

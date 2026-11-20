@@ -236,4 +236,67 @@ describe.skipIf(!haveServer)('Egdb against egdb-server', () => {
     expect(egdb.findLoaded(f.eq('type', 'odd'))).toEqual(['fl.1'])
     expect(egdb.findLoaded(f.eq('type', 'odd'), { include_archived: true })).toEqual(['fl.1'])
   })
+
+  it('batch shows its writes at once and sends them as one write, undone whole', async () => {
+    const egdb = fresh({ ordered: true })
+    await egdb.loadAll(f.notNull('type'), groups)
+    const sends = vi.spyOn(server.client, 'write')
+    const at = Date.now() - 1000
+    let inner: Promise<unknown>[] = []
+    const answer = egdb.batch(() => {
+      const a = egdb.write(op.set('bt.s', 'type', 'script'), { timestamp: at })
+      // Reads later in the same batch see it: values, findLoaded and has_link.
+      expect(egdb.view().get('bt.s')?.values).toEqual({ type: 'script' })
+      expect(egdb.findLoaded(f.eq('type', 'script'))).toEqual(['bt.s'])
+      const b = egdb.write([op.set('bt.t', 'type', 'task'), op.link('bt.t', 'bt.s', 'child')])
+      const c = egdb.batch(() => egdb.write(op.set('bt.t', 'text', 'nested')))
+      expect(egdb.findLoaded(f.hasLink('child', 'outbound'))).toContain('bt.t')
+      expect(sends).not.toHaveBeenCalled()
+      inner = [a, b, c]
+      return 42
+    })
+    expect(answer).toBe(42)
+    const results = await Promise.all(inner)
+    const calls = sends.mock.calls.map((c) => c[0])
+    sends.mockRestore()
+    expect(calls).toHaveLength(1)
+    expect(calls[0]!.ops).toHaveLength(4)
+    expect(calls[0]!.timestamp).toBe(at)
+    expect(new Set(results.map((r) => JSON.stringify(r))).size).toBe(1)
+    expect(await server.client.value(branch, 'bt.t', 'text')).toBe('nested')
+    // One undo takes the whole batch off.
+    expect(await egdb.undo()).not.toBeNull()
+    for (const [entity, key] of [['bt.s', 'type'], ['bt.t', 'type'], ['bt.t', 'text']] as const) {
+      expect(await server.client.value(branch, entity, key)).toBeNull()
+    }
+  })
+
+  it('batch joins runs of one author, and sends what was held when fn throws', async () => {
+    const egdb = fresh()
+    const sends = vi.spyOn(server.client, 'write')
+    let held: Promise<unknown>[] = []
+    expect(() =>
+      egdb.batch(() => {
+        held = [
+          egdb.write(op.set('bt.1', 'n', 1)),
+          egdb.write(op.set('bt.1', 'n', 2)),
+          egdb.write(op.set('bt.2', 'n', 1), { author: 'bob' }),
+          egdb.write(op.set('bt.3', 'n', 1)),
+        ]
+        throw new Error('boom')
+      }),
+    ).toThrow('boom')
+    await Promise.all(held)
+    const calls = sends.mock.calls.map((c) => [c[0].author, c[0].ops.length])
+    sends.mockRestore()
+    expect(calls).toEqual([
+      ['test', 2],
+      ['bob', 1],
+      ['test', 1],
+    ])
+    expect(await server.client.value(branch, 'bt.1', 'n')).toBe(2)
+    expect(await authorOf('bt.2')).toBe('bob')
+    // An empty batch sends nothing.
+    expect(egdb.batch(() => 'x')).toBe('x')
+  })
 })
