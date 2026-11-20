@@ -8,7 +8,7 @@ import { mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod'
-import type { Agent, ItemInfoDetail, ItemSpec, Pasted, PasteTarget, Item, ItemDetail, ItemInfo, LastRun, Overview, User } from '../shared/types'
+import type { Agent, ItemInfoDetail, ItemSpec, Pasted, PasteTarget, Item, ItemDetail, ItemInfo, LastRun, BackendOverview, User } from '../shared/types'
 import { current, itemActions } from './actions'
 import { asTopic, ITEM_TYPES, scriptResult } from './itemTypes'
 import { execCli, type Action, type ActionContext, type Author, type ItemType, type Exec, type Integration } from './integrations'
@@ -19,7 +19,7 @@ import type { Egdb, EntityView, Op, Values } from 'egdb-client'
 import { ROOT, STATE_KEYS, Store, type ItemRow, type Inspection, type Landed, type Via } from './store'
 import { viewText, type Size, type Who } from './views'
 import { walk, type Graph } from '../shared/walk'
-import { assignedTo, changesTo, ofType, runnableScripts, seqOf, type Stamp } from '../shared/reads'
+import { assignedTo, byTouched, changesTo, isListed, LISTED, ofType, runnableScripts, seqOf, type Stamp } from '../shared/reads'
 import { genericKind } from '../shared/kinds'
 import { detailOf, ended, inferredInfoOf, infoOf, itemOf, key, notAnItem, others } from '../shared/model'
 import { legacyValues } from '../shared/legacy'
@@ -420,25 +420,18 @@ export class Engine extends EventEmitter {
     return item
   }
 
-  /**
-   * What the lists show, as `viewer` sees them: every topic with a status that is open, or closed in the last day, and
-   * anything else someone has; the bots and the people.
-   */
-  overview(viewer = this.me()): Overview {
+  /** What the lists show, as `viewer` sees them (shared/reads.ts `LISTED`, from egdb's cache): the most recently touched first. */
+  listed(viewer = this.me()): Item[] {
     const view = this.egdb.view()
-    const items = this.egdb
-      .findLoaded({ not_null: { key: 'type' } })
-      .filter((id) => {
-        const values = view.get(id)?.values
-        const has = others(view, id, ['assignees', 'outbound']).length > 0
-        const owned = others(view, id, ['owns', 'inbound']).length > 0
-        // A topic is listed while it is a task (someone owns it) or someone has it; anything else while someone has it,
-        // and a bot or script someone owns (a search page can be anyone's), unless it is closed.
-        return values?.type === 'topic' ? has || owned : (has || ((values?.type === 'bot' || values?.type === 'script') && owned)) && !ended(values)
-      })
+    return this.egdb
+      .findLoaded(LISTED)
+      .filter((id) => isListed(view, id))
       .flatMap((id) => this.itemIn(view, id, viewer) ?? [])
-      // The most recently touched first: what is moving stays on top.
-      .sort((a, b) => b.since - a.since)
+      .sort(byTouched)
+  }
+
+  /** What only the backend knows, as `viewer` sees it: who they are, the bots and people, and what its memory holds. The lists are `listed`. */
+  overview(viewer = this.me()): BackendOverview {
     const scripts = this
       .rowsOf('script')
       .filter((r) => !this.ended(r) && (r.params.name || this.assignedTo(r.id).length))
@@ -448,7 +441,7 @@ export class Engine extends EventEmitter {
       this.rowsOf('script').map((r) => [r.id, { runs: r.runs, lastError: r.last_error, nextCheckAt: r.next_check_at }] as const),
     )
     return {
-      me: this.user(viewer) ?? { id: viewer, name: viewer }, items, bots: this.agents(), users: this.users(), recentAssignees: this.recentAssignees(viewer), scripts,
+      me: this.user(viewer) ?? { id: viewer, name: viewer }, bots: this.agents(), users: this.users(), recentAssignees: this.recentAssignees(viewer), scripts,
       running, scriptRuns,
     }
   }

@@ -209,10 +209,13 @@ export interface User {
   name: string
 }
 
-export interface Overview {
+/**
+ * What the backend says that egdb can't: who is looking, who there is, and what only its memory holds. The lists
+ * (`Overview.items`) are read from egdb by the window itself (state/items.ts `useListed`).
+ */
+export interface BackendOverview {
   /** Who is looking: `withYou` and the recent lists are theirs. */
   me: User
-  items: Item[]
   bots: Agent[]
   users: User[]
   /** Whoever (people and bots) the person looking assigned things to, the most recent first: the chat input offers them first. */
@@ -223,6 +226,11 @@ export interface Overview {
   running?: Record<string, string>
   /** And each script's runs since the backend started: how many, what went wrong last, and when it runs next. */
   scriptRuns?: Record<string, { runs: number; lastError: string | null; nextCheckAt: number | null }>
+}
+
+/** The backend's overview with the lists, as the window reads them from egdb: every item someone has or owns (shared/reads.ts `LISTED`). */
+export interface Overview extends BackendOverview {
+  items: Item[]
 }
 
 /** A script that has tasks: its description as its name, when it runs next, and whether it is running now. */
@@ -386,7 +394,7 @@ export interface PhoneView {
 
 /** The renderer's whole view of the main process. */
 export interface WorkflowsAPI {
-  overview: () => Promise<Overview>
+  overview: () => Promise<BackendOverview>
   catalog: () => Promise<Catalog>
   /** An item as egdb holds it: its values and links. */
   inspect: (id: string) => Promise<Inspection>

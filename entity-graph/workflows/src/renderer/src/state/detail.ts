@@ -7,16 +7,16 @@ import { useEgdb, useEntityView } from 'egdb-client/react'
 import { useEffect, useMemo } from 'react'
 import { detailNeeds, detailOf, inferredDetailOf, infoOf, others } from '../../../shared/model'
 import { useMadeBy } from './items'
-import type { ItemInfo, ItemInfoDetail, Overview } from '../../../shared/types'
+import type { BackendOverview, ItemInfo, ItemInfoDetail } from '../../../shared/types'
 
 /** What the overview says only the backend knows, laid over an item read from egdb. */
-export function withRuntime(info: ItemInfo | undefined, overview: Overview | null): ItemInfo | undefined {
+export function withRuntime(info: ItemInfo | undefined, overview: BackendOverview | null): ItemInfo | undefined {
   const r = info && overview?.scriptRuns?.[info.id]
   return r ? { ...info!, ...r } : info
 }
 
 /** An item's details: null while loading (`loading`), or for an id no item has that looks like nothing. */
-export function useItemDetail(id: string | null, viewer: string, overview: Overview | null): { detail: ItemInfoDetail | null; loading: boolean } {
+export function useItemDetail(id: string | null, viewer: string, overview: BackendOverview | null): { detail: ItemInfoDetail | null; loading: boolean } {
   const egdb = useEgdb()
   const view = useEntityView()
   const needs = id ? detailNeeds(view, id) : []

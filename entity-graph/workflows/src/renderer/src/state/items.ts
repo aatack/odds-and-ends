@@ -2,11 +2,11 @@
 // `useEntityView()`, loading what it lacks (`itemNeeds`) with egdb's `load`. And the finder's own lists, from egdb too:
 // what is pinned to someone (their `pins` links) and what was taken off them (egdb's log of `assignees` links).
 
-import { useEgdb, useEntityView, useLog } from 'egdb-client/react'
+import { useEgdb, useEntityView, useFind, useLog } from 'egdb-client/react'
 import { useEffect, useMemo, useRef } from 'react'
 import { GROUPS, infoOf, itemNeeds, itemOf, others } from '../../../shared/model'
-import { unassignedFrom, unassignedLog } from '../../../shared/reads'
-import type { Item, Overview } from '../../../shared/types'
+import { byTouched, isListed, LISTED, unassignedFrom, unassignedLog } from '../../../shared/reads'
+import type { BackendOverview, Item, Overview } from '../../../shared/types'
 import { withRuntime } from './detail'
 
 /**
@@ -28,7 +28,7 @@ export function useMadeBy(ids: readonly string[]): void {
 }
 
 /** These items (those that are items, in the order given), loaded as needed; the bot on each from the overview. */
-export function useItemsOf(ids: readonly string[], viewer: string, overview: Overview | null): Item[] {
+export function useItemsOf(ids: readonly string[], viewer: string, overview: BackendOverview | null): Item[] {
   const egdb = useEgdb()
   const view = useEntityView()
   const needs = itemNeeds(view, ids)
@@ -50,7 +50,7 @@ export function useItemsOf(ids: readonly string[], viewer: string, overview: Ove
  * and no longer is, the latest first, at most `limit`. Not a topic an older build closed (`open: false` outside a
  * tree of notes): its leftover assignees were taken off it all at once, which is no news.
  */
-export function useFinderItems(who: readonly string[], viewer: string, overview: Overview | null, on = true, limit = 16): { pinned: Item[]; unassigned: Item[] } {
+export function useFinderItems(who: readonly string[], viewer: string, overview: BackendOverview | null, on = true, limit = 16): { pinned: Item[]; unassigned: Item[] } {
   const egdb = useEgdb()
   const view = useEntityView()
   const whoKey = on ? who.join(',') : ''
@@ -76,4 +76,37 @@ export function useFinderItems(who: readonly string[], viewer: string, overview:
     [taken, view, limit],
   )
   return { pinned, unassigned }
+}
+
+/** The most the lists hold. */
+const LISTED_LIMIT = 5000
+
+/**
+ * What the lists show (shared/reads.ts `LISTED`), from egdb's `find`: every item someone has or owns, the most recently
+ * touched first, as the lists read them. A change made here moves an item in or out at once (egdb's `localize`); one
+ * made elsewhere, on an item this window hasn't loaded, shows when `changed` next ticks (the backend says something
+ * changed), which asks egdb again. What was listed stays shown while it does.
+ */
+export function useListed(viewer: string, overview: BackendOverview | null, changed: number): Item[] {
+  const view = useEntityView()
+  const found = useFind({ filter: LISTED, limit: LISTED_LIMIT, pageSize: 1000 })
+  const { refresh } = found
+  const asked = useRef(changed)
+  useEffect(() => {
+    if (asked.current === changed) return
+    asked.current = changed
+    refresh()
+  }, [changed, refresh])
+  const held = useRef<string[]>([])
+  if (found.done || found.rows.length) held.current = found.rows.map((r) => r.id)
+  const idKey = held.current.filter((id) => isListed(view, id)).join(',')
+  const ids = useMemo(() => (idKey ? idKey.split(',') : []), [idKey])
+  const items = useItemsOf(ids, viewer, overview)
+  return useMemo(() => [...items].sort(byTouched), [items])
+}
+
+/** The backend's overview with the lists, read from egdb (`useListed`). */
+export function useOverview(backend: BackendOverview, changed: number): Overview {
+  const items = useListed(backend.me.id, backend, changed)
+  return useMemo(() => ({ ...backend, items }), [backend, items])
 }

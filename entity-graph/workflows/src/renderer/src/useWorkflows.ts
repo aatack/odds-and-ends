@@ -6,7 +6,7 @@ import type { Catalog, WorkflowsAPI } from '../../shared/types'
 import { browserApi, inBrowser } from './phone'
 import { Cache, withOptimism } from './state/cache'
 import { useItemDetail } from './state/detail'
-import { useItemsOf } from './state/items'
+import { useItemsOf, useOverview } from './state/items'
 import { loadItems } from '../../shared/reads'
 import { GROUPS, others } from '../../shared/model'
 import { forwardAtom, HISTORY_LIMIT, sameView, VIEWED_LATELY_MS, viewedAtAtom, viewedAtom, viewsAtom, type View } from './views'
@@ -36,7 +36,9 @@ const ASSIGNED: LinkPair[] = [['assignees', 'inbound']]
 /** Everything the app shows, kept in step with the main process. */
 export function useWorkflows() {
   const shown = useSyncExternalStore(cache.subscribe, cache.get)
-  const overview = useMemo(() => shown.overview ?? cache.overview(), [shown.overview])
+  // Each time the backend says something changed: the lists ask egdb again for what this window hasn't loaded.
+  const [changed, setChanged] = useState(0)
+  const overview = useOverview(useMemo(() => shown.overview ?? cache.overview(), [shown.overview]), changed)
   const [views, setViews] = useAtom(viewsAtom)
   const [forwards, setForwards] = useAtom(forwardAtom)
   const view = views[views.length - 1] ?? null
@@ -71,7 +73,10 @@ export function useWorkflows() {
   // Listened to once: each change refreshes what is here (the item on screen with it).
   useEffect(() => {
     void cache.refresh()
-    return api().onChange(() => void cache.refresh())
+    return api().onChange(() => {
+      setChanged((n) => n + 1)
+      void cache.refresh()
+    })
   }, [])
   // On the phone, the open items in the person's lists are loaded into egdb's cache ahead, so opening one is instant.
   const ahead = useMemo(

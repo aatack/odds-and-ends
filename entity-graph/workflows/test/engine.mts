@@ -155,7 +155,7 @@ assert.deepEqual(engine.itemTypes.map((t) => t.type), ['topic', 'script', 'link'
   const [n] = await engine.addItems(x, [{ type: 'topic', params: { text: 'Kept', colour: 'red', display: 'focus' } }, { type: 'topic', params: {} }])
   assert.deepEqual([engine.info(n)!.params.colour, engine.info(n)!.params.display], ['red', 'focus'])
 }
-for (const i of engine.overview().items.filter((i) => i.type === 'topic')) await engine.close(i.id)
+for (const i of engine.listed().filter((i) => i.type === 'topic')) await engine.close(i.id)
 
 // The bots. Threepio does most things; a new bot runs on opus and waits a minute, unless it says otherwise.
 await assert.rejects(engine.send((await engine.create('Too soon'))!, 'note', '  '), /Nothing to send/)
@@ -163,7 +163,7 @@ const threepio = await engine.saveAgent({ name: 'Threepio', instructions: 'You s
 assert.deepEqual([engine.agent(threepio)!.model, DEFAULT_MODEL], ['opus', 'opus'])
 assert.equal(engine.info(threepio)!.type, 'bot')
 const toBot = (id: string, text: string) => engine.send(id, `assign:${threepio}`, text)
-for (const i of engine.overview().items.filter((i) => i.type === 'topic')) await engine.close(i.id)
+for (const i of engine.listed().filter((i) => i.type === 'topic')) await engine.close(i.id)
 
 // ---- 1. A new item is its maker's, and their turn ----
 const id = (await engine.create('Answer the PR'))!
@@ -290,7 +290,7 @@ await engine.close(loose)
   assert.equal(loose.parentId, null)
   assert.deepEqual(loose.assignees, [], 'a bot decides who has what it makes')
   assert.equal(loose.owner, null)
-  assert.ok(!engine.overview().items.some((i) => i.id === loose.id))
+  assert.ok(!engine.listed().some((i) => i.id === loose.id))
   assert.ok(item(host).withYou)
   await engine.close(host)
 }
@@ -722,8 +722,8 @@ return { state: { last: ids[0] } }`
   clock += MINUTE
   await engine.checkDue()
   await engine.idle()
-  for (const r of engine.overview().items.filter((i) => i.title === 'Weekly review')) await engine.close(r.id)
-  const reviews = () => engine.overview().items.filter((i) => i.title === 'Weekly review' && !i.closed)
+  for (const r of engine.listed().filter((i) => i.title === 'Weekly review')) await engine.close(r.id)
+  const reviews = () => engine.listed().filter((i) => i.title === 'Weekly review' && !i.closed)
   await engine.checkDue()
   await engine.idle()
   assert.equal(reviews().length, 0, 'not before its first cycle')
@@ -1172,7 +1172,7 @@ await engine.close(bad)
   await assert.rejects(outside.call('assign', { item_id: probe, to: 'Nobody' }), /Nobody is called Nobody/)
   assert.deepEqual(JSON.parse(await outside.call('list_people')).map((p: { id: string }) => p.id), ['human', 'sam'])
   const onHuman = JSON.parse(await outside.call('items_waiting_on', { on: 'human' }))
-  assert.deepEqual(onHuman.map((i: { id: string }) => i.id).sort(), engine.overview().items.filter((i) => !i.closed && i.withYou).map((i) => i.id).sort())
+  assert.deepEqual(onHuman.map((i: { id: string }) => i.id).sort(), engine.listed().filter((i) => !i.closed && i.withYou).map((i) => i.id).sort())
   await assert.rejects(outside.call('items_waiting_on', { on: 'nobody' }), /One of: a person/)
   assert.match(await outside.call('paradigm'), /Most items are \*\*topics\*\*/)
   const types = JSON.parse(await outside.call('item_types'))

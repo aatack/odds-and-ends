@@ -1,5 +1,5 @@
 // The outbox's changes as egdb ops (the `write` tool's "Actions, as ops"), so they go through the window's egdb and
-// are on its undo stack. Each is worked out from what is shown (the window's egdb, else the overview): the item's
+// are on its undo stack. Each is worked out from the window's egdb: the item's
 // type, owner and assignees, as the engine would read them. Null: this one goes to the backend's own call as before
 // (a bot or script closed or reopened, an owner that is an item type, an item not shown, a value only the engine sets).
 
@@ -28,14 +28,12 @@ interface Known {
   text: string | null
 }
 
-/** An item as shown: as the window's egdb has it (the shared model's `infoOf`), else what the overview says of it. */
-function known(s: Shown, id: string, view: EntityView | null): Known | null {
+/** An item as the window's egdb has it (the shared model's `infoOf`), once its links are loaded; else null. */
+function known(_s: Shown, id: string, view: EntityView | null): Known | null {
   // Only once its links are loaded too: who owns it and has it are links.
   const r = view?.get(id)
   const d = view && r && (r.local || GROUPS.every((g) => r.links[key(g)])) ? infoOf(view, id) : undefined
-  if (d) return { type: d.type, owner: d.owner, assignees: d.assignees ?? [], closed: d.closed, text: typeof d.params.text === 'string' ? d.params.text : null }
-  const i = s.overview?.items.find((x) => x.id === id)
-  return i ? { type: i.type, owner: i.owner, assignees: i.assignees, closed: i.closed, text: null } : null
+  return d ? { type: d.type, owner: d.owner, assignees: d.assignees ?? [], closed: d.closed, text: typeof d.params.text === 'string' ? d.params.text : null } : null
 }
 
 /** Who may hold items (people, bots, scripts with tasks), as the overview lists them. */

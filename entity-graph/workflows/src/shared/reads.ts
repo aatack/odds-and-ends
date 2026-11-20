@@ -2,7 +2,7 @@
 // functions (`load`, `preloadWalk`), then works it out from the cache with egdb's walk and the shared model. For the
 // window (its `Egdb`) and the backend alike.
 
-import { computeWindow, pathKey, WILDCARD, type Change, type LogFilter, type Egdb, type EntityView, type EventRef, type WalkQuery } from 'egdb-client'
+import { computeWindow, pathKey, WILDCARD, type Change, type LogFilter, type Egdb, type Filter, type EntityView, type EventRef, type WalkQuery } from 'egdb-client'
 import type { Item, ItemInfo, ItemInfoDetail } from './types'
 import { detailNeeds, detailOf, ended, GROUPS, inferredDetailOf, infoOf, itemNeeds, itemOf, key, others } from './model'
 
@@ -124,3 +124,27 @@ export function unassignedFrom(events: readonly Change[], who: readonly string[]
 
 /** egdb's log read `unassignedFrom` reads: the removed `assignees` links into any of `who`. */
 export const unassignedLog = (who: readonly string[]): LogFilter => ({ entities: [...who], keys: ['assignees'], kind: 'links', removed: true, limit: 5000 })
+
+/**
+ * What the lists show, as egdb's `find` asks for it: anything someone has; a topic someone owns (a task); a bot or script
+ * someone owns that isn't closed. Anything else that is ended (`ended`) is left out after (`isListed`).
+ */
+export const LISTED: Filter = {
+  or: [
+    { has_link: { link_type: 'assignees', direction: 'outbound' } },
+    { and: [{ eq: { key: 'type', value: 'topic' } }, { has_link: { link_type: 'owns', direction: 'inbound' } }] },
+    {
+      and: [
+        { in: { key: 'type', values: ['bot', 'script'] } },
+        { has_link: { link_type: 'owns', direction: 'inbound' } },
+        { not: { eq: { key: 'open', value: false } } },
+      ],
+    },
+  ],
+}
+
+/** Whether an item `LISTED` finds is listed: not ended. */
+export const isListed = (view: EntityView, id: string) => !ended(view.get(id)?.values)
+
+/** The lists' order: the most recently touched first, so what is moving stays on top. */
+export const byTouched = (a: Item, b: Item) => b.since - a.since

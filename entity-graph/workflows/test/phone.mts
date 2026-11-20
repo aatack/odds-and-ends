@@ -17,7 +17,7 @@ import type { Mcp } from '../src/engine/mcp.ts'
 import { encodeQr } from '../src/renderer/src/helpers/qr.ts'
 import { Cache, withOptimism } from '../src/renderer/src/state/cache.ts'
 import { httpApi, Offline, TOKEN_KEY, type KeptStrings } from '../src/renderer/src/transport.ts'
-import type { Item, ItemInfoDetail, Overview, WorkflowsAPI } from '../src/shared/types.ts'
+import type { BackendOverview, WorkflowsAPI } from '../src/shared/types.ts'
 
 const dir = mkdtempSync(join(tmpdir(), 'workflows-phone-'))
 // A stand-in for tailscale: what it serves, by HTTPS port.
@@ -223,7 +223,7 @@ const bearer = (t: string) => ({ authorization: `Bearer ${t}` })
   const id = await http.create('From the phone', null)
   for (let i = 0; i < 100 && heard < 2; i++) await new Promise((r) => setTimeout(r, 20))
   assert.ok(heard >= 2, 'heard as something changes')
-  assert.equal((await http.overview()).items.find((i) => i.id === id)?.title, 'From the phone')
+  assert.equal(engine.get(id)?.title, 'From the phone')
   stop()
 
   await http.closeSource()
@@ -277,39 +277,23 @@ if (qrencode) {
   }
 } else console.log('phone: the QR check skipped (no qrencode)')
 
-// ---- 7. The cache: drawn at once, the backend behind; changes in an outbox, kept until they land ----
+// ---- 7. The cache: the backend's overview kept; changes in an outbox, answered at once, kept until they land ----
 {
-  const item = (id: string, over: Partial<Item> = {}): Item => ({
-    id, type: 'topic', title: id, parentId: null, open: true, closed: false, owner: 'human', blockers: [], assignees: ['human'],
-    withYou: true, bot: null, since: 0, createdAt: 0, ...over,
-  })
-  let server: Overview = { me: { id: 'human', name: 'human' }, items: [item('a'), item('b')], bots: [], users: [], recentAssignees: [], scripts: [] }
-  const detailOf = (id: string): ItemInfoDetail | null => {
-    const it = server.items.find((i) => i.id === id)
-    if (!it) return null
-    return {
-      info: { id, closed: it.closed, params: { text: id }, summary: id } as unknown as ItemInfoDetail['info'],
-      parent: null, pins: [], pinnedIn: [], typeScripts: [],
-      item: { item: it, parent: null, children: [] },
-    }
-  }
+  const server: BackendOverview = { me: { id: 'human', name: 'human' }, bots: [], users: [], recentAssignees: [], scripts: [] }
   let gate: Promise<void> | null = null
   let mode: 'ok' | 'refuse' | 'offline' = 'ok'
-  const calls: string[] = []
   const sent: unknown[][] = []
   const fake = {
-    overview: async () => (calls.push('overview'), structuredClone(server)),
+    overview: async () => structuredClone(server),
     setUser: () => {},
     close: async (id: string) => {
       await gate
       if (mode === 'offline') throw new Offline('no network')
       if (mode === 'refuse') throw new Error('refused')
       sent.push(['close', id])
-      server = { ...server, items: server.items.map((i) => (i.id === id ? { ...i, closed: true, assignees: [], withYou: false } : i)) }
     },
     create: async (title: string, parentId: string | null, id: string) => {
       sent.push(['create', title, parentId, id])
-      if (!server.items.some((i) => i.id === id)) server = { ...server, items: [...server.items, item(id, { title, withYou: false, assignees: [] })] }
       return id
     },
   } as unknown as WorkflowsAPI
@@ -323,44 +307,37 @@ if (qrencode) {
   api.setUser('human')
   assert.equal(cache.get().overview, null, 'nothing kept yet')
   await cache.refresh()
-  assert.equal(cache.get().overview?.items.length, 2)
-  const row = (id: string) => cache.get().overview?.items.find((i) => i.id === id)
-  // A close: answered and drawn at once, while the backend is slow.
+  assert.equal(cache.get().overview?.me.id, 'human')
+  // A close: answered at once, while the backend is slow.
   let open!: () => void
   gate = new Promise((r) => (open = r))
   await api.close('b')
-  assert.equal(row('b')?.closed, true, 'closed at once')
-  assert.equal(row('b')?.withYou, false, 'and off the list at once')
   assert.equal(cache.get().unsent, 1, 'not sent yet')
   open()
   gate = null
   await settle()
   assert.deepEqual(sent.at(-1), ['close', 'b'])
-  assert.equal(row('b')?.closed, true, 'and still, once the backend has it')
   assert.equal(cache.get().unsent, 0)
-  // One the backend refuses is taken back, and says why.
+  // One the backend refuses says why.
   mode = 'refuse'
   await api.close('a')
-  assert.equal(row('a')?.closed, true)
   await settle()
-  assert.equal(row('a')?.closed, false, 'a refused change is taken back')
   assert.deepEqual(errors, ['refused'])
-  // Offline: kept, drawn, and kept across a reload, then sent once the backend is back.
+  assert.equal(cache.get().unsent, 0, 'and is dropped')
+  // Offline: kept, and kept across a reload, then sent once the backend is back.
   mode = 'offline'
   await api.close('a')
   const made = await api.create('New one', null)
   assert.match(made, /^[0-9a-f-]{36}$/, 'a new topic has its id at once')
-  assert.ok(row(made), 'and it is in the lists at once')
   await settle()
   assert.equal(cache.get().offline, true)
   assert.equal(cache.get().unsent, 2)
-  assert.equal(row('a')?.closed, true, 'still drawn while offline')
   await settle(600)
   const reloaded = new Cache(() => fake, storage)
   withOptimism(fake, reloaded)
   mode = 'ok'
   reloaded.setUser('human')
-  assert.equal(reloaded.get().overview?.items.length, 3, 'opens onto what was kept, the new topic with it')
+  assert.equal(reloaded.get().overview?.me.id, 'human', 'opens onto what was kept')
   await settle(50)
   assert.deepEqual(sent.slice(-2), [['close', 'a'], ['create', 'New one', null, made]], 'sent in order once back')
   assert.equal(reloaded.get().unsent, 0)

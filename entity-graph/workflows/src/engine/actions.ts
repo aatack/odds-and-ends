@@ -113,7 +113,7 @@ export const itemActions: Action[] = [
       'Every task (a topic someone owns or has) and anything else someone has: who has it and who owns it, whether it is their turn, and what blocks it.',
     input: {},
     run: async (_a, { engine }) => {
-      return engine.overview().items.map((i) => ({
+      return engine.listed().map((i) => ({
         id: i.id,
         title: i.title,
         parentId: i.parentId,
@@ -140,7 +140,7 @@ export const itemActions: Action[] = [
       const person = held && engine.isUser(held) ? engine.user(held) : null
       if (on !== 'bot' && !held && !types.includes(on))
         throw new Error(`Waiting on what? One of: a person (${engine.users().map((u) => u.id).join(', ')}), bot, a bot's name, ${types.join(', ')}.`)
-      const items = engine.overview(person?.id).items.filter((i) => !i.closed)
+      const items = engine.listed(person?.id).filter((i) => !i.closed)
       const waits = (i: (typeof items)[number]) =>
         person ? i.withYou
         : on === 'bot' ? i.assignees.some((x) => engine.info(x)?.type === 'bot')
