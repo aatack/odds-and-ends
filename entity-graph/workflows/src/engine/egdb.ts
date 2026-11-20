@@ -163,6 +163,8 @@ export class EgdbSink implements Sink {
   }
 
   async inspect(id: string): Promise<Inspection> {
+    // What was written just now is in it.
+    await this.flush()
     const { client, branch } = this.egdb
     const values = (await client.values(branch, [id]))[id] ?? {}
     const set = (await setBy(client, branch, null, [id])).get(id) ?? {}

@@ -21,6 +21,7 @@ import { ASK, BotRunner, isOffline, limitedUntil, MAX_BOTS, promptFor, type Spaw
 import { cardText, focusText, pillText } from '../src/engine/views.ts'
 import type { ItemInfo } from '../src/shared/types.ts'
 import { walk } from '../src/shared/walk.ts'
+import { egdbStore, haveEgdb, stopEgdbStores } from './egdbStore.mts'
 
 /** An item and what is in its notes, each once, depth first: by egdb's walk, as the window reads a tree. */
 const notesTree = (e: { graph: Engine['graph']; info: Engine['info'] }, id: string) =>
@@ -40,8 +41,12 @@ const exec = async (cmd: string, args: string[]) => {
   return '2.1.309 (Claude Code)\n'
 }
 
+if (!haveEgdb()) {
+  console.log('engine: skipped (no egdb-server binary: npm run egdb:build)')
+  process.exit(0)
+}
 const dataDir = mkdtempSync(join(tmpdir(), 'workflows-test-'))
-const engine = new Engine({ exec, now: () => clock, dataDir })
+const engine = new Engine({ exec, now: () => clock, dataDir, store: (await egdbStore()).store })
 // An unsafe action, for the tests alone: the app has none of its own for now.
 const posted: unknown[] = []
 engine.actions.push({
@@ -61,7 +66,7 @@ await engine.signIn('human')
 
 // ---- bots: each run plays the next behaviour over MCP and returns its output ----
 type Call = (name: string, args?: Record<string, unknown>) => Promise<string>
-type Run = { call: Call; prompt: string; system: string; schema: Record<string, unknown>; sessionId: string; resume: boolean; model: string; cwd: string }
+type Run = { call: Call; prompt: string; full: string; system: string; schema: Record<string, unknown>; sessionId: string; resume: boolean; model: string; cwd: string }
 const behaviours: ((run: Run) => Promise<BotOutput | null>)[] = []
 /** Runs no test expected: their failure lands in an item, so they are checked for here too. */
 const unexpected: string[] = []
@@ -75,13 +80,16 @@ const connect = async (url: string, headers: Record<string, string> = {}) => {
   }
   return { client, call }
 }
-const spawnFake: SpawnBot = ({ prompt, system, schema, mcpUrl, sessionId, resume, model, cwd, onOutput }) => {
+/** A fresh session's recap of what it did lately (from egdb's edit log), taken out: the tests read the rest of a prompt. */
+const RECAP = /\[a fresh session: what you have been doing lately, from the edit log\]\n\n[^]*?\n\n---\n\n/
+const spawnFake: SpawnBot = ({ prompt: full, system, schema, mcpUrl, sessionId, resume, model, cwd, onOutput }) => {
+  const prompt = full.replace(RECAP, '')
   const behaviour = behaviours.shift()
   if (!behaviour) unexpected.push(prompt)
   assert.ok(behaviour, `a bot ran that no test expected:\n${prompt}`)
   const done = (async () => {
     const { client, call } = await connect(mcpUrl)
-    const out = await behaviour({ call, prompt, system, schema, sessionId, resume, model, cwd }).catch((e: Error) => {
+    const out = await behaviour({ call, prompt, full, system, schema, sessionId, resume, model, cwd }).catch((e: Error) => {
       if (process.env.DEBUG_BOTS) console.error('a fake run failed:', e.message, '\n--- its prompt ---\n' + prompt)
       throw e
     })
@@ -166,14 +174,16 @@ assert.equal(engine.next([id]), null)
 
 // ---- 2. Handed to a bot with a note; the bot acts outside the app itself (unsafe tools are a bot's too, for now) ----
 let session = ''
-behaviours.push(async ({ call, prompt, system, schema, sessionId, resume, model, cwd }) => {
+behaviours.push(async ({ call, prompt, full, system, schema, sessionId, resume, model, cwd }) => {
   session = sessionId
   assert.equal(resume, false)
   assert.equal(model, 'opus')
   assert.match(system, /You are @Threepio/)
   assert.match(system, /six million languages/, "the bot's own instructions are its system prompt")
   assert.ok(cwd.startsWith(join(dataDir, 'bots', 'threepio-')) && existsSync(cwd), 'a folder of its own, under the data folder')
-  assert.ok(prompt.startsWith(`${ASK}\n\n---\n\n[current topic ID: ${id}]\n\n[new to you: Answer the PR]`))
+  // A fresh session first reads what it did lately, from egdb's edit log: here, only that the item was given to it.
+  assert.match(full, new RegExp(`^\\[a fresh session: what you have been doing lately[^]*human gave you "Answer the PR" \\[${id}\\]\n\n---\n\n`))
+  assert.ok(full.endsWith(prompt) && prompt.startsWith(`${ASK}\n\n---\n\n[current topic ID: ${id}]\n\n[new to you: Answer the PR]`))
   assert.match(prompt, /^human: Reply to the PR, please$/m, "a person's words as they are, after their name")
   assert.ok(JSON.stringify(schema).includes('"enum":["topic"]'), 'a bot may add child tasks')
   assert.ok(JSON.stringify(schema).includes('"enum":["bot"]'), 'and bots')
@@ -973,13 +983,16 @@ await engine.close(bad)
   let release = () => {}
   const held = new Promise<void>((r) => (release = r))
   const taken = (await engine.create('Take me'))!
+  let started = false
   behaviours.push(async () => {
+    started = true
     await held
     return out({ item: taken, message: 'late', close: true })
   })
   await engine.send(taken, 'note', `[${temp}]() take this`)
   assert.deepEqual(item(taken).assignees, [temp], 'an @ in a note hands the item to the bot')
-  while (!runner.busy().includes(temp)) await new Promise((r) => setTimeout(r, 5))
+  // Started for real: a fresh session reads its recap from egdb first.
+  while (!started) await new Promise((r) => setTimeout(r, 5))
   assert.equal(item(taken).bot, temp)
   await engine.cancel(temp)
   release()
@@ -1007,7 +1020,7 @@ await engine.close(bad)
     return out({ item: queue, message: 'second' })
   })
   await toBot(queue, 'one')
-  while (!runner.busy().includes(threepio)) await new Promise((r) => setTimeout(r, 5))
+  while (!prompts.length) await new Promise((r) => setTimeout(r, 5))
   await engine.send(queue, 'note', 'two')
   await engine.send(queue, 'note', 'three')
   releaseFirst()
@@ -1330,12 +1343,12 @@ assert.deepEqual(unexpected, [], 'no bot ran that no test expected')
   assert.deepEqual(made.sort(), [t, c].sort())
   assert.equal(engine.info(c)!.parentId, t)
   assert.deepEqual([engine.owner(t), engine.assignees(t)], [null, []], 'a topic given to nobody is nobody\'s, open (a checkbox) or not')
-  await engine.write([{ link: { source: t, destination: threepio, link_type: 'assignees' } }, { link: { source: t, destination: c, link_type: 'pins' } }])
-  assert.deepEqual([engine.owner(t), engine.assignees(t), engine.info(t)!.pins], [engine.me(), [threepio], [c]], 'given to someone, it is a task: whoever gave it owns it')
+  await engine.write([{ link: { source: t, destination: 'sam', link_type: 'assignees' } }, { link: { source: t, destination: c, link_type: 'pins' } }])
+  assert.deepEqual([engine.owner(t), engine.assignees(t), engine.info(t)!.pins], [engine.me(), ['sam'], [c]], 'given to someone, it is a task: whoever gave it owns it')
   assert.deepEqual(await engine.write([{ set: { entity: t, key: 'type', value: 'topic' } }]), [], 'making it again makes nothing')
   await engine.write([
     { link: { source: engine.me(), destination: t, link_type: 'owns', sort: 'removed' } },
-    { link: { source: t, destination: threepio, link_type: 'assignees', sort: 'removed' } },
+    { link: { source: t, destination: 'sam', link_type: 'assignees', sort: 'removed' } },
   ])
   assert.ok(engine.info(t)!.closed)
   assert.deepEqual([engine.owner(t), engine.assignees(t)], [null, []])
@@ -1352,8 +1365,8 @@ assert.deepEqual(unexpected, [], 'no bot ran that no test expected')
   const me = engine.me()
   const [said, task, held, shut] = await engine.addItems(null, [{ type: 'topic', params: { text: 'Said' } }, { type: 'topic', params: { text: 'A task', open: true } }, { type: 'topic', params: { text: 'Held' } }, { type: 'topic', params: { text: 'Shut long ago', open: false } }], me)
   for (const id of [said, task, held, shut]) engine.store.setOwner(id, me, me, clock)
-  engine.setAssignee(held, threepio, true, me)
-  engine.setAssignee(shut, threepio, true, me)
+  engine.setAssignee(held, 'sam', true, me)
+  engine.setAssignee(shut, 'sam', true, me)
   assert.ok(!engine.info(shut)!.closed, 'closed by an older build, its links left on: it reads as a task again')
   assert.match(String(await engine.callAction('disown_comments', {}, { engine, author: 'human', actor: me, itemId: null, runId: null })), /Took the owner off \d+ comments, and the owner and assignees off \d+ topics closed before/)
   assert.deepEqual([engine.owner(said), engine.owner(task), engine.owner(held)], [null, me, me])
@@ -1383,4 +1396,5 @@ assert.deepEqual(unexpected, [], 'no bot ran that no test expected')
 }
 
 mcp.close()
+await stopEgdbStores()
 console.log('engine: ok')
