@@ -195,7 +195,7 @@ assert.deepEqual(item(id).assignees, ['human'], 'a run that hands nothing on giv
 assert.ok(item(id).withYou)
 assert.equal(last(id, 'topic').params.text, 'Posted a reply.')
 assert.equal(last(id, 'topic').createdBy, `bot:${threepio}`)
-assert.deepEqual(engine.agent(threepio)!.lastRun!.items, [id], 'the bot keeps its last run as a value')
+assert.deepEqual(engine.agent(threepio)!.lastRun!.items, [id], 'the runner keeps its last run')
 assert.ok(engine.agent(threepio)!.lastRun!.endedAt)
 
 // ---- 3. A script may run an unsafe action too ----
@@ -1193,9 +1193,10 @@ await engine.close(bad)
   await e2.assign(t2, b2, true)
   e2.startRun(b2, [t2])
   const e3 = new Engine({ store: e2.store, now: () => clock, dataDir })
-  assert.deepEqual(e3.get(t2)!.assignees, ['human'])
-  assert.match(String(e3.children(t2).at(-1)!.params.text), /was stopped/)
-  assert.equal(e3.due(b2), null, 'and the bot does not wake for it')
+  // A run the app stopped during is gone with it (the runner's memory): the item is still the bot's, and due again.
+  assert.ok(e3.get(t2)!.assignees.includes(b2))
+  assert.equal(e3.agent(b2)!.lastRun, null)
+  assert.equal(e3.due(b2)?.item, t2)
 }
 
 assert.equal(promptFor([]), '')

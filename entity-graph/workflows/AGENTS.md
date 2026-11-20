@@ -231,8 +231,9 @@ shrink.
   every ten lines). It answers with
   `{ updates: [{ item, message?, items?, assign?, close? }] }` as structured output. An item it says
   nothing of who has goes back to its owner, unless it is left waiting on something (`Engine.settle`).
-  It is told never to close a topic unless someone explicitly asked it to. Its `last_run` value says how
-  its last run went (egdb keeps the earlier ones, as old values); `seen` lists the items its session has seen.
+  It is told never to close a topic unless someone explicitly asked it to. The runner remembers, in memory
+  only, how its last run went, which items its session has seen, and where it last ran on each item; none of it is
+  written to the store, and a restart forgets it (what a bot still holds is then due again).
 - A `script` is a bot without a model: it can sit on its own (with a `name`), is given topics as a bot is (`@` it,
   or assign it), runs by the same rule, and runs its JavaScript on one topic a run. Its source is the body of a
   function of `tools`, `item` (what it runs on) and `focus` (the item on screen, when a person ran it); the older
@@ -564,11 +565,12 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
   - An item's values are its params (a topic's `open` is only its checkbox; a script, bot or person is closed by `open`
     false), and a script's `state`. An older build's `resolved` is read once, as `open` false (`legacyValues`). Who
     made it and when is egdb's event for its `type`; who has it, its `assignees` links; who owns it, its `owns` link.
-  - A bot keeps only its `last_run` (`{ id, startedAt, endedAt, items, costUsd, turns, error, output }`); the
-    earlier runs are its old values. Claude Code keeps its own session files.
-  - What happened in an item since a bot last ran on it is told by when things were written (`Store.moment()` in
-    memory, times after a restart), against the bot's mark on that item, set as each run starts and kept as its
-    `last_seen`.
+  - A bot keeps only its `session_id` and `handoff` as values. Its last run (`{ id, startedAt, endedAt, items, costUsd,
+    turns, error, output }`) is the runner's, in memory (`lastRuns`); what happened in each run is egdb's edit log.
+    Claude Code keeps its own session files.
+  - What happened in an item since a bot last ran on it is told by when things were written (`Store.moment()`),
+    against the bot's mark on that item, set as each run starts, in memory only (`marks`). Older builds' `last_run`,
+    `seen` and `last_seen` values are left as they are; only `last_seen` is read, once, as the app loads.
 - **The store is egdb.** The backend runs an egdb-server of its own on the
   source's file (loopback, a token). The engine keeps the store in memory
   (`store.ts`) and reads it synchronously; every change is also queued as egdb ops

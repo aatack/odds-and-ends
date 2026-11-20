@@ -163,6 +163,11 @@ export class Engine extends EventEmitter {
   private marks = new Map<string, Map<string, Mark>>()
   /** What each bot's session has seen (the items in its runs since the session began): kept in memory, not the store. */
   private sessionSeen = new Map<string, string[]>()
+  /**
+   * Each bot's last run, in memory only (the runner's own record, not the store's): a run the app stopped during is
+   * simply gone, and what it was on, still the bot's, runs again. A `last_run` value an older build wrote is not read.
+   */
+  private lastRuns = new Map<string, LastRun>()
   /** When each bot was woken by hand: it runs then, on its first item, whatever it last saw. */
   private woken = new Map<string, number>()
   /** The items being checked right now: a check never starts while the last is still going. */
@@ -183,17 +188,6 @@ export class Engine extends EventEmitter {
     for (const r of [...this.store.ofType('bot'), ...this.store.ofType('script')]) {
       const seen = r.params.last_seen && typeof r.params.last_seen === 'object' ? (r.params.last_seen as Record<string, number>) : {}
       this.marks.set(r.id, new Map(Object.entries(seen).map(([item, at]) => [item, { n: 0, at: Number(at) }])))
-      if (r.type !== 'bot') continue
-      const last = r.params.last_run as LastRun | undefined
-      // A run the app was stopped during is over; what it was on goes back to its owner, saying so.
-      if (last && last.endedAt === null && !this.ended(r)) {
-        this.store.setParams(r.id, { ...r.params, last_run: { ...last, endedAt: this.now(), error: 'The app stopped during the run.' } }, `bot:${r.id}`, this.now())
-        for (const itemId of last.items)
-          if (this.row(itemId) && !this.isClosed(itemId) && this.assignees(itemId).includes(r.id)) {
-            this.add(itemId, [{ type: 'topic', params: { text: `@${this.agentName(r.id)} was stopped (the app stopped) before it finished.` } }], 'system')
-            this.handBack(itemId, r.id, null)
-          }
-      }
     }
   }
 
@@ -736,7 +730,7 @@ export class Engine extends EventEmitter {
       cycleMinutes: this.cycleMinutes(id),
       folder: p.folder ? String(p.folder) : join(this.dataDir, 'bots', `${slug(name)}-${id.slice(0, 8)}`),
       sessionId: (p.session_id as string) ?? null,
-      lastRun: (p.last_run as LastRun) ?? null,
+      lastRun: this.lastRuns.get(id) ?? null,
       createdAt: r.created_at,
       deleted: this.ended(r),
       runId: this.running.get(id)?.id ?? null,
@@ -863,7 +857,7 @@ export class Engine extends EventEmitter {
     if (!due || due.at > this.now()) return null
     const itemId = due.item
     // Idle past `bots.idle_minutes` since its last run ended, it starts afresh: resuming would re-read the whole session uncached.
-    const last = this.agentParams(agentId).last_run as LastRun | undefined
+    const last = this.lastRuns.get(agentId)
     const idle = Number(this.settings.get('bots.idle_minutes', IDLE_MINUTES)) * MINUTE
     if (agent.sessionId !== null && last?.endedAt && this.now() - last.endedAt > idle) this.setParam(agentId, 'session_id', null, `bot:${agentId}`)
     const seen = this.seen(agentId)
@@ -894,7 +888,7 @@ export class Engine extends EventEmitter {
       if (handoff !== null) this.setParam(agentId, 'handoff', null, `bot:${agentId}`)
     }
     this.woken.delete(agentId)
-    return { agent: this.agent(agentId)!, items: [{ item: this.must(itemId), children, first: !resume || first, own, pins }], resume, handoff, recap: !resume && !!last }
+    return { agent: this.agent(agentId)!, items: [{ item: this.must(itemId), children, first: !resume || first, own, pins }], resume, handoff, recap: !resume }
   }
 
   /**
@@ -962,7 +956,7 @@ export class Engine extends EventEmitter {
     for (const k of marks.keys()) if (!held.has(k) && k !== itemId) marks.delete(k)
   }
 
-  /** A run begins: the bot's `last_run` says so, and what comes after now in its item is new to it. */
+  /** A run begins: the bot's last run (in memory) says so, and what comes after now in its item is new to it. */
   startRun(agentId: string, itemIds: string[]): string {
     const id = randomUUID()
     const at = this.now()
@@ -970,7 +964,7 @@ export class Engine extends EventEmitter {
     this.running.set(agentId, { id, agentId, itemIds, startedAt: at, assigned: new Set(), before: { mark: this.markOn(agentId, itemIds[0]) ?? undefined, seen: this.seen(agentId) }, mark })
     for (const itemId of itemIds) this.setMark(agentId, itemId, mark)
     const lastRun: LastRun = { id, startedAt: at, endedAt: null, items: itemIds, costUsd: null, turns: null, error: null, output: null }
-    this.setParam(agentId, 'last_run', lastRun, `bot:${agentId}`)
+    this.lastRuns.set(agentId, lastRun)
     const seen = this.seen(agentId)
     const unseen = itemIds.filter((i) => i !== agentId && !seen.includes(i))
     if (unseen.length) this.sessionSeen.set(agentId, [...seen, ...unseen])
@@ -1010,7 +1004,7 @@ export class Engine extends EventEmitter {
   }
 
   /**
-   * A run is over. The bot's `last_run` says how it went. Its output's updates are applied, task by task: a note, the
+   * A run is over. The bot's last run (in memory) says how it went. Its output's updates are applied, task by task: a note, the
    * items to add, who has it, closing. Then each task it had that it said nothing of who has goes back to its owner
    * (`settle`). If the run failed, each task it has says so, and goes back to its owner.
    */
@@ -1023,13 +1017,8 @@ export class Engine extends EventEmitter {
     const agentId = run.agentId
     const actor = `bot:${agentId}`
     this.running.delete(agentId)
-    const last = this.agentParams(agentId).last_run as LastRun | undefined
-    this.setParam(
-      agentId,
-      'last_run',
-      { ...last, endedAt: this.now(), costUsd: end.costUsd ?? null, turns: end.turns ?? null, error: end.error ?? null, output: end.output?.slice(0, 4000) ?? null },
-      actor,
-    )
+    const last = this.lastRuns.get(agentId)
+    if (last) this.lastRuns.set(agentId, { ...last, endedAt: this.now(), costUsd: end.costUsd ?? null, turns: end.turns ?? null, error: end.error ?? null, output: end.output?.slice(0, 4000) ?? null })
 
     let error = end.error ?? null
     let updates: BotUpdate[] = []

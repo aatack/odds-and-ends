@@ -160,7 +160,7 @@ export interface Agent {
   folder: string
   /** Its Claude session, once it has run. */
   sessionId: string | null
-  /** How its last run went (its `last_run` value; egdb keeps every one before), or null before it has run. */
+  /** How its last run went, as the runner remembers it (in memory: null after a restart, or before it has run). */
   lastRun: LastRun | null
   createdAt: number
   /** Deleted (its agent item cancelled): it is assigned nothing more and never runs again. */
@@ -177,7 +177,7 @@ export interface Agent {
   assigned: string[]
 }
 
-/** A bot's last run, as its `last_run` value keeps it. */
+/** A bot's last run, as the runner remembers it. */
 export interface LastRun {
   id: string
   startedAt: number

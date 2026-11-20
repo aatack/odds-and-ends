@@ -114,8 +114,8 @@ const file = join(dir, 'round-trip.egdb')
   assert.ok(byBot.length > 0 && byBot.length <= 3 && byBot.every((e) => e.by === `bot:${bot}`))
   // Who made each item, and when, is the link to it.
   assert.deepEqual(after.detail.children.map((e) => [e.createdAt, e.createdBy]), before.detail.children.map((e) => [e.createdAt, e.createdBy]))
-  assert.deepEqual(after.bot.lastRun, before.bot.lastRun)
-  assert.deepEqual([after.bot.lastRun!.id, after.bot.lastRun!.costUsd], [run, 0.5], 'a bot keeps its last run as a value; egdb keeps the rest')
+  assert.deepEqual([before.bot.lastRun!.id, before.bot.lastRun!.costUsd], [run, 0.5])
+  assert.equal(after.bot.lastRun, null, "a bot's last run is the runner's, in memory: not kept in the store")
   // A comment is its text, and nothing else; where it sits is a `comments` link, and who wrote it and when, its `type`.
   const note = after.detail.children.find((e) => e.type === 'topic')!
   const seen = await engine2.inspect(note.id)

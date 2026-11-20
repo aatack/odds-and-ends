@@ -103,7 +103,7 @@ the chat input should offer it, add a preset in `presets.ts`.
 | --- | --- | --- | --- |
 | `topic` | no (a task while someone owns or has it) | `text` (its first line its title), `open?` (its checkbox in a tree of notes: true unticked, false ticked, absent none), `section?` (a heading, in a tree), `display?` (the view it opens on: `comments`, the default, `notes`, or any other), `comments?` and `notes?` (its first items, added in it), `assignees?` (who has it from the start; links, not kept in its params), `detached?` (sits in no item, wherever it is added), `key?` (so it is added once) | — |
 | `script` | while it lasts; it blocks nothing (a topic waits on it by being assigned to it) | `source`, `name?`, `description?`, `cycle_minutes?` (30); the app sets `last_seen` | none: it runs till cancelled (an older one may have `{ result, runs, logs }` or `{ error }`) |
-| `bot` | while the bot lasts (sits in no item) | `name`, `instructions?`, `provider?`, `model?` (opus), `cycle_minutes?` (30), `folder?`; the app sets `session_id`, `seen`, `last_seen` and `last_run` | `{ cancelled }`, once deleted |
+| `bot` | while the bot lasts (sits in no item) | `name`, `instructions?`, `provider?`, `model?` (opus), `cycle_minutes?` (30), `folder?`; the app sets `session_id` and `handoff` (its run history is kept in memory) | `{ cancelled }`, once deleted |
 | `file` | no | `path` (a file on this machine, read as it is when shown; one that is not there says so then), or `copy: true` with it (a copy kept in `<source>.data/files/<sha256>`, as `hash`; `copy` and `path` not kept); `name?`, `title?`; the app sets `mime` (from the name), and `size` for a copy | — (its card and view read it through the backend: `fileData`, `fileText`) |
 | `slack_message` | no | `link`, or `channel` and `ts` (`thread_ts?`), `workspace?` | — (its card and view read Slack, through the cache, as shown) |
 | `slack_channel` | no | `channel` (id or #name), `oldest`, `latest?`, `workspace?` | — (as `slack_message`) |
@@ -196,10 +196,10 @@ An older build's `widget`, `process`, `search` and `approval` items are left out
   person wrote in it while it ran. A run that
   fails says so in the item, and gives it back to its owner. A bot
   deleted while it runs lands nothing.
-- The bot's `last_run` value says how its last run went: when it started and
-  ended, its item, cost, turns, error and the bot's own words. egdb keeps the
-  earlier ones as old values. A run cut short (the app stopped) is marked ended
-  when the app starts again, and its item goes back to its owner.
+- The runner remembers (in memory) how a bot's last run went: when it started
+  and ended, its item, cost, turns, error and the bot's own words. A run cut
+  short (the app stopped) is simply gone: the item is still the bot's, and runs
+  again.
 - **It is told never to close a topic unless someone explicitly asked it to**;
   finishing the work is not being asked, so it hands the topic back instead.
 
