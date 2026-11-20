@@ -120,7 +120,7 @@ export interface Sink {
 
 export const ROOT = '@root'
 /** The values an item keeps beside its params. */
-export const STATE_KEYS = new Set(['type', 'cancelled', 'data', 'state', 'reactions'])
+export const STATE_KEYS = new Set(['type', 'cancelled', 'data', 'state'])
 
 /** One value as egdb takes it: a JSON-ish value as is, anything else (undefined) as null, which clears the key. */
 const v = (x: unknown): Value => (x === undefined ? null : (x as Value))
@@ -368,7 +368,6 @@ export class Store {
     if (!row) throw new Error(`No item ${id}.`)
     if (row.parent_id === to && (to === null || row.via === via)) return
     if (to && !this.items.has(to)) throw new Error(`No item ${to}.`)
-    for (let p: string | null = to; p; p = this.items.get(p)?.parent_id ?? null) if (p === id) throw new Error("An item can't go inside itself.")
     const from = row.parent_id
     const fromVia = row.via
     this.kids.set(from, this.children(from).filter((r) => r.id !== id))
@@ -392,6 +391,18 @@ export class Store {
     row.type = type
     this.byType.set(type, (this.byType.get(type) ?? new Set()).add(id))
     this.out([set(id, 'type', type)], by, at)
+  }
+
+  /** Archives an item: its `type` cleared (egdb keeps the old one), so it is no item now; what sat in it sits in none. */
+  archive(id: string, by: string, at: number): void {
+    if (!this.items.has(id)) return
+    this.out([set(id, 'type', null)], by, at)
+    this.reload(new Map([[id, { values: {}, placed: null, pins: [], assignees: [], owner: null }]]))
+  }
+
+  /** Writes a link of a type the app doesn't read (or takes one off), as it is. */
+  rawLink(source: string, destination: string, type: string, off: boolean, by: string, at: number): void {
+    this.out([{ link: { source, destination, link_type: type, sort: off ? ('removed' as const) : { explicit: at } } }], by, at)
   }
 
   /** Changes an item's params: the values that changed are written (a param gone is cleared), as `by` at `at`. */

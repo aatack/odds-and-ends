@@ -86,15 +86,14 @@ Defined in `src/engine/integrations.ts` and written in `src/engine/itemTypes.ts`
 | member | what it is |
 | --- | --- |
 | `type`, `description` | Its name, and what it is for (shown to bots by `item_types`, and on the MCP page). |
-| `params` | A zod shape. Params are checked against it as the item is added. |
+| `params` | A zod shape: advice, for the docs and the bots' schemas. Nothing is checked against it: an item keeps whatever values it is given. |
 | `data` | What an older build's item of it ended with, in words. |
 | `blocking` | True: it stays open while it lasts (a script, bot or person), until it is closed. |
-| `bots` | A bot may add it in its output. |
 | `describe(params)` | Its `summary`. |
 | `said(params, data)` | Its `message`; null for nothing. Left out, it says its summary. Not called when the item is cancelled. |
 | `expand(params, author)` | Optional: turns it into the items actually added. |
 
-**To add a type:** write it in `itemTypes.ts` and add its name to `ItemKind`.
+A type the app has no item type for is kept and shown as any item is (`genericType`: its name from its `title`, `name`, `text` or `url`). **To add a type:** write it in `itemTypes.ts` and add its name to `ItemKind`.
 Give it an icon in the renderer's `icons.tsx`, and a row in the table below. If
 the chat input should offer it, add a preset in `presets.ts`.
 
@@ -102,10 +101,10 @@ the chat input should offer it, add a preset in `presets.ts`.
 
 | type | blocks | params | data |
 | --- | --- | --- | --- |
-| `topic` | no (a task while someone owns or has it) | `text` (its first line its title), `open?` (its checkbox in a tree of notes: true unticked, false ticked, absent none), `section?` (a heading, in a tree), `display?` (`comments`, the default, or `notes`), `comments?` and `notes?` (its first items, added in it), `assignees?` (who has it from the start; links, not kept in its params), `detached?` (sits in no item, wherever it is added), `key?` (so it is added once) | — |
+| `topic` | no (a task while someone owns or has it) | `text` (its first line its title), `open?` (its checkbox in a tree of notes: true unticked, false ticked, absent none), `section?` (a heading, in a tree), `display?` (the view it opens on: `comments`, the default, `notes`, or any other), `comments?` and `notes?` (its first items, added in it), `assignees?` (who has it from the start; links, not kept in its params), `detached?` (sits in no item, wherever it is added), `key?` (so it is added once) | — |
 | `script` | while it lasts; it blocks nothing (a topic waits on it by being assigned to it) | `source`, `name?`, `description?`, `cycle_minutes?` (30); the app sets `last_seen` | none: it runs till cancelled (an older one may have `{ result, runs, logs }` or `{ error }`) |
 | `bot` | while the bot lasts (sits in no item) | `name`, `instructions?`, `provider?`, `model?` (opus), `cycle_minutes?` (30), `folder?`; the app sets `session_id`, `seen`, `last_seen` and `last_run` | `{ cancelled }`, once deleted |
-| `file` | no | `path` (absolute, a file on this machine, read as it is when shown), or `copy: true` with it (a copy kept in `<source>.data/files/<sha256>`, as `hash`; `copy` and `path` not kept); `name?`, `title?`; the app sets `mime` (from the name), and `size` for a copy | — (its card and view read it through the backend: `fileData`, `fileText`) |
+| `file` | no | `path` (a file on this machine, read as it is when shown; one that is not there says so then), or `copy: true` with it (a copy kept in `<source>.data/files/<sha256>`, as `hash`; `copy` and `path` not kept); `name?`, `title?`; the app sets `mime` (from the name), and `size` for a copy | — (its card and view read it through the backend: `fileData`, `fileText`) |
 | `slack_message` | no | `link`, or `channel` and `ts` (`thread_ts?`), `workspace?` | — (its card and view read Slack, through the cache, as shown) |
 | `slack_channel` | no | `channel` (id or #name), `oldest`, `latest?`, `workspace?` | — (as `slack_message`) |
 | `link` | no | `url`, `title?`: a web page; its id is its URL | — |

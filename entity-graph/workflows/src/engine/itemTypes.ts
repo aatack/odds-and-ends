@@ -23,10 +23,10 @@ export const topic: ItemType = {
   type: 'topic',
   description: TOPIC_DOC,
   params: {
-    text: z.string().describe('What it says; its first line is its name.'),
+    text: z.string().optional().describe('What it says; its first line is its name.'),
     open: z.boolean().optional().describe('A checkbox in a tree of notes: true unticked, false ticked; left out, none. Nothing else.'),
     section: z.boolean().optional().describe('A heading, in a tree of notes.'),
-    display: z.enum(['comments', 'notes']).optional().describe('What its view shows: its comments (a chat; the default) or its notes (a tree).'),
+    display: z.string().optional().describe('Which view it opens on: comments (a chat; the default), notes (a tree), split, focus, assignments or pins.'),
     comments: firstItems.optional().describe('Comments to put in it as it is made. Not kept in its values.'),
     notes: firstItems.optional().describe('Notes to put in it as it is made. Not kept in its values.'),
     key: z.string().optional().describe('Identifies it, so that it is added only once.'),
@@ -38,7 +38,6 @@ export const topic: ItemType = {
   },
   data: '—',
   blocking: false,
-  bots: true,
   describe: (p) => String(p.text ?? ''),
 }
 
@@ -90,13 +89,12 @@ export const script: ItemType = {
   description: SCRIPT_DOC,
   params: {
     name: z.string().optional().describe('What it is called: assign to it or @ it by this.'),
-    source: z.string().describe('The body of an async function of tools, item and focus: see the description.'),
+    source: z.string().optional().describe('The body of an async function of tools, item and focus: see the description.'),
     description: z.string().optional().describe('What it does, in a line.'),
     cycle_minutes: z.number().min(0).optional().describe('How long before it runs on a topic again that it still holds: 30 if left out.'),
   },
   data: 'none: it runs till a person cancels it (older scripts may have { result, runs, logs } or { error }, from when they could end)',
   blocking: true,
-  bots: true,
   describe: (p) => String(p.name ?? p.description ?? 'Script'),
   said: (p, d) => (d.error ? `The script failed: ${d.error}` : `${p.name ?? p.description ?? 'Script'}: done`),
 }
@@ -108,7 +106,7 @@ export const bot: ItemType = {
     'Items are assigned to it (the assign action). Every minute, it is run on the first item assigned to it (the longest held first) ' +
     'that it has not run on in the last cycle_minutes (30), or that was assigned to it again or changed by someone else since: one item a run.',
   params: {
-    name: z.string().min(1).describe('What it is called: people @ it by this name.'),
+    name: z.string().optional().describe('What it is called: people @ it by this name.'),
     instructions: z.string().optional().describe('What it is for and how it works: given with every run.'),
     provider: z.string().optional().describe("Who runs it: 'claude' (the default)."),
     model: z.string().optional().describe('The model, as the provider names it (opus, sonnet, haiku or a full id): opus if left out.'),
@@ -118,8 +116,7 @@ export const bot: ItemType = {
   },
   data: '{ cancelled: true }, once deleted',
   blocking: true,
-  bots: true,
-  describe: (p) => String(p.name),
+  describe: (p) => String(p.name ?? 'Bot'),
 }
 
 export const user: ItemType = {
@@ -128,13 +125,12 @@ export const user: ItemType = {
     'A person who uses the app: its id is their username, which they sign in with. It sits in no item, and is open while it lasts. ' +
     'Items are assigned to people as to bots.',
   params: {
-    username: z.string().regex(/^[a-z0-9][a-z0-9_.-]*$/, 'Lower-case letters, digits, dots, dashes and underscores.').describe('Their username: the id of this item.'),
+    username: z.string().optional().describe('Their username: the id of this item.'),
     name: z.string().optional().describe('What they are called, if not their username.'),
   },
   data: '{ cancelled: true }, once removed',
   blocking: true,
-  bots: true,
-  describe: (p) => String(p.name || p.username),
+  describe: (p) => String(p.name || p.username || 'Person'),
 }
 
 
@@ -144,15 +140,14 @@ export const githubPr: ItemType = {
     'A GitHub pull request, pulled in: a PR link in a note becomes one (its id is the URL), so [url]() refers to it. Its focus is the ' +
     'page itself; github_pr_view reads its state, checks and comments.',
   params: {
-    url: z.string().regex(/^https:\/\/github\.com\//, 'A pull request\'s address: https://github.com/owner/repo/pull/n'),
+    url: z.string().optional().describe("A pull request's address: https://github.com/owner/repo/pull/n"),
     repo: z.string().optional().describe('owner/repo, from the URL if left out.'),
     number: z.number().optional().describe('Its number, from the URL if left out.'),
     title: z.string().optional().describe('Its title, if known.'),
   },
   data: '—',
   blocking: false,
-  bots: true,
-  describe: (p) => String(p.title || (p.number ? `${p.repo ?? ''}#${p.number}` : p.url)),
+  describe: (p) => String(p.title || (p.number ? `${p.repo ?? ''}#${p.number}` : (p.url ?? 'Pull request'))),
 }
 
 export const link: ItemType = {
@@ -160,11 +155,10 @@ export const link: ItemType = {
   description:
     "A web page, pulled into the task: a URL in a note becomes one (its id is the URL), so [url]() refers to it. Made by hand, " +
     'give it the url and, if you like, a title.',
-  params: { url: z.string().regex(/^https?:\/\//, 'A web address: http(s)://…'), title: z.string().optional().describe('What it is, in a line; the URL if left out.') },
+  params: { url: z.string().optional().describe('Its address: a web page (http(s)://…) shows in the app; any other opens outside it.'), title: z.string().optional().describe('What it is, in a line; the URL if left out.') },
   data: '—',
   blocking: false,
-  bots: true,
-  describe: (p) => String(p.title || p.url),
+  describe: (p) => String(p.title || p.url || 'Link'),
 }
 
 
@@ -184,7 +178,6 @@ export const slackMessage: ItemType = {
   params: slackMessageParams,
   data: '—',
   blocking: false,
-  bots: true,
   describe: (p) => (p.link ? `Slack message ${p.link}` : `Slack message ${p.ts} in ${p.channel}`),
 }
 
@@ -194,7 +187,6 @@ export const slackChannel: ItemType = {
   params: slackChannelParams,
   data: '—',
   blocking: false,
-  bots: true,
   describe: (p) => `Slack ${p.channel}, ${at(p.oldest)} to ${p.latest ? at(p.latest) : 'now'}`,
 }
 
@@ -215,7 +207,6 @@ export const file: ItemType = {
   },
   data: '—',
   blocking: false,
-  bots: true,
   describe: (p) => String(p.title || p.name || p.path || 'File'),
 }
 

@@ -381,8 +381,8 @@ if (qrencode) {
   await rpc(deskUrl, 'send', [id, 'note', 'Said once', comment], bearer('desk-token'))
   await rpc(deskUrl, 'send', [id, 'note', 'Said once', comment], bearer('desk-token'))
   assert.equal(engine.store.children(id, 'comments').filter((r) => r.id === comment).length, 1, 'said once')
-  const bad = (await (await rpc(deskUrl, 'create', ['x', null, 'not-an-id'], bearer('desk-token'))).json()) as { error?: string }
-  assert.match(bad.error ?? '', /Not an id/)
+  // Any id the app chooses is taken as it is.
+  assert.equal((await (await rpc(deskUrl, 'create', ['x', null, 'not-a-uuid'], bearer('desk-token'))).json() as { result: string }).result, 'not-a-uuid')
 }
 
 phone.close()

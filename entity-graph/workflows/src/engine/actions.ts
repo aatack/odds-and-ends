@@ -102,7 +102,6 @@ export const itemActions: Action[] = [
         type: t.type,
         description: t.description,
         blocking: t.blocking,
-        botsMayAdd: Boolean(t.bots),
         params: objectSchema(t.params),
         resolvesWith: t.data,
       })),

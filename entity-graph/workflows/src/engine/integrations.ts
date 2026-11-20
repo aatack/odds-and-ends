@@ -79,8 +79,6 @@ export interface ItemType {
    * does, whose reply is a message item of its own. Left out, it says `describe`.
    */
   said?: (params: Record<string, unknown>, data: Record<string, unknown>) => string | null
-  /** May a bot add it, in its output? */
-  bots?: boolean
   /** Turns one item into those actually added. */
   expand?: (params: Record<string, unknown>, author: Author) => ItemSpec[]
 }

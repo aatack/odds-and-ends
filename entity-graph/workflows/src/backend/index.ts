@@ -20,7 +20,6 @@ import { Admin } from '../engine/admin'
 import { openStore, storeBranch } from '../engine/egdb'
 import { Engine } from '../engine/engine'
 import { startMcp } from '../engine/mcp'
-import { ITEM_TYPES } from '../engine/itemTypes'
 import { BotRunner } from '../engine/workers'
 import { keyFileSecrets } from './secrets'
 import { handlers } from './api'
@@ -49,9 +48,9 @@ async function main(): Promise<void> {
   const log = (...a: unknown[]) => console.log(new Date().toISOString(), ...a)
   const token = randomBytes(24).toString('base64url')
   const egdbToken = randomBytes(24).toString('base64url')
-  // Items of a type since removed (the old approvals) are left out: the engine can't read them, so a script holding one
-  // failed on every run.
-  const known = (type: string) => ITEM_TYPES.some((t) => t.type === type)
+  // Any type is read (one the app has nothing for is shown as any item is), but an older build's types since removed
+  // (widgets, processes, searches, approvals) are left out: they are its leftovers, not anyone's items now.
+  const known = (type: string) => !['widget', 'process', 'search', 'approval'].includes(type)
   const { store, sink, egdb, client } = await openStore(file, egdbToken, (m) => log(m), known)
   // For the window's `/egdb/*` (egdbProxy.ts): egdb-server and the store's branch, never handed out.
   const egdbTarget = { url: egdb.url, token: egdbToken, branch: await storeBranch(client) }

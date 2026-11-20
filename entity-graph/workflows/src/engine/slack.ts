@@ -540,8 +540,8 @@ export const slackMessageParams = {
 
 export const slackChannelParams = {
   workspace,
-  channel: z.string().describe('The channel: its id, or #name.'),
-  oldest: z.string().describe('From this time: an ISO time, a date, or a Slack ts.'),
+  channel: z.string().optional().describe('The channel: its id, or #name.'),
+  oldest: z.string().optional().describe('From this time: an ISO time, a date, or a Slack ts.'),
   latest: z.string().optional().describe('Up to this time. Left out, up to now.'),
 }
 

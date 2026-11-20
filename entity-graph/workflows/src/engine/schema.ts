@@ -24,7 +24,6 @@ export const objectSchema = (shape: z.ZodRawShape): ObjectSchema =>
 export function itemSchema(types: ItemType[]): Record<string, unknown> {
   return {
     anyOf: types
-      .filter((t) => t.bots)
       .map((t) => ({
         title: t.type,
         type: 'object',

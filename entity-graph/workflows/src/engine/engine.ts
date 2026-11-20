@@ -105,9 +105,22 @@ export interface PromptItem {
 }
 
 /** What may sit in no topic: what is its own (topics, bots, people, scripts, the search item), and what is pinned rather than said (links, Slack, files). */
-const SIT_IN_NONE = ['topic', 'bot', 'user', 'script', 'link', 'github_pr', 'slack_message', 'slack_channel', 'file']
 /** What has an owner (an `owns` link): who it goes back to. */
 const OWNED = ['topic', 'bot', 'script']
+/** The links the app reads; any other is written as it is and read by nothing. */
+const KNOWN_LINKS = ['comments', 'notes', 'assignees', 'owns', 'pins']
+
+/** A type the app has no item type for: kept and shown as any item is, its name from its likeliest value. */
+function genericType(name: string): ItemType {
+  return {
+    type: name as ItemType['type'],
+    description: `An item of type ${name}, which the app has nothing special for.`,
+    params: {},
+    data: '—',
+    blocking: false,
+    describe: (p) => String(p.title ?? p.name ?? p.text ?? p.url ?? name),
+  }
+}
 
 const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'bot'
 
@@ -185,9 +198,7 @@ export class Engine extends EventEmitter {
   }
 
   type(name: string): ItemType {
-    const t = this.typeOrNull(name)
-    if (!t) throw new Error(`No item type ${name}: one of ${this.itemTypes.map((t) => t.type).join(', ')}.`)
-    return t
+    return this.typeOrNull(name) ?? genericType(name)
   }
 
   private typeOrNull(name: string): ItemType | null {
@@ -323,7 +334,6 @@ export class Engine extends EventEmitter {
   async setOwner(itemId: string, owner: string | null, actor = this.me()): Promise<void> {
     if (!this.row(itemId)) throw new Error(`No item ${itemId}.`)
     const isType = owner !== null && this.itemTypes.some((t) => t.type === owner)
-    if (isType && this.row(itemId)!.type !== 'script') throw new Error(`Only a script can be owned by an item type (${owner}).`)
     const to = owner === null ? null : isType ? owner : this.resolveAssignee(owner)
     this.store.setOwner(itemId, to, actor, this.now())
     this.emit('change')
@@ -552,19 +562,11 @@ export class Engine extends EventEmitter {
   async setValue(id: string, key: string, value: unknown, actor = this.me()): Promise<void> {
     const row = this.row(id)
     if (!row) throw new Error(`No item ${id}.`)
-    if (STATE_KEYS.has(key) || OWN_KEYS.has(key)) throw new Error(`${key} can't be set this way.`)
-    // A topic's `open` is only its checkbox in the notes. Anything else's status is how it stands: closing one is
-    // `close`, reopening one `reopen`, and the rest of what each does.
-    if (key === 'open' && row.type === 'topic') return this.setOpen(id, (value as boolean | null | undefined) ?? null, actor)
-    if (key === 'open') {
-      if (value === false) return this.close(id, { actor })
-      if (value === true && this.isClosed(id)) return this.reopen(id, actor)
-      if (value !== true && value !== null && value !== undefined) throw new Error('An item is open (true), closed (false) or has no status (null).')
-      if (JSON.stringify(row.params.open ?? null) === JSON.stringify(value ?? null)) return
-      this.store.setOpen(id, (value as boolean | null) ?? null, actor, this.now())
-      this.emit('change')
-      return
-    }
+    if (STATE_KEYS.has(key)) throw new Error(`${key} can't be set this way.`)
+    // A topic's `open` is only its checkbox in the notes. Anything else closed (`false`) or reopened (`true`) is
+    // `close` or `reopen`, and the rest of what each does. Any other value is stored as it is.
+    if (key === 'open' && row.type !== 'topic' && value === false && !this.isClosed(id)) return this.close(id, { actor })
+    if (key === 'open' && row.type !== 'topic' && value === true && this.isClosed(id)) return this.reopen(id, actor)
     // Duck typed: any key, any value. A type's params are advice, not a check.
     const next = { ...row.params, [key]: value ?? undefined }
     if (JSON.stringify(row.params[key] ?? null) === JSON.stringify(value ?? null)) return
@@ -579,8 +581,6 @@ export class Engine extends EventEmitter {
   async setOpen(id: string, open: boolean | null, actor = this.me()): Promise<void> {
     const row = this.row(id)
     if (!row) throw new Error(`No item ${id}.`)
-    if (row.type !== 'topic') throw new Error('Only a topic has a status of its own; close or reopen anything else.')
-    if (open !== true && open !== false && open !== null) throw new Error('An item is open (true), closed (false) or has no status (null).')
     if ((row.params.open ?? null) === open) return
     this.store.setOpen(id, open, actor, this.now())
     this.emit('change')
@@ -638,32 +638,18 @@ export class Engine extends EventEmitter {
   holder(ref: string): string | null {
     const r = ref.trim().replace(/^@/, '')
     if (this.user(r.toLowerCase())) return r.toLowerCase()
-    if (this.isOpenScript(r)) return r
-    const named = this.store.ofType('script').find((x) => !this.ended(x) && String(x.params.name ?? '').toLowerCase() === r.toLowerCase())
-    return this.findAgent(r)?.id ?? named?.id ?? null
-  }
-
-  /** A bot or script that could once hold tasks but is cancelled or closed now, by its name or id: how it is named; else null. */
-  goneHolder(ref: string): string | null {
-    const r = ref.trim().replace(/^@/, '').toLowerCase()
-    const x = [...this.store.ofType('bot'), ...this.store.ofType('script')].find(
-      (x) => this.ended(x) && (x.id === ref.trim() || String(x.params.name ?? '').toLowerCase() === r),
-    )
-    return x ? (x.type === 'bot' ? `@${String(x.params.name ?? x.id)}` : `The script ${String(x.params.name ?? x.id)}`) : null
+    const kind = this.row(ref.trim())?.type
+    if (kind === 'script' || kind === 'bot') return ref.trim()
+    const named = (x: ItemRow) => String(x.params.name ?? '').toLowerCase() === r.toLowerCase()
+    // A name the open ones have first; else a closed one's.
+    const all = [...this.store.ofType('bot'), ...this.store.ofType('script')].filter(named)
+    return (all.find((x) => !this.ended(x)) ?? all[0])?.id ?? null
   }
 
   resolveAssignee(ref: string): string {
     const id = this.holder(ref)
     if (id) return id
-    const gone = this.goneHolder(ref)
-    if (gone) throw new Error(`${gone} (${ref}) is ${gone.startsWith('@') ? 'cancelled' : 'closed'}, so it can't have tasks now.`)
     throw new Error(`Nobody is called ${ref}, to assign. People: ${this.users().map((u) => u.id).join(', ') || 'none'}; bots: ${this.agents().map((a) => a.name).join(', ') || 'none'}; scripts: ${this.store.ofType('script').filter((x) => !this.ended(x) && x.params.name).map((x) => String(x.params.name)).join(', ') || 'none'}.`)
-  }
-
-  /** Whether an id is a script that is still open: one that can have tasks. */
-  isOpenScript(id: string): boolean {
-    const r = this.row(id)
-    return r?.type === 'script' && !this.ended(r)
   }
 
   /**
@@ -687,7 +673,7 @@ export class Engine extends EventEmitter {
 
   /** Assigns an item to a person or a bot (by username, name or id), or takes it off them. */
   async assign(itemId: string, to: string, on: boolean, actor = this.me(), runId: string | null = null): Promise<void> {
-    if (this.isClosed(this.must(itemId).id) && on) throw new Error('That item is closed.')
+    this.must(itemId)
     this.setAssignee(itemId, on ? this.resolveAssignee(to) : (this.assignees(itemId).find((a) => a === to) ?? this.resolveAssignee(to)), on, actor, runId)
     // A script is run from inside a task's queue, so waiting for the queues to empty would wait for itself.
     if (actor !== 'script') await this.idle()
@@ -777,10 +763,6 @@ export class Engine extends EventEmitter {
     actor = this.me(),
   ): Promise<string> {
     const name = a.name.trim().replace(/^@/, '')
-    if (!/^[\w.-]+$/.test(name)) throw new Error('A bot needs a name of letters, digits, dots, dashes or underscores: it is @ed by it.')
-    if (this.user(name.toLowerCase())) throw new Error(`${name} is a person's username.`)
-    const clash = this.findAgent(name)
-    if (clash && clash.id !== a.id) throw new Error(`There is a bot called @${clash.name} already.`)
     const params: Record<string, unknown> = {
       name,
       instructions: a.instructions,
@@ -1110,20 +1092,13 @@ export class Engine extends EventEmitter {
       const heard = (itemId: string) =>
         givenAgain(itemId) || this.store.children(itemId).some((e) => after(e.added_n, e.created_at, mark) && this.isUser(e.created_by))
       for (const u of updates) {
-        if (this.isClosed(u.item)) continue
+        if (!this.row(u.item)) continue
         try {
           // Each update is checked on its own: one that is wrong fails only its task.
           // What it adds goes in first, so it can give the task to a script or bot it makes in the same update, by name.
           const specs: ItemSpec[] = [...(u.message ? [{ type: 'topic' as const, params: { text: u.message } }] : []), ...this.prepare(u.items ?? [], 'bot')]
           if (specs.length) this.add(u.item, specs, actor)
-          // Handing a task to a bot or script that is gone (cancelled since) drops it from the list, rather than failing the update.
-          const gone = (u.assign ?? []).filter((a) => !this.holder(a) && this.goneHolder(a))
-          const kept = (u.assign ?? []).filter((a) => !gone.includes(a))
-          const to = u.assign && (kept.length || !gone.length) ? new Set(kept.map((a) => this.resolveAssignee(a))) : null
-          if (gone.length) {
-            this.add(u.item, [{ type: 'topic', params: { text: `@${this.agentName(agentId)} gave this to ${gone.map((a) => this.goneHolder(a)).join(', ')}, which can't have tasks now (cancelled or closed).` } }], 'system')
-            if (!to && this.assignees(u.item).includes(agentId)) this.handBack(u.item, agentId, runId)
-          }
+          const to = u.assign ? new Set(u.assign.map((a) => this.resolveAssignee(a))) : null
           if (to && !to.has(agentId) && !u.close && heard(u.item)) {
             to.add(agentId)
             this.setMark(agentId, u.item, { ...mark, again: true })
@@ -1194,21 +1169,17 @@ export class Engine extends EventEmitter {
   prepare(specs: ItemSpec[], author: Author): ItemSpec[] {
     return specs.flatMap((given) => {
       const s = { ...given, ...asTopic(given) } as ItemSpec
-      const type = this.type(s?.type)
-      if (author === 'bot' && !type.bots) throw new Error(`A bot may not add a ${s.type} item.`)
-      const parsed = z.object(type.params).safeParse(s.params ?? {})
-      if (!parsed.success)
-        throw new Error(`Bad params for a ${s.type} item: ${parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`)
-      let params = parsed.data as Record<string, unknown>
+      const type = this.type(String(s?.type))
+      // Values are kept as given: a type's params are advice (for the docs and the bots), not a check.
+      let params = { ...(s.params && typeof s.params === 'object' ? s.params : {}) } as Record<string, unknown>
       if (s.type === 'file') params = this.files.prepare(params)
       // Who a new topic goes to, as ids.
-      if (s.type === 'topic' && params.assignees) params.assignees = (params.assignees as string[]).map((a) => this.resolveAssignee(a))
-      if (s.type === 'user' && this.row(String(params.username))) throw new Error(`The username ${params.username} is taken.`)
+      if (s.type === 'topic' && Array.isArray(params.assignees)) params.assignees = (params.assignees as unknown[]).map((a) => this.resolveAssignee(String(a)))
       // Prepared now, so a bad one fails the whole list; added in the topic as it is.
-      for (const k of ['comments', 'notes'] as const) if (s.type === 'topic' && params[k]) params[k] = this.prepare(params[k] as ItemSpec[], author)
+      for (const k of ['comments', 'notes'] as const) if (s.type === 'topic' && Array.isArray(params[k])) params[k] = this.prepare(params[k] as ItemSpec[], author)
       const expanded = type.expand ? type.expand(params, author) : [{ type: s.type, params }]
       // An id of its own: a person's (the app's), never a bot's.
-      const id = s.id && author === 'human' ? checkedId(s.id) : undefined
+      const id = s.id && author === 'human' ? String(s.id) : undefined
       return expanded.map((e, i) => ({
         type: e.type as ItemSpec['type'],
         params: e.params,
@@ -1243,14 +1214,12 @@ export class Engine extends EventEmitter {
   private addNow(parentId: string | null, specs: ItemSpec[], createdBy: string, pinTo = parentId, via: Via = 'comments'): string[] {
     // A detached topic sits in no topic, wherever it is added (and is pinned there, if it says so).
     // So does anything else added with `pin` that may sit in none (a link, a file, a Slack message): it is pinned, not said.
-    const detached = parentId ? specs.filter((s) => (s.type === 'topic' && s.params.detached) || (s.pin && s.type !== 'topic' && SIT_IN_NONE.includes(s.type))) : []
+    const detached = parentId ? specs.filter((s) => (s.type === 'topic' && s.params.detached) || (s.pin && s.type !== 'topic')) : []
     if (detached.length) return [...this.addNow(parentId, specs.filter((s) => !detached.includes(s)), createdBy, pinTo, via), ...this.addNow(null, detached, createdBy, parentId)]
     const keyed = (s: ItemSpec) => s.type === 'topic' && s.params.key && this.store.ofType('topic').some((r) => r.params.key === s.params.key)
     // One with an id that is taken was added already (the same change, sent again).
-    specs = specs.filter((s) => !keyed(s) && !(s.id && this.row(s.id)))
-    if (!parentId && specs.some((s) => !SIT_IN_NONE.includes(s.type))) throw new Error(`Only these can sit in no topic: ${SIT_IN_NONE.join(', ')}.`)
-    if (parentId && specs.some((s) => s.type === 'bot' || s.type === 'user')) throw new Error('Bots and people sit in no topic.')
-    if (parentId && this.row(parentId)?.type === 'bot' && specs.some((s) => s.type !== 'topic')) throw new Error("A bot's own chat holds only topics.")
+    // So was a person whose username is taken.
+    specs = specs.filter((s) => !keyed(s) && !(s.id && this.row(s.id)) && !(s.type === 'user' && this.row(String(s.params.username))))
     const ids: string[] = []
     const seq = this.store.nextSeq(parentId)
     const at = this.now()
@@ -1328,7 +1297,7 @@ export class Engine extends EventEmitter {
   ): Promise<string | null> {
     const author = opts.author ?? 'human'
     // Made already (the same change sent again): it is that one.
-    if (opts.id && this.row(checkedId(opts.id))) return opts.id
+    if (opts.id && this.row(opts.id)) return opts.id
     const maker = author === 'bot' ? 'bot' : (opts.actor ?? this.me())
     const assignees = opts.assignees?.length ? opts.assignees : this.isUser(maker) ? [maker] : []
     const params = { text: title, ...(opts.key ? { key: opts.key } : {}), ...(opts.specs ? { comments: opts.specs } : {}), ...(assignees.length ? { assignees } : {}) }
@@ -1346,11 +1315,11 @@ export class Engine extends EventEmitter {
    */
   async send(itemId: string, presetId: string, text: string, actor = this.me(), commentId?: string): Promise<void> {
     // Sent already (the phone sends again what it can't tell landed): nothing more.
-    if (commentId && this.row(checkedId(commentId))) return
+    if (commentId && this.row(commentId)) return
     const assignTo = presetId.startsWith('assign:') ? presetId.slice('assign:'.length) : null
     const preset = this.presets.find((p) => p.id === (assignTo ? 'note' : presetId))
     if (!preset) throw new Error(`No preset ${presetId}.`)
-    if (this.isClosed(this.must(itemId).id)) throw new Error('This is closed.')
+    this.must(itemId)
     const live = (id: string) => this.holder(id) === id
     const named = [...new Set([...(assignTo ? [this.resolveAssignee(assignTo)] : []), ...refsIn(text).filter(live)])].filter((id) => id !== actor)
     // Written in a bot's own chat, it goes to the bot (as any item goes to whoever is named in what is sent).
@@ -1375,7 +1344,6 @@ export class Engine extends EventEmitter {
   async addItems(parentId: string | null, specs: ItemSpec[], actor = this.me(), author: Author = 'human', via: Via = 'comments'): Promise<string[]> {
     // A bot's or a script's own chat takes topics too, and any other item holds what is put in it.
     if (parentId && !this.row(parentId)) throw new Error(`No item ${parentId}.`)
-    if (parentId && this.row(parentId)!.type === 'topic' && this.isClosed(parentId) && via === 'comments') throw new Error('This topic is closed.')
     const ids = this.add(parentId, this.prepare(specs, author), actor, via)
     // A script is run from inside a task's queue, so waiting for the queues to empty would wait for itself.
     if (actor !== 'script') await this.idle()
@@ -1403,13 +1371,11 @@ export class Engine extends EventEmitter {
     const touched = (o: Op) => (isSet(o) ? [o.set.entity] : [o.link.source, o.link.destination])
     for (const o of ops) {
       if (touched(o).some((e) => typeof e !== 'string' || !e || e.startsWith('wf.') || e === ROOT)) throw new Error('That entity is not an item.')
-      if (isSet(o) && (STATE_KEYS.has(o.set.key) && o.set.key !== 'type' || OWN_KEYS.has(o.set.key))) throw new Error(`${o.set.key} can't be written.`)
-      if (isSet(o) && o.set.key === 'type' && o.set.value === null) throw new Error('An item is never archived: close it.')
-      if (!isSet(o) && !['comments', 'notes', 'assignees', 'owns', 'pins'].includes(o.link.link_type)) throw new Error(`No ${o.link.link_type} links.`)
+      if (isSet(o) && STATE_KEYS.has(o.set.key) && o.set.key !== 'type') throw new Error(`${o.set.key} can't be written.`)
     }
     // What the batch makes: an entity no item has, given a type here.
     const made = new Map<string, { type: string; params: Record<string, unknown>; parent: string | null; via: Via }>()
-    for (const o of ops) if (isSet(o) && o.set.key === 'type' && !this.row(o.set.entity)) made.set(o.set.entity, { type: String(o.set.value), params: {}, parent: null, via: 'comments' })
+    for (const o of ops) if (isSet(o) && o.set.key === 'type' && o.set.value !== null && !this.row(o.set.entity)) made.set(o.set.entity, { type: String(o.set.value), params: {}, parent: null, via: 'comments' })
     const rest: Op[] = []
     for (const o of ops) {
       if (isSet(o) && made.has(o.set.entity)) {
@@ -1418,7 +1384,8 @@ export class Engine extends EventEmitter {
         Object.assign(made.get(o.link.destination)!, { parent: o.link.source, via: o.link.link_type })
       } else rest.push(o)
     }
-    for (const o of rest) for (const e of touched(o)) if (!this.row(e) && !made.has(e) && !this.holder(e) && !this.itemTypes.some((t) => t.type === e)) throw new Error(`No item ${e}.`)
+    // A link of a type the app doesn't read (any may be written) may point anywhere.
+    for (const o of rest) if (isSet(o) || KNOWN_LINKS.includes(o.link.link_type)) for (const e of touched(o)) if (!this.row(e) && !made.has(e) && !this.holder(e) && !this.itemTypes.some((t) => t.type === e)) throw new Error(`No item ${e}.`)
     const ids: string[] = []
     const at = () => this.now()
     const { landed } = this.store.landing(() => this.store.batch(() => {
@@ -1438,7 +1405,8 @@ export class Engine extends EventEmitter {
         if (isSet(o)) {
           const { entity: id, key, value } = o.set
           const row = this.row(id)!
-          if (key === 'type') this.store.setType(id, String(value), actor, at())
+          if (key === 'type' && value === null) this.store.archive(id, actor, at())
+          else if (key === 'type') this.store.setType(id, String(value), actor, at())
           else if (key === 'open') this.store.setOpen(id, value === true || value === false ? value : null, actor, at())
           else if (JSON.stringify(row.params[key] ?? null) !== JSON.stringify(value ?? null)) {
             const params = { ...row.params, [key]: value }
@@ -1457,7 +1425,8 @@ export class Engine extends EventEmitter {
         else if (type === 'owns') {
           if (!off) this.store.setOwner(destination, source, actor, at())
           else if (this.owner(destination) === source) this.store.setOwner(destination, null, actor, at())
-        } else if (off) this.store.unpin(source, destination, actor, at())
+        } else if (type !== 'pins') this.store.rawLink(source, destination, type, off, actor, at())
+        else if (off) this.store.unpin(source, destination, actor, at())
         else if (source !== destination) this.store.pin(source, destination, actor, at())
       }
     }))
@@ -1474,7 +1443,7 @@ export class Engine extends EventEmitter {
   async undo(seq: number, actor = this.me()): Promise<[number, number] | null> {
     const undone = await this.store.undo(actor, seq)
     if (!undone) return null
-    this.store.reload(undone.entities, (type) => !!this.typeOrNull(type))
+    this.store.reload(undone.entities, (type) => !['widget', 'process', 'search', 'approval'].includes(type))
     this.emit('change')
     return undone.removed
   }
@@ -1504,7 +1473,6 @@ export class Engine extends EventEmitter {
     const into = 'into' in target ? target.into : null
     const via = ('into' in target && target.via) || 'comments'
     if (into && !this.row(into)) throw new Error(`No item ${into}.`)
-    if (into && via === 'comments' && this.isClosed(into)) throw new Error('This topic is closed.')
     const id = this.store.batch(() => {
       if (!got.id) return this.addNow(into, this.prepare([spec], 'human'), actor, into, via)[0]
       if (!this.row(got.id)) this.addAs(got.id, spec, actor)
@@ -1638,11 +1606,13 @@ export class Engine extends EventEmitter {
     const root = this.row(id)
     if (!root) return []
     const out: ItemInfo[] = []
+    const seen = new Set<string>()
     const walk = (r: ItemRow) => {
-      if (out.length >= limit) return
+      // Once each: an item moved inside itself makes a loop.
+      if (out.length >= limit || seen.has(r.id)) return
+      seen.add(r.id)
       out.push(this.toInfo(r))
-      // Any item has notes; within them, only topics' are walked into.
-      if (r === root || r.type === 'topic') for (const k of this.store.children(r.id, 'notes')) walk(k)
+      for (const k of this.store.children(r.id, 'notes')) walk(k)
     }
     walk(root)
     return out
@@ -1795,10 +1765,4 @@ export class Engine extends EventEmitter {
     }).finally(() => this.checking.delete(id))
   }
 
-}
-
-/** An id the app chose: a UUID, or it is refused. */
-function checkedId(id: string): string {
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) throw new Error(`Not an id: ${id}.`)
-  return id
 }

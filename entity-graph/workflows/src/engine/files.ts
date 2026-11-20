@@ -50,18 +50,16 @@ export class Files {
     return hash
   }
 
-  /** A file item's params as kept: `path` is checked (and, with `copy`, kept and dropped); name and type filled in. */
+  /**
+   * A file item's params as kept: name and type filled in, and with `copy`, a file that is there kept (its path dropped).
+   * Nothing is checked: a path that is not a file (yet) says so where the file is read.
+   */
   prepare(p: Record<string, unknown>): Record<string, unknown> {
     const { copy, ...out } = p
-    if (out.hash) {
-      if (!/^[0-9a-f]{64}$/.test(String(out.hash)) || !existsSync(join(this.dir, String(out.hash)))) throw new Error(`No file is kept as ${out.hash}.`)
-    } else {
-      const path = String(out.path ?? '')
-      if (!path) throw new Error('A file item needs a path (a file on this machine).')
-      if (!isAbsolute(path)) throw new Error(`${path} is not an absolute path.`)
-      if (!existsSync(path) || !statSync(path).isFile()) throw new Error(`There is no file at ${path}.`)
+    if (!out.hash && out.path) {
+      const path = String(out.path)
       out.name ??= basename(path)
-      if (copy) {
+      if (copy && isAbsolute(path) && existsSync(path) && statSync(path).isFile()) {
         const bytes = readFileSync(path)
         out.hash = this.keep(bytes)
         out.size = bytes.length

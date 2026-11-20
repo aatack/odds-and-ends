@@ -49,8 +49,8 @@ export function pillText(i: ItemInfo, { ids = false }: TextOptions = {}): string
   return ids ? `[${i.type}] ${title} (${i.id})` : title
 }
 
-/** A topic's mark, by its status: `[ ]` open, `[x]` closed, nothing for none. */
-const mark = (i: ItemInfo): string => (i.type !== 'topic' ? '' : i.params.open === true ? '[ ] ' : i.params.open === false ? '[x] ' : '')
+/** An item's checkbox, by its `open`: `[ ]` open, `[x]` closed, nothing for none. */
+const mark = (i: ItemInfo): string => (i.params.open === true ? '[ ] ' : i.params.open === false ? '[x] ' : '')
 
 /**
  * Whatever text an item holds, all of it, and nothing else: a topic's text (every paragraph), after its status mark;
@@ -82,14 +82,18 @@ export function focusText(read: Reader, id: string, opts: FocusOptions = {}): st
   const kind = focusKind(info)
   // Its notes: every row, depth first, oldest first: a topic's text on one line, anything else as its pill.
   const rows: { id: string; text: string }[] = []
+  const seen = new Set<string>([id])
   const walk = (parent: string, depth: number) => {
     for (const k of read.notes(parent)) {
-      const line = k.type === 'topic' ? `${k.params.section === true ? '# ' : ''}${mark(k)}${String(k.params.text ?? '').replace(/\n+/g, ' ')}` : pillText(k, { ids })
+      // Once each: an item moved inside itself makes a loop.
+      if (seen.has(k.id)) continue
+      seen.add(k.id)
+      const line = `${k.params.section === true ? '# ' : ''}${mark(k)}${k.type === 'topic' ? String(k.params.text ?? '').replace(/\n+/g, ' ') : pillText(k, { ids })}`
       rows.push({ id: k.id, text: `${'  '.repeat(depth)}- ${line}${held(k, 'comments')}` })
-      if (k.type === 'topic') walk(k.id, depth + 1)
+      walk(k.id, depth + 1)
     }
   }
-  if (info.type === 'topic') walk(id, 0)
+  walk(id, 0)
   if (kind === 'notes') {
     const shown = rows.slice(offset, offset + limit)
     if (offset > 0) body.push(`... ${Math.min(offset, rows.length)} rows above, left out (offset 0 for them)`)

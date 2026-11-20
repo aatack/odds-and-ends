@@ -115,7 +115,7 @@ window: there `window.workflows` is the preload's, as always.
   its id), and are sent behind, in order. Refused by the backend: taken off, and the error shown (`cache.onError`).
   Not reaching it (`Offline` from the transport: no network, a 5xx that is not the backend's, a refused token): kept
   drawn, sent again (1, 2, 5, then 10 s, or at once when the backend is heard from), and the view says how many wait.
-  What they add has an id chosen here (`ItemSpec.id`, `create`'s and `send`'s last argument: a UUID, a person's
+  What they add has an id chosen here (`ItemSpec.id`, `create`'s and `send`'s last argument: any string, a person's
   only), so sending one twice adds it once. Calls not in the outbox go straight to the backend, as before.
 - **On the phone** the cache, the outbox and the catalog are kept in local storage (per person), the open items in
   the person's lists are fetched ahead (theirs first, 40), and a phone signed in before opens straight onto what was

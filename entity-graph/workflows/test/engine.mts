@@ -131,7 +131,15 @@ const last = (id: string, type: string) => engine.children(id).filter((e) => e.t
 
 // The types there are; those from before are gone.
 assert.deepEqual(engine.itemTypes.map((t) => t.type), ['topic', 'script', 'link', 'github_pr', 'file', 'slack_message', 'slack_channel', 'bot', 'user'])
-await assert.rejects(engine.addItems((await engine.create('x'))!, [{ type: 'message' as 'note', params: { text: 'x' } }]), /No item type message/)
+// Any other type is kept and shown as any item is, with whatever values it was given.
+{
+  const x = (await engine.create('x'))!
+  const [m] = await engine.addItems(x, [{ type: 'message' as 'note', params: { text: 'Hi', extra: 1 } }])
+  assert.deepEqual([engine.info(m)!.type, engine.info(m)!.summary, engine.info(m)!.params.extra], ['message', 'Hi', 1])
+  // So are values a type doesn't list, a display it doesn't name, and a topic with no text.
+  const [n] = await engine.addItems(x, [{ type: 'topic', params: { text: 'Kept', colour: 'red', display: 'focus' } }, { type: 'topic', params: {} }])
+  assert.deepEqual([engine.info(n)!.params.colour, engine.info(n)!.params.display], ['red', 'focus'])
+}
 for (const i of engine.overview().items.filter((i) => i.type === 'topic')) await engine.close(i.id)
 
 // The bots. Threepio does most things; a new bot runs on opus and waits a minute, unless it says otherwise.
@@ -342,16 +350,17 @@ await engine.close(loose)
   assert.deepEqual(seen, [1, 1], 'one at a time')
   engine.settings.set('bots.max_running', MAX_BOTS)
   await engine.deleteAgent(other)
-  // Handing a task to a bot cancelled since: the rest of the update lands, and the task goes back as if nobody was named.
-  behaviours.push(async () => out({ item: t1, message: 'Back to you', assign: [other] }))
+  // A bot cancelled since can still be handed a task (it just never runs on it).
+  behaviours.push(async () => out({ item: t1, message: 'Over to Other', assign: [other] }))
   await engine.send(t1, `assign:${threepio}`, 'z')
   await settle()
   const said = engine.children(t1).map((e) => String(e.params.text ?? ''))
-  assert.ok(said.includes('Back to you'), 'the message still lands')
-  assert.ok(said.some((t) => /can't have tasks now/.test(t)), 'it says the bot is gone')
+  assert.ok(said.includes('Over to Other'), 'the message lands')
   assert.ok(!said.some((t) => /failed/.test(t)), 'nothing failed')
-  assert.deepEqual(engine.assignees(t1), [engine.me()], 'the task goes back to its owner')
-  await assert.rejects(engine.assign(t1, other, true), /is cancelled, so it can't have tasks now/)
+  assert.deepEqual(engine.assignees(t1), [other], 'the cancelled bot has it')
+  await engine.assign(t1, other, false)
+  await engine.assign(t1, 'Other', true)
+  assert.deepEqual(engine.assignees(t1), [other], 'by its name too')
   // A script it makes in the same update can have the task, by its name.
   behaviours.push(async () => out({ item: t1, items: [{ type: 'script', params: { name: 'Watch t1', source: 'return null' } }], assign: ['Watch t1'] }))
   await engine.send(t1, `assign:${threepio}`, 'w')
@@ -448,10 +457,14 @@ await engine.close(loose)
   const [a1] = await engine.addItems(a, [{ type: 'note', params: { text: 'A1', open: true } }], 'alex', 'human', 'notes')
   assert.deepEqual(engine.subtree(root).map((i) => [i.params.text, i.parentId]), [['Plan', null], ['A', root], ['A1', a], ['B', root]])
   assert.deepEqual([engine.info(b)!.params.section, engine.info(a1)!.params.open], [true, true], 'a heading and a checkbox are kept as they are added')
-  // Moving: to the end of where it goes; never inside itself; out of everything with null.
+  // Moving: to the end of where it goes; out of everything with null. Inside itself is allowed: the walks stop at a loop.
   await engine.moveItem(a1, b, 'alex')
   assert.deepEqual(engine.subtree(root).map((i) => i.params.text), ['Plan', 'A', 'B', 'A1'])
-  await assert.rejects(engine.moveItem(b, a1, 'alex'), /inside itself/)
+  await engine.moveItem(b, a1, 'alex')
+  assert.deepEqual(engine.subtree(b).map((i) => i.params.text), ['B', 'A1'], 'a loop is walked once')
+  assert.deepEqual(engine.subtree(root).map((i) => i.params.text), ['Plan', 'A'], 'and is in nothing else')
+  await engine.moveItem(b, root, 'alex')
+  await engine.moveItem(a1, b, 'alex')
   await engine.moveItem(a, null, 'alex')
   assert.deepEqual(engine.subtree(root).map((i) => i.params.text), ['Plan', 'B', 'A1'])
   assert.equal(engine.info(a)!.parentId, null)
@@ -524,7 +537,8 @@ await engine.close(loose)
   await assert.rejects(engine.setValue(t, 'cancelled', true), /can't be set/)
   await engine.setValue(t, 'anything', { at: 1 })
   assert.deepEqual(engine.info(t)!.params.anything, { at: 1 }, 'duck typed: any key, any value')
-  await assert.rejects(engine.setValue(threepio, 'session_id', 'x'), /can't be set/)
+  await engine.setValue(t, 'key', 'mine')
+  assert.equal(engine.info(t)!.params.key, 'mine', "the app's own values may be set too")
   await engine.close(t)
 }
 
@@ -544,7 +558,8 @@ await engine.close(loose)
   await engine.setOwner(loose, 'topic')
   assert.ok(engine.typeScripts('topic').some((i) => i.id === loose))
   assert.equal(engine.itemInfoDetail(t)!.typeScripts.some((i) => i.id === loose), true)
-  await assert.rejects(engine.setOwner(t, 'topic'), /Only a script/)
+  await engine.setOwner(t, 'topic')
+  await engine.setOwner(t, null)
   await engine.runNow(loose, engine.me(), { item: t, focus: t })
   assert.equal(said().at(-1), `ran on Script target, focus ${t}`)
   // A script from before, declaring its own item, still runs.
@@ -856,16 +871,13 @@ return { state: { last: ids[0] } }`
   await engine.cancel(snooze)
 }
 
-// Processes and widgets are gone: none can be added.
-for (const type of ['process', 'widget'])
-  await assert.rejects(engine.addItems((await engine.create('No ' + type))!, [{ type: type as 'topic', params: {} }]), new RegExp(`No item type ${type}`))
 
 // ---- 6. Output that can't be used, or an update that can't be applied, is said, and the item goes back ----
 const bad = (await engine.create('Bad'))!
-behaviours.push(async () => out({ item: bad, items: [{ type: 'user', params: { username: 'Not Valid' } }] }))
+behaviours.push(async () => out({ item: bad, assign: ['Nobody at all'] }))
 await toBot(bad, 'x')
 await settle()
-assert.match(String(last(bad, 'topic').params.text), /^@Threepio failed: its update could not be applied: Bad params for a user item/)
+assert.match(String(last(bad, 'topic').params.text), /^@Threepio failed: its update could not be applied: Nobody is called Nobody at all/)
 assert.equal(last(bad, 'topic').createdBy, 'system')
 assert.ok(item(bad).withYou)
 behaviours.push(async () => ({ updates: 'nonsense' }) as unknown as BotOutput)
@@ -1010,14 +1022,17 @@ await engine.close(bad)
   ])
   assert.equal(chat.item.title, 'Threepio')
   assert.deepEqual(engine.agent(threepio)!.lastRun!.items, [threepio], 'its last run was for its chat')
-  await assert.rejects(engine.addItems(threepio, [{ type: 'script', params: { source: 'async () => null' } }]), /only topics/)
+  const [inChat] = await engine.addItems(threepio, [{ type: 'link', params: { url: 'https://example.com/x' } }])
+  assert.equal(engine.info(inChat)!.parentId, threepio, "a bot's chat holds anything")
+  await engine.cancel(inChat)
 }
 
 // ---- 11. A bot's settings; one item a run, the longest held first; waking by hand ----
 {
-  await assert.rejects(engine.saveAgent({ name: 'threepio', instructions: '', provider: 'claude', model: '' }), /already/)
-  await assert.rejects(engine.saveAgent({ name: 'two words', instructions: '', provider: 'claude', model: '' }), /name of letters/)
-  await assert.rejects(engine.saveAgent({ name: 'human', instructions: '', provider: 'claude', model: '' }), /a person's username/)
+  // Any name: it is resolved to an id when it is used.
+  const spaced = await engine.saveAgent({ name: 'two words', instructions: '', provider: 'claude', model: '' })
+  assert.equal(engine.holder('@two words'), spaced)
+  await engine.deleteAgent(spaced)
   const r2 = await engine.saveAgent({ name: 'R2', instructions: 'Beep.', provider: 'claude', model: '', cycleMinutes: '' as unknown as number })
   assert.equal(engine.agent(r2)!.cycleMinutes, CYCLE_MINUTES, 'thirty minutes, unless it says otherwise')
   await engine.saveAgent({ id: r2, name: 'R2', instructions: 'Beep boop.', provider: 'claude', model: 'haiku', cycleMinutes: 5 })
@@ -1208,9 +1223,11 @@ assert.deepEqual(unexpected, [], 'no bot ran that no test expected')
   const up = await engine.uploadFile(t, 'dot.png', Buffer.from([137, 80, 78, 71]).toString('base64'))
   assert.deepEqual({ ...engine.fileData(up) }, { name: 'dot.png', mime: 'image/png', base64: 'iVBORw==' })
   assert.equal(engine.fileText(up).text, null, 'an image is not text')
-  await assert.rejects(engine.callAction('add_items', { item_id: t, items: [{ type: 'file', params: { path: 'relative.txt' } }] }, bot), /absolute/)
-  await assert.rejects(engine.callAction('add_items', { item_id: t, items: [{ type: 'file', params: { path: j(dir, 'nope') } }] }, bot), /no file/)
-  await assert.rejects(engine.callAction('add_items', { item_id: t, items: [{ type: 'file', params: { hash: 'a'.repeat(64) } }] }, bot), /No file is kept/)
+  // A path that is not a file is kept: reading it says why.
+  await engine.callAction('add_items', { item_id: t, items: [{ type: 'file', params: { path: j(dir, 'nope') } }] }, bot)
+  const gone = engine.children(t).filter((e) => e.type === 'file').at(-1)!
+  assert.equal(gone.params.path, j(dir, 'nope'))
+  assert.equal(engine.fileText(gone.id).missing, true)
   // Pasting: one inference (a web address what it is, a file a file, other text a topic), put where it was pasted.
   const said = await engine.paste({ into: t }, { text: 'Just some words' })
   assert.equal(engine.info(said)!.type, 'topic')
@@ -1310,8 +1327,10 @@ assert.deepEqual(unexpected, [], 'no bot ran that no test expected')
   assert.deepEqual([engine.owner(t), engine.assignees(t)], [null, []])
   await assert.rejects(engine.write([{ set: { entity: t, key: 'cancelled', value: true } }]), /can't be written/)
   await assert.rejects(engine.write([{ set: { entity: 'wf.setting.x', key: 'value', value: 1 } }]), /not an item/)
-  await assert.rejects(engine.write([{ set: { entity: t, key: 'type', value: null } }]), /never archived/)
-  await assert.rejects(engine.write([{ link: { source: t, destination: c, link_type: 'contains' } }]), /No contains links/)
+  // Any link may be written (the app reads only its own); clearing an item's type archives it.
+  await engine.write([{ link: { source: t, destination: 'https://example.com/elsewhere', link_type: 'relates_to' } }])
+  await engine.write([{ set: { entity: c, key: 'type', value: null } }])
+  assert.equal(engine.info(c), null, 'an archived item is no item')
 }
 
 // A store from before: whoever wrote a topic owned it. disown_comments takes the owner off those that were no task.
