@@ -7,6 +7,8 @@
 
 import type { ItemInfo } from './types'
 import { focusKind } from './views'
+import { walk, type Graph } from './walk'
+import type { Values } from 'egdb-client'
 
 /** The longest a pill's title runs before it is cut, with an ellipsis. */
 export const PILL_MAX = 60
@@ -82,16 +84,26 @@ export function focusText(read: Reader, id: string, opts: FocusOptions = {}): st
   const kind = focusKind(info)
   // Its notes: every row, depth first, oldest first: a topic's text on one line, anything else as its pill.
   const rows: { id: string; text: string }[] = []
-  // Along each path, an item is shown once (an item moved inside itself makes a loop); an item in two places shows in both.
-  const walk = (parent: string, depth: number, path: Set<string> = new Set([id])) => {
-    for (const k of read.notes(parent)) {
-      if (path.has(k.id)) continue
-      const line = `${k.params.section === true ? '# ' : ''}${mark(k)}${k.type === 'topic' ? String(k.params.text ?? '').replace(/\n+/g, ' ') : pillText(k, { ids })}`
-      rows.push({ id: k.id, text: `${'  '.repeat(depth)}- ${line}${held(k, 'comments')}` })
-      walk(k.id, depth + 1, new Set([...path, k.id]))
-    }
+  // egdb's walk (shared/walk.ts): along each path an item shows once (an item moved inside itself makes a loop); an
+  // item in two places shows in both.
+  const infos = new Map<string, ItemInfo>([[id, info]])
+  const notesOf = (p: string) => {
+    const ks = read.notes(p)
+    for (const k of ks) infos.set(k.id, k)
+    return ks.map((k) => k.id)
   }
-  walk(id, 0)
+  const graph: Graph = {
+    values: (i) => {
+      const x = infos.get(i) ?? read.info(i)
+      return x ? ({ ...x.params, type: x.type } as Values) : undefined
+    },
+    out: (i) => notesOf(i),
+  }
+  for (const r of walk(graph, id, { follow: ['notes'] }).slice(1)) {
+    const k = infos.get(r.id)!
+    const line = `${k.params.section === true ? '# ' : ''}${mark(k)}${k.type === 'topic' ? String(k.params.text ?? '').replace(/\n+/g, ' ') : pillText(k, { ids })}`
+    rows.push({ id: k.id, text: `${'  '.repeat(r.depth - 1)}- ${line}${held(k, 'comments')}` })
+  }
   if (kind === 'notes') {
     const shown = rows.slice(offset, offset + limit)
     if (offset > 0) body.push(`... ${Math.min(offset, rows.length)} rows above, left out (offset 0 for them)`)

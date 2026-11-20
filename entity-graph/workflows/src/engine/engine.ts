@@ -15,9 +15,10 @@ import { execCli, type Action, type ActionContext, type Author, type ItemType, t
 import { PRESETS, type Preset } from './presets'
 import { IDLE_MINUTES, MAX_SCRIPTS, plainSecrets, Settings, type Secrets } from './settings'
 export { IDLE_MINUTES, MAX_SCRIPTS } from './settings'
-import type { Op } from 'egdb-client'
+import type { Op, Values } from 'egdb-client'
 import { ROOT, STATE_KEYS, Store, type ItemRow, type Inspection, type Landed, type Via } from './store'
 import { viewText, type Size, type Who } from './views'
+import { walk, type Graph } from '../shared/walk'
 import { focusKind, titleKey } from '../shared/views'
 import { inferPasted, inferType, inferUrl } from '../shared/infer'
 
@@ -374,20 +375,25 @@ export class Engine extends EventEmitter {
    * on (a walk along `owns` links, through bots). Anyone else's, or nobody's, run only when pressed.
    */
   runnableScripts(): Set<string> {
-    const scripts = new Set<string>()
-    const seen = new Set<string>()
-    const walk = (owner: string) => {
-      if (seen.has(owner)) return
-      seen.add(owner)
-      for (const id of this.store.owned(owner)) {
-        const r = this.row(id)
-        if (!r || this.ended(r)) continue
-        if (r.type === 'script') scripts.add(id)
-        else if (r.type === 'bot') walk(id)
-      }
+    // egdb's walk along `owns`, into bots only (and the person it starts from); an ended bot's are not run.
+    const rows = walk(this.graph(), this.me(), { follow: ['owns'], descend: { in: { key: 'type', values: ['user', 'bot'] } } })
+    const live = (id: string) => {
+      const r = this.row(id)
+      return !!r && !this.ended(r)
     }
-    walk(this.me())
-    return scripts
+    return new Set(rows.filter((r) => r.values?.type === 'script' && r.path.every(live)).map((r) => r.id))
+  }
+
+  /** The store as egdb's walk reads it (shared/walk.ts): each item's values, and where its `notes` and `owns` links go. */
+  graph(): Graph {
+    return {
+      values: (id) => {
+        const r = this.row(id)
+        return r ? ({ ...r.params, type: r.type } as Values) : undefined
+      },
+      out: (id, linkType) =>
+        linkType === 'owns' ? this.store.owned(id) : linkType === 'notes' || linkType === 'comments' ? this.store.children(id, linkType).map((r) => r.id) : [],
+    }
   }
 
   /** Who an item is assigned to: its `assignees` links, the earliest first. */
@@ -1595,23 +1601,17 @@ export class Engine extends EventEmitter {
 
   /**
    * An item and its notes, the notes view's tree: the topic first, then each item in its notes, depth first, oldest
-   * first (each with its `parentId`). Each item is listed once: it is the set of items the tree is drawn from (the
-   * reader walks it again, path by path), so a loop ends here. At most `limit`.
+   * first (each with its `parentId`), by egdb's walk. Each item is listed once: it is the set of items the tree is drawn
+   * from (the reader walks it again, path by path). At most `limit`.
    */
   subtree(id: string, limit = 20_000): ItemInfo[] {
-    const root = this.row(id)
-    if (!root) return []
-    const out: ItemInfo[] = []
-    const seen = new Set<string>()
-    const walk = (r: ItemRow) => {
-      // Listed once each (a loop ends here); the tree itself is drawn per path, by the reader.
-      if (out.length >= limit || seen.has(r.id)) return
-      seen.add(r.id)
-      out.push(this.toInfo(r))
-      for (const k of this.store.children(r.id, 'notes')) walk(k)
+    if (!this.row(id)) return []
+    const out = new Map<string, ItemInfo>()
+    for (const r of walk(this.graph(), id, { follow: ['notes'] })) {
+      if (out.size >= limit) break
+      if (!out.has(r.id)) out.set(r.id, this.toInfo(this.row(r.id)!))
     }
-    walk(root)
-    return out
+    return [...out.values()]
   }
 
   /** An item at a size, as text (views.ts): for a bot unless told, with ids and counts; an id no item has, as what it looks like. */
