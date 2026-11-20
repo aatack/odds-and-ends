@@ -238,6 +238,9 @@ html[data-theme='discord'] .bubble { border-radius: 8px; }
 html[data-theme='discord'] .mine .bubble { background: color-mix(in srgb, var(--accent) 28%, var(--panel)); }
 html[data-theme='discord'] .composer .builder-row { border-radius: 8px; background: var(--color-gray-100); }
 html[data-theme='discord'] .row { border-radius: 4px; }
+/* Its panel is its page, so a selected row is its grey, as Discord's own are. */
+html[data-theme='discord'] .row:hover { background: var(--color-gray-100); }
+html[data-theme='discord'] .row.selected { background: var(--color-gray-200); box-shadow: none; }
 html[data-theme='discord'] .list h3 { text-transform: uppercase; letter-spacing: 0.02em; font-size: 11px; font-weight: 700; }
 
 /* ---- Classic: Mac OS 8's Platinum. Grey, bevelled, square, a lavender highlight. Light whatever the mode. ---- */

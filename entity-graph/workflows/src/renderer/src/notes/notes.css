@@ -20,6 +20,9 @@
   html[data-theme='dotcom'] .note-row { border-radius: 0; }
   html[data-theme='dotcom'] .note-row.selected { background: #316ac5; color: #fff; box-shadow: none; }
   html[data-theme='dotcom'] .note-row.selected .note-text, html[data-theme='dotcom'] .note-row.selected .note-mark { color: #fff; }
+  /* Discord's panel is its page: hover and selection are its own greys, as its lists are (themes.css). */
+  html[data-theme='discord'] .note-row:hover { background: var(--color-gray-100); }
+  html[data-theme='discord'] .note-row.selected { background: var(--color-gray-200); box-shadow: none; }
   html[data-theme='classic'] .note-row { border-radius: 0; }
   html[data-theme='classic'] .note-row.selected { background: #ccccff; box-shadow: none; }
   .note-row.picking { outline: 1px dashed var(--accent); outline-offset: -1px; }
