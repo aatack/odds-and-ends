@@ -18,15 +18,18 @@ import { DialogContext, modalOpen } from '../state/ui'
 import { TextInput, type Mentions } from '../TextInput'
 import { findAtom } from '../views'
 import { titleKey } from '../../../shared/views'
-import { clearNotesError, createNote, notesError, moveNote, resolve, setNoteOpen, setNoteValue, useNotes, type NotesTree } from './store'
+import { clearNotesError, createNote, notesError, moveNote, resolve, setNoteOpen, setNoteValue, useNotes, type NotesRow } from './store'
 import { Margin } from '../Margin'
 import { pasteHere } from '../paste'
 import './notes.css'
 
 const storage = <T,>() => createJSONStorage<T>(() => localStorage)
 
-/** Where each tree was left, by its root: the row selected, and the notes folded shut. Kept across reloads. */
-type Place = { path: string[]; collapsed: string[] }
+/**
+ * Where each tree was left, by its root: the row selected, and the paths folded shut. Kept across reloads. (`collapsed`,
+ * by id, is an older build's: not read.)
+ */
+type Place = { path: string[]; folded?: string[][] }
 const placesAtom = atomWithStorage<Record<string, Place>>('workflows.notes', {}, storage(), { getOnInit: true })
 
 /**
@@ -45,46 +48,11 @@ const editsAtom = atomWithStorage<Record<string, Edit>>('workflows.notes.edits',
 type Picking = { kind: 'move' | 'link'; reverse?: boolean; subject: string; label: string }
 const pickingAtom = atom<Picking | null>(null)
 
-type Row = { key: string; id: string; path: string[]; depth: number; info: ItemInfo; hasKids: boolean; collapsed: boolean }
-type Filters = { find: string; sectionsOnly: boolean; openOnly: boolean }
+type Row = NotesRow
 
 /** What a row says, and the value it is edited in: a topic's text; anything else its name (`titleKey`). */
 const textOf = (i: ItemInfo) => (i.type === 'topic' ? String(i.params.text ?? '') : i.summary)
 const textKey = (i: ItemInfo) => (i.type === 'topic' ? 'text' : titleKey(i.type))
-
-/**
- * The rows on screen, depth first from the root. Folded notes hide what is in them, unless something is being looked
- * for: then every row that shows it is kept, with what it sits in. Sections only keeps the headings; open only keeps
- * the unticked boxes, and walks no further into a ticked one.
- */
-function rowsOf(tree: NotesTree, root: string, collapsed: Set<string>, f: Filters): Row[] {
-  const phrase = f.find.trim().toLowerCase()
-  const filtering = !!phrase || f.sectionsOnly || f.openOnly
-  const kept = new Map<string, boolean>()
-  const matches = (i: ItemInfo) =>
-    (!phrase || textOf(i).toLowerCase().includes(phrase)) && (!f.sectionsOnly || i.params.section === true) && (!f.openOnly || i.params.open === true)
-  const keep = (id: string): boolean => {
-    if (kept.has(id)) return kept.get(id)!
-    kept.set(id, false)
-    const i = tree.info(id)
-    const yes = !!i && !(f.openOnly && i.params.open === false) && (matches(i) || tree.kids(id).some(keep))
-    kept.set(id, yes)
-    return yes
-  }
-  const out: Row[] = []
-  const walk = (id: string, path: string[], depth: number) => {
-    const info = tree.info(id)
-    if (!info) return
-    // Any item's notes; each once along a path (an item moved inside itself makes a loop).
-    const kids = tree.kids(id).filter((k) => !path.includes(resolve(k)))
-    const shut = collapsed.has(resolve(id))
-    out.push({ key: path.map(resolve).join('/'), id: resolve(id), path, depth, info, hasKids: kids.length > 0, collapsed: shut && kids.length > 0 })
-    if (shut && !filtering) return
-    for (const k of kids) if (!filtering || keep(k)) walk(k, [...path, resolve(k)], depth + 1)
-  }
-  walk(root, [root], 0)
-  return out
-}
 
 const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => resolve(x) === resolve(b[i]))
 const isTyping = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))
@@ -93,15 +61,14 @@ const isTyping = (t: EventTarget | null) => t instanceof HTMLElement && (t.isCon
 export function NotesView(props: { info: ItemInfo; tasks: Item[]; recent: Recent; bots: Mentions['bots']; onOpen: (id: string) => void; onBack: () => void; mobile?: boolean; bare?: boolean }) {
   const { info, tasks, recent, bots, onOpen, onBack, mobile = false, bare = false } = props
   const root = info.id
-  const { tree, error } = useNotes(root, info)
   const [places, setPlaces] = useAtom(placesAtom)
-  const place: Place = places[root] ?? { path: [root], collapsed: [] }
-  const setPlace = (change: (p: Place) => Place) => setPlaces((all) => ({ ...all, [root]: change(all[root] ?? { path: [root], collapsed: [] }) }))
-  const collapsed = useMemo(() => new Set(place.collapsed.map(resolve)), [place.collapsed, tree])
+  const place: Place = places[root] ?? { path: [root] }
+  const setPlace = (change: (p: Place) => Place) => setPlaces((all) => ({ ...all, [root]: change(all[root] ?? { path: [root] }) }))
+  const folded = useMemo(() => (Array.isArray(place.folded) ? place.folded.filter(Array.isArray) : []), [place.folded])
   const [find, setFind] = useAtom(findAtom)
   const [sectionsOnly, setSectionsOnly] = useState(false)
   const [openOnly, setOpenOnly] = useState(false)
-  const rows = useMemo(() => rowsOf(tree, root, collapsed, { find: find ?? '', sectionsOnly, openOnly }), [tree, root, collapsed, find, sectionsOnly, openOnly])
+  const { tree, rows, error } = useNotes(root, info, folded, { find: find ?? '', sectionsOnly, openOnly })
   const [edits, setEdits] = useAtom(editsAtom)
   const edit = edits[root] ?? null
   const setEdit = (e: Edit | null | ((x: Edit | null) => Edit | null)) =>
@@ -125,8 +92,14 @@ export function NotesView(props: { info: ItemInfo; tasks: Item[]; recent: Recent
   }, [rows, place.path])
   const selected = rows[at]
   const select = (path: string[]) => setPlace((p) => ({ ...p, path: path.map(resolve) }))
-  const setCollapsed = (id: string, shut: boolean) =>
-    setPlace((p) => ({ ...p, collapsed: shut ? [...new Set([...p.collapsed, id])] : p.collapsed.filter((c) => resolve(c) !== id) }))
+  /** Folds a row's path shut, or opens it. Opening by id opens it wherever it shows. */
+  const setCollapsed = (at: string[] | string, shut: boolean) =>
+    setPlace((p) => {
+      const was = (Array.isArray(p.folded) ? p.folded : []).filter(Array.isArray)
+      const hit = (c: string[]) => (typeof at === 'string' ? c[c.length - 1] === at : same(c, at))
+      const rest = was.filter((c) => !hit(c))
+      return { ...p, folded: shut && typeof at !== 'string' ? [...rest, at] : rest }
+    })
 
   // Where a kept edit's box goes: its row (editing), or the end of what is in its note (a new one). Not on screen (its
   // row filtered out, or gone), the draft waits, and the keys are the tree's.
@@ -141,7 +114,7 @@ export function NotesView(props: { info: ItemInfo; tasks: Item[]; recent: Recent
 
   const startCreate = (values?: Record<string, unknown>) => {
     if (!selected) return
-    setCollapsed(selected.id, false)
+    setCollapsed(selected.path, false)
     setEdit({ mode: 'create', path: selected.path, draft: '', values })
   }
   /** Edits a note's words where it is (`e`, or Edit in its menu), writing what was being typed elsewhere first. */
@@ -240,8 +213,8 @@ export function NotesView(props: { info: ItemInfo; tasks: Item[]; recent: Recent
     else if (k === 'a') run(() => parentPath.length && select(parentPath))
     else if (k === 'Home') run(() => select([root]))
     else if (k === 'End') run(() => select(rows[rows.length - 1].path))
-    else if (k === 'ArrowLeft') run(() => selected.hasKids && setCollapsed(selected.id, true))
-    else if (k === 'ArrowRight') run(() => setCollapsed(selected.id, false))
+    else if (k === 'ArrowLeft') run(() => selected.hasKids && setCollapsed(selected.path, true))
+    else if (k === 'ArrowRight') run(() => setCollapsed(selected.path, false))
     else if (k === 'e') run(() => startEdit(selected))
     else if (k === 'Enter') run(() => startCreate())
     else if (k === '/') run(() => startCreate({ section: true }))
@@ -325,7 +298,7 @@ export function NotesView(props: { info: ItemInfo; tasks: Item[]; recent: Recent
             onClick={(e) => {
               e.stopPropagation()
               if (open !== undefined && open !== null) setNoteValue(r.id, 'open', open === true ? false : true)
-              else if (r.hasKids) setCollapsed(r.id, !r.collapsed)
+              else if (r.hasKids) setCollapsed(r.path, !r.collapsed)
             }}
           >
             {open === true ? (
