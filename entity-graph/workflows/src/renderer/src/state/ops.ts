@@ -54,7 +54,8 @@ export function opsFor(w: Write, s: Shown, me: string): Op[] | null {
       if (!item || !me) return null
       const assignTo = presetId.startsWith('assign:') ? presetId.slice('assign:'.length) : null
       if (presetId !== 'note' && !assignTo) return null
-      if (item.closed) throw new Refused('This is closed.')
+      // A topic is never closed to writing (done, it is only no task); a bot or script closed is gone.
+      if (item.closed && item.type !== 'topic') throw new Refused('This is closed.')
       const live = holders(s)
       if (assignTo && !live.has(assignTo)) return null
       const named = [...new Set([...(assignTo ? [assignTo] : []), ...refsIn(text).filter((id) => live.has(id))])].filter((id) => id !== me)
@@ -98,7 +99,7 @@ export function opsFor(w: Write, s: Shown, me: string): Op[] | null {
       const [id, who, on] = a as [string, string, boolean]
       const item = known(s, id)
       if (!item || (on && !holders(s).has(who))) return null
-      if (on && item.closed) throw new Refused('That item is closed.')
+      if (on && item.closed && item.type !== 'topic') throw new Refused('That item is closed.')
       return [on ? op.link(id, who, 'assignees') : op.unlink(id, who, 'assignees')]
     }
     case 'setOwner': {
