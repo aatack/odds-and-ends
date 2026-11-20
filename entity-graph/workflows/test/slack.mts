@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { slackCall, slackConversations } from '../src/engine/slack.ts'
 import { Admin } from '../src/engine/admin.ts'
 import { Engine } from '../src/engine/engine.ts'
+import { egdbStore, haveEgdb, stopEgdbStores } from './egdbStore.mts'
 import { parseSlackLink } from '../src/shared/slack.ts'
 
 const slackCalls: { method: string; body: Record<string, unknown> }[] = []
@@ -57,7 +58,11 @@ const fakeFetch = (async (url: string, init: { headers: Record<string, string>; 
 }) as unknown as typeof fetch
 
 let clock = 1_800_000_000_000
-const engine = new Engine({ now: () => clock, fetch: fakeFetch, dataDir: '/tmp' })
+if (!haveEgdb()) {
+  console.log('slack: skipped (no egdb-server binary: npm run egdb:build)')
+  process.exit(0)
+}
+const engine = new Engine({ now: () => clock, fetch: fakeFetch, dataDir: '/tmp', store: (await egdbStore()).store })
 await engine.signIn('alex')
 const admin = new Admin(engine, { operator: () => ({ url: '', error: null }) } as never, fakeFetch)
 const ctx = { engine, author: 'bot' as const, actor: 'bot', itemId: null, runId: null }
@@ -211,4 +216,5 @@ return out`
   delete lunch.files
 }
 
+await stopEgdbStores()
 console.log('slack: ok')

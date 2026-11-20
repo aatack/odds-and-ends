@@ -15,10 +15,11 @@ import { execCli, type Action, type ActionContext, type Author, type ItemType, t
 import { PRESETS, type Preset } from './presets'
 import { IDLE_MINUTES, MAX_SCRIPTS, plainSecrets, Settings, type Secrets } from './settings'
 export { IDLE_MINUTES, MAX_SCRIPTS } from './settings'
-import type { Op, Values } from 'egdb-client'
+import type { Egdb, Op, Values } from 'egdb-client'
 import { ROOT, STATE_KEYS, Store, type ItemRow, type Inspection, type Landed, type Via } from './store'
 import { viewText, type Size, type Who } from './views'
 import { walk, type Graph } from '../shared/walk'
+import { runnableScripts } from '../shared/reads'
 import { focusKind, titleKey } from '../shared/views'
 import { inferPasted, inferType, inferUrl } from '../shared/infer'
 
@@ -190,6 +191,13 @@ export class Engine extends EventEmitter {
       const seen = r.params.last_seen && typeof r.params.last_seen === 'object' ? (r.params.last_seen as Record<string, number>) : {}
       this.marks.set(r.id, new Map(Object.entries(seen).map(([item, at]) => [item, { n: 0, at: Number(at) }])))
     }
+  }
+
+  /** What the engine reads from: egdb-client's cache, which holds everything and follows the change feed. */
+  get egdb(): Egdb {
+    const egdb = this.store.egdb
+    if (!egdb) throw new Error('This engine has no egdb to read from: give it a store loaded from egdb (loadStore).')
+    return egdb
   }
 
   type(name: string): ItemType {
@@ -375,13 +383,7 @@ export class Engine extends EventEmitter {
    * on (a walk along `owns` links, through bots). Anyone else's, or nobody's, run only when pressed.
    */
   runnableScripts(): Set<string> {
-    // egdb's walk along `owns`, into bots only (and the person it starts from); an ended bot's are not run.
-    const rows = walk(this.graph(), this.me(), { follow: ['owns'], descend: { in: { key: 'type', values: ['user', 'bot'] } } })
-    const live = (id: string) => {
-      const r = this.row(id)
-      return !!r && !this.ended(r)
-    }
-    return new Set(rows.filter((r) => r.values?.type === 'script' && r.path.every(live)).map((r) => r.id))
+    return runnableScripts(this.egdb.view(), this.me())
   }
 
   /** The store as egdb's walk reads it (shared/walk.ts): each item's values, and where its `notes` and `owns` links go. */

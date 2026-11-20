@@ -34,6 +34,11 @@ export function placeOf(view: EntityView, id: string): { parent: string; via: 'n
 export const others = (view: EntityView, id: string, pair: LinkPair) =>
   (view.get(id)?.links[key(pair)] ?? []).map((l) => (pair[1] === 'outbound' ? l.destination : l.source))
 
+/** Whether an item other than a topic is closed (`open: false`): it never runs, and lists leave it out. A topic's `open` is only a checkbox. */
+export function ended(values: Record<string, unknown> | undefined): boolean {
+  return !!values && values.type !== 'topic' && values.open === false
+}
+
 /** One line saying what an item is: a topic's text; anything else its title or name, as its type's `describe` mostly does. */
 export function describe(type: string, p: Record<string, unknown>): string {
   if (type === 'topic') return String(p.text ?? '')

@@ -12,6 +12,7 @@ import { handlers } from '../src/backend/api.ts'
 import { Changes, handler, listen, startPhone, tokenMatches } from '../src/backend/http.ts'
 import { Admin } from '../src/engine/admin.ts'
 import { Engine } from '../src/engine/engine.ts'
+import { egdbStore, haveEgdb, stopEgdbStores } from './egdbStore.mts'
 import type { Mcp } from '../src/engine/mcp.ts'
 import { encodeQr } from '../src/renderer/src/helpers/qr.ts'
 import { Cache, withOptimism } from '../src/renderer/src/state/cache.ts'
@@ -47,7 +48,11 @@ const exec = async (cmd: string, args: string[]) => {
   }
   throw new Error(`no ${cmd}`)
 }
-const engine = new Engine({ exec, dataDir: dir })
+if (!haveEgdb()) {
+  console.log('phone: skipped (no egdb-server binary: npm run egdb:build)')
+  process.exit(0)
+}
+const engine = new Engine({ exec, dataDir: dir, store: (await egdbStore()).store })
 await engine.signIn('human')
 const admin = new Admin(engine, {} as Mcp)
 const source = join(dir, 'tasks.sqlite')
@@ -388,5 +393,6 @@ if (qrencode) {
 phone.close()
 desk.close()
 changes.close()
+await stopEgdbStores()
 console.log('phone: ok')
 process.exit(0)

@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import { Admin } from '../src/engine/admin.ts'
 import { Engine } from '../src/engine/engine.ts'
+import { egdbStore, haveEgdb, stopEgdbStores } from './egdbStore.mts'
 
 const calls: string[][] = []
 const exec = async (cmd: string, args: string[]) => {
@@ -16,7 +17,11 @@ const exec = async (cmd: string, args: string[]) => {
   if (args[0] === 'api') return JSON.stringify({ path: args.at(-1) })
   return '{}'
 }
-const engine = new Engine({ exec, now: () => 1_800_000_000_000, dataDir: '/tmp' })
+if (!haveEgdb()) {
+  console.log('github: skipped (no egdb-server binary: npm run egdb:build)')
+  process.exit(0)
+}
+const engine = new Engine({ exec, now: () => 1_800_000_000_000, dataDir: '/tmp', store: (await egdbStore()).store })
 await engine.signIn('alex')
 const admin = new Admin(engine, { operator: () => ({ url: '', error: null }) } as never)
 const bot = { engine, author: 'bot' as const, actor: 'bot', itemId: null, runId: null }
@@ -52,4 +57,5 @@ assert.deepEqual(calls.slice(-2).map((c) => c.slice(0, 3)), [['pr', 'ready', '8'
 admin.setIntegrationValue('github', 'default_repo', null)
 assert.equal((await admin.integrations()).registered[0].setup[0].set, false)
 
+await stopEgdbStores()
 console.log('github: ok')

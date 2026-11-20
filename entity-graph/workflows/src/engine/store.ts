@@ -26,7 +26,7 @@
 // What only the running app needs (when a script is next due, its last error)
 // is held in memory and not written.
 
-import type { Op, Value } from 'egdb-client'
+import type { Egdb, Op, Value } from 'egdb-client'
 import type { LogEntry, LogQuery } from '../shared/types'
 import { legacyValues } from '../shared/legacy'
 
@@ -109,6 +109,8 @@ export interface Undone {
 
 /** Where the store's changes go to last: ops, as written by `author` at `at`. */
 export interface Sink {
+  /** egdb-client's cache the writes go through: it holds everything, and the engine reads from it. */
+  readonly egdb: Egdb
   /** Answers where they landed, once they have; null when no one batch is them alone (joined, or split up). */
   write(ops: Op[], author: string, at: number, alone?: boolean): Promise<Landed | null>
   /** Takes `author`'s newest batch off egdb, if it starts at `seq`, and reads back what it touched. */
@@ -187,6 +189,11 @@ export class Store {
     /** What the app's own writes (settings) are written as. */
     private now: () => number = Date.now,
   ) {}
+
+  /** egdb-client's cache the store writes through, which the engine reads from; null in a store with no egdb. */
+  get egdb(): Egdb | null {
+    return this.sink?.egdb ?? null
+  }
 
   private out(ops: Op[], author: string, at: number): void {
     if (!ops.length) return
