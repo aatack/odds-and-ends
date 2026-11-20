@@ -11,6 +11,7 @@ import { FINDER_SECTIONS, SECTIONS, type Recent, type SectionId } from './sectio
 import { api } from './useWorkflows'
 import { everyone } from './people'
 import { OverviewContext } from './status'
+import { useFinderItems, useItemsOf } from './state/items'
 import { Marked } from './components/ui/Marked'
 import { searchFocusAtom, viewsAtom } from './views'
 
@@ -97,39 +98,20 @@ export function ItemsList(props: {
   const [text, setText] = useState('')
   const [at, setAt] = useState(0)
   const [expanded, setExpanded] = useState<string[]>([])
-  // What is pinned to whoever the finder is for, and what was assigned to them lately: read from the store (the latter
-  // from its history), again as anything changes.
-  const [extra, setExtra] = useState<{ pinned: Item[]; unassigned: Item[] }>({ pinned: [], unassigned: [] })
+  // What is pinned to whoever the finder is for, and what was assigned to them lately: read from egdb (the latter from
+  // its log), and kept up to date as it changes.
   const who = given.who?.length ? given.who : [given.me]
-  const whoKey = who.join(',')
   const wantsExtra = sections.includes('pinned') || sections.includes('unassigned')
-  useEffect(() => {
-    if (!wantsExtra) return setExtra({ pinned: [], unassigned: [] })
-    let live = true
-    void api()
-      .finder(whoKey.split(','))
-      .then((got) => live && setExtra(got), () => live && setExtra({ pinned: [], unassigned: [] }))
-    return () => {
-      live = false
-    }
-  }, [whoKey, wantsExtra, items])
+  const viewer = overview?.me.id || given.me
+  const extra = useFinderItems(who, viewer, overview, wantsExtra)
   // History: what Back goes through (the views of items below the one on screen), the nearest first, each once; never
-  // what Forward would bring back. Read from the store, again as anything changes.
+  // what Forward would bring back. Read from egdb.
   const views = useAtomValue(viewsAtom)
-  const historyKey = sections.includes('history')
-    ? [...new Set(views.slice(0, -1).reverse().flatMap((v) => ('id' in v && v.id ? [v.id] : [])))].join(',')
-    : ''
-  const [history, setHistory] = useState<Item[]>([])
-  useEffect(() => {
-    if (!historyKey) return setHistory([])
-    let live = true
-    void api()
-      .items(historyKey.split(','))
-      .then((got) => live && setHistory(got), () => live && setHistory([]))
-    return () => {
-      live = false
-    }
-  }, [historyKey, items])
+  const historyIds = useMemo(
+    () => (sections.includes('history') ? [...new Set(views.slice(0, -1).reverse().flatMap((v) => ('id' in v && v.id ? [v.id] : [])))] : []),
+    [sections, views],
+  )
+  const history = useItemsOf(historyIds, viewer, overview)
   const recent = useMemo(() => ({ ...given, ...extra, history }), [given, extra, history])
   // The + of a link section: which link is being made, once something is picked.
   const [adding, setAdding] = useState<SectionId | null>(null)

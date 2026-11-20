@@ -1,11 +1,13 @@
-import { groupKey, type Follow } from 'egdb-client'
-import { useEgdb, useWalk } from 'egdb-client/react'
+import { groupKey, type LinkPair } from 'egdb-client'
+import { useEgdb, useEntity } from 'egdb-client/react'
 import { useAtom } from 'jotai'
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import type { Catalog, WorkflowsAPI } from '../../shared/types'
 import { browserApi, inBrowser } from './phone'
 import { Cache, withOptimism } from './state/cache'
 import { useItemDetail } from './state/detail'
+import { useItemsOf } from './state/items'
+import { loadItems } from '../../shared/reads'
 import { GROUPS, others } from '../../shared/model'
 import { forwardAtom, HISTORY_LIMIT, sameView, VIEWED_LATELY_MS, viewedAtAtom, viewedAtom, viewsAtom, type View } from './views'
 
@@ -28,8 +30,8 @@ export const api = (): WorkflowsAPI => (wrapped ??= withOptimism(rawApi(), cache
 
 const CATALOG_KEY = 'workflows.catalog'
 
-/** The walk Next reads: from a person, along `assignees` links backwards, to what is assigned to them. */
-const ASSIGNED: Follow = { user: [['assignees', 'inbound', null]] }
+/** What Next reads of the person signed in: what is assigned to them (`assignees` links into them). */
+const ASSIGNED: LinkPair[] = [['assignees', 'inbound']]
 
 /** Everything the app shows, kept in step with the main process. */
 export function useWorkflows() {
@@ -127,44 +129,41 @@ export function useWorkflows() {
     return Object.fromEntries(Object.entries(viewedAt).filter(([, at]) => at > since))
   }, [viewedAt])
 
-  // What is assigned to the person signed in, as the window's egdb has it: kept loaded, and up to date by its change feed.
-  // The person signed in, known before the overview is.
+  // What is assigned to the person signed in, as the window's egdb has it: kept loaded (their `assignees` links, and
+  // those items as the lists read them), and up to date by its change feed. The person signed in, known before the overview is.
   const me = egdb.author
-  const assigned = useWalk({ root: [me], follow: ASSIGNED, limit: 1000 })
+  const mine = useEntity(me, ASSIGNED)
+  const assignedIds = useMemo(() => (mine.links[groupKey('assignees', 'inbound')] ?? []).map((l) => l.source), [mine])
+  useItemsOf(assignedIds, me, shown.overview)
 
   /**
    * Next: the next item assigned to the human that they have not looked at in the last half hour, or that someone else
    * has changed since they did (as a bot passes over what it ran on lately), never the one on screen. None, and the list says nothing needs them.
-   * It is the first of a walk from them along `assignees` links, the last given first, read from the window's cache, so
-   * it opens at once; the backend is asked only while that walk is not loaded yet.
+   * The last given first, read from the window's egdb (loaded first, if it isn't yet), so it opens at once.
    */
   const next = useCallback(async () => {
     const viewed = viewedLately()
-    let id: string | null
-    if (assigned.atEnd && !assigned.loading) {
-      const view = egdb.view()
-      const items = new Map(overview.items.map((i) => [i.id, i]))
-      // Changed by someone else since it was viewed here: given again, or something said in it, by anyone but me.
-      const changed = (id: string, given: { author: string; timestamp: number } | null) =>
-        (!!given && given.author !== me && given.timestamp > viewed[id]) ||
-        others(view, id, ['comments', 'outbound']).some((c) => {
-          const made = view.get(c)?.set?.type
-          return !!made && made.author !== me && made.timestamp > viewed[id]
-        })
-      const mine = view.get(me)?.links[groupKey('assignees', 'inbound')] ?? []
-      const rows = assigned.rows.filter((r) => r.depth === 1).reverse()
-      id =
-        rows.find((r) => {
-          const item = items.get(r.id)
-          // Done, or waiting on something: not their turn. An item the overview does not have yet: open unless it says not.
-          if (item ? !item.withYou : r.values?.open === false) return false
-          if (r.id === selected) return false
-          return !(r.id in viewed) || changed(r.id, mine.find((l) => l.source === r.id)?.event ?? null)
-        })?.id ?? null
-    } else id = await api().next(selected ? [selected] : [], [], viewed)
+    if (!egdb.view().get(me)?.links[groupKey('assignees', 'inbound')]) await egdb.load([me], ASSIGNED)
+    const given = egdb.view().get(me)?.links[groupKey('assignees', 'inbound')] ?? []
+    const items = new Map((await loadItems(egdb, given.map((l) => l.source), me)).map((i) => [i.id, i]))
+    const view = egdb.view()
+    // Changed by someone else since it was viewed here: given again, or something said in it, by anyone but me.
+    const changed = (id: string, by: { author: string; timestamp: number } | null) =>
+      (!!by && by.author !== me && by.timestamp > viewed[id]) ||
+      others(view, id, ['comments', 'outbound']).some((c) => {
+        const made = view.get(c)?.set?.type
+        return !!made && made.author !== me && made.timestamp > viewed[id]
+      })
+    const id =
+      [...given].reverse().find((l) => {
+        // Done, or waiting on something, or not an item: not their turn.
+        if (!items.get(l.source)?.withYou) return false
+        if (l.source === selected) return false
+        return !(l.source in viewed) || changed(l.source, l.event ?? null)
+      })?.source ?? null
     if (id) open({ kind: 'event', id })
     else setEmpty(true)
-  }, [selected, open, viewedLately, assigned, egdb, me, overview.items])
+  }, [selected, open, viewedLately, egdb, me])
 
   // What the finder reads as recent: what was viewed here, and who there is.
   const [viewed, setViewed] = useAtom(viewedAtom)

@@ -5,7 +5,8 @@
 
 import { useEgdb, useEntityView } from 'egdb-client/react'
 import { useEffect, useMemo } from 'react'
-import { detailNeeds, detailOf, inferredDetailOf, infoOf } from '../../../shared/model'
+import { detailNeeds, detailOf, inferredDetailOf, infoOf, others } from '../../../shared/model'
+import { useMadeBy } from './items'
 import type { ItemInfo, ItemInfoDetail, Overview } from '../../../shared/types'
 
 /** What the overview says only the backend knows, laid over an item read from egdb. */
@@ -25,6 +26,8 @@ export function useItemDetail(id: string | null, viewer: string, overview: Overv
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [egdb, needKey])
   const loading = !!id && needs.some((n) => n.ids.includes(id))
+  // Who made it and what is in its chat, and when, which a plain load doesn't bring.
+  useMadeBy(useMemo(() => (id ? [id, ...others(view, id, ['comments', 'outbound'])] : []), [view, id]))
   const detail = useMemo(() => {
     if (!id || loading) return null
     const d = detailOf(view, id, viewer, (i) => withRuntime(infoOf(view, i), overview), overview?.running?.[id] ?? null)

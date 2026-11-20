@@ -40,6 +40,7 @@ import { LinkFocus } from './LinkFocus'
 import { SlackChannels } from './SlackChannels'
 import { api, cache, useWorkflows } from './useWorkflows'
 import { useItemDetail } from './state/detail'
+import { useFinderItems } from './state/items'
 import { opsFor } from './state/ops'
 import { findAtom, findFocusAtom, forwardAtom, menuAtom, previewAtom, renameAtom, searchFocusAtom, viewedAtom, viewsAtom, type View } from './views'
 import { FindLine } from './FindLine'
@@ -331,17 +332,8 @@ function SideNav({ onSignOut, onCloseSource }: { onSignOut: () => void; onCloseS
 function PinnedToMe() {
   const w = useItems()
   const menu = useItemMenu()
-  const [pinned, setPinned] = useState<Item[]>([])
   const me = w.overview.me.id
-  useEffect(() => {
-    let live = true
-    void api()
-      .finder([me])
-      .then((got) => live && setPinned(got.pinned), () => {})
-    return () => {
-      live = false
-    }
-  }, [me, w.overview])
+  const { pinned } = useFinderItems([me], me, w.overview, !!me)
   if (!pinned.length) return null
   const on = w.view?.kind === 'event' ? w.view.id : null
   return (

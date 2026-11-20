@@ -370,29 +370,6 @@ export class Engine extends EventEmitter {
     return this.store.owned(owner).filter((id) => this.row(id) && !this.isClosed(id))
   }
 
-  /**
-   * What the finder reads from the store for whoever it is for (any of `who`): what is pinned to them (their `pins`
-   * links), and what was assigned to them and no longer is, the latest first, at most `limit` (from egdb's history of
-   * `assignees` links: one removed is how an item left them; none in a store with no history, in memory).
-   */
-  async finder(who: string[], limit = 16, viewer = this.me()): Promise<{ pinned: Item[]; unassigned: Item[] }> {
-    const items = (ids: string[]) => ids.flatMap((id) => this.get(id, viewer) ?? [])
-    const pinned = [...new Set(who.flatMap((w) => this.store.pins(w).map((p) => p.id)))]
-    if (!who.length) return { pinned: [], unassigned: [] }
-    // Every item taken off them, the latest taken off first, each once, whether or not it is theirs again since. Not a
-    // topic an older build closed (`open: false` outside a tree of notes): its leftover assignees were taken off it all
-    // at once, by `disownComments`, which is no news.
-    const log = await this.store.log({ entities: who, keys: ['assignees'], limit: 5000 })
-    const ids: string[] = []
-    for (const e of log) {
-      if (ids.length >= limit) break
-      if (e.kind !== 'link' || !e.removed || !e.other || !who.includes(e.other) || ids.includes(e.entity)) continue
-      const r = this.row(e.entity)
-      if (r && !(r.type === 'topic' && r.params.open === false && r.via !== 'notes')) ids.push(e.entity)
-    }
-    return { pinned: items(pinned), unassigned: items(ids) }
-  }
-
   /** The open scripts an item type owns: offered in the right pane of every item of that type. */
   typeScripts(type: string): ItemInfo[] {
     return this.store.owned(type).flatMap((id) => {

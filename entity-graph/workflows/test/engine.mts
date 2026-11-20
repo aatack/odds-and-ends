@@ -21,6 +21,7 @@ import { ASK, BotRunner, isOffline, limitedUntil, MAX_BOTS, promptFor, type Spaw
 import { cardText, focusText, pillText } from '../src/engine/views.ts'
 import type { ItemInfo } from '../src/shared/types.ts'
 import { walk } from '../src/shared/walk.ts'
+import { others } from '../src/shared/model.ts'
 import { egdbStore, haveEgdb, stopEgdbStores } from './egdbStore.mts'
 
 /** An item and what is in its notes, each once, depth first: by egdb's walk, as the window reads a tree. */
@@ -613,11 +614,11 @@ await engine.close(loose)
   assert.equal(engine.info('https://example.com/made')!.type, 'link', 'an id no item has is made the item it looks like')
 }
 
-// What is pinned to someone shows in their finder (finder: pinned).
+// What is pinned to someone shows in their finder (state/items useFinderItems: their `pins` links).
 {
   const t = (await engine.create('Pinned to me'))!
   await engine.pin(engine.me(), [t])
-  assert.deepEqual((await engine.finder([engine.me()])).pinned.map((i) => i.id), [t])
+  assert.deepEqual(others(engine.egdb.view(), engine.me(), ['pins', 'outbound']), [t])
   await engine.pin(engine.me(), [t], false)
   await engine.close(t)
 }

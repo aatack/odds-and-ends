@@ -12,7 +12,7 @@ import { EgdbClient, groupKey, type Op } from 'egdb-client'
 import { newEgdb } from '../src/renderer/src/egdb.ts'
 import { Cache, withOptimism } from '../src/renderer/src/state/cache.ts'
 import { opsFor, pasteThrough } from '../src/renderer/src/state/ops.ts'
-import { loadDetail } from '../src/shared/reads.ts'
+import { loadDetail, loadItems, unassignedFrom, unassignedLog } from '../src/shared/reads.ts'
 import { httpApi, TOKEN_KEY } from '../src/renderer/src/transport.ts'
 import { PHONE_REFUSED } from '../src/backend/http.ts'
 import { API_METHODS, type WorkflowsAPI } from '../src/shared/types.ts'
@@ -78,7 +78,8 @@ const file = join(dir, 'round-trip.egdb')
   await engine.assign(back, 'alex', false, 'alex')
   await engine.assign(back, 'alex', true, 'alex')
   const still = (await engine.create('Still yours', { actor: 'alex' }))!
-  const unassigned = (await engine.finder(['alex'])).unassigned.map((i) => i.id)
+  await store.flush()
+  const unassigned = unassignedFrom((await sink.egdb.client.log(sink.egdb.branch, unassignedLog(['alex']))).events, ['alex'], 16)
   assert.deepEqual(unassigned.slice(0, 2), [back, was], 'the latest taken off first, even if given back since')
   assert.ok(!unassigned.includes(still), 'not what was never taken off')
   engine.settings.set('mcp.port', 1234)
@@ -279,6 +280,8 @@ const file = join(dir, 'round-trip.egdb')
     if (out.error) throw new Error(out.error)
     return out.result
   }
+  // What egdb holds, read afresh (a new cache through the same call, as the lists read items: shared/reads loadItems).
+  const stored = (ids: string[]) => loadItems(newEgdb(() => ({ egdb: (route: string, body: unknown) => call('egdb', route, body) }) as unknown as WorkflowsAPI, 'tester'), ids, 'tester')
   assert.equal((await fetch(`${info.url}/rpc/overview`, { method: 'POST' })).status, 401)
   const changes: string[] = []
   const events = await fetch(`${info.url}/events`, { headers: { authorization: `Bearer ${info.token}` } })
@@ -344,12 +347,12 @@ const file = join(dir, 'round-trip.egdb')
     const note = '7f1c8a52-1111-4b6e-9a0a-000000000002'
     await win.write([{ set: { entity: note, key: 'type', value: 'topic' } }, { set: { entity: note, key: 'text', value: 'A note' } }, { link: { source: raw, destination: note, link_type: 'notes', sort: 'timestamp' } }])
     assert.equal(win.view().get(note)?.values?.text, 'A note', 'a write is read back once answered')
-    const made = (await call('items', [note])) as { owner: string | null; assignees?: string[] }[]
+    const made = await stored([note])
     assert.deepEqual([made[0]?.owner, made[0]?.assignees], [null, []], 'a note made by a write is bare: nobody owns it or has it')
 
     // Undo and redo (Ctrl+Z, Ctrl+Shift+Z): shown at once, then egdb takes the change off and the engine reads it back.
     type Info = { id: string; parentId: string | null; title: string }
-    const item = async (x: string) => ((await call('items', [x])) as Info[])[0]
+    const item = async (x: string) => ((await stored([x])) as Info[])[0]
     const text = (x: string) => win.view().get(x)?.values?.text
     let undone = win.undo()
     assert.equal(win.view().get(note)?.values?.type, undefined, 'an undone note goes at once')
@@ -462,7 +465,7 @@ const file = join(dir, 'round-trip.egdb')
     assert.equal(await pasteThrough(win, { into: task }, { text: url }, keep), url)
     assert.deepEqual((await detail(task)).item.children.map((c) => c.id), [url], 'a paste is in the chat')
     assert.ok(await win.undo())
-    assert.equal(((await call('items', [url])) as unknown[]).length, 0, 'an undone paste is gone')
+    assert.equal((await stored([url])).length, 0, 'an undone paste is gone')
     // Pasted again where it sits already elsewhere: said there, as a topic of the address.
     await pasteThrough(win, { into: id }, { text: url }, keep)
     const said = await pasteThrough(win, { into: task }, { text: url }, keep)

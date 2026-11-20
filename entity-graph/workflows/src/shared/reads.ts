@@ -2,9 +2,9 @@
 // functions (`load`, `preloadWalk`), then works it out from the cache with egdb's walk and the shared model. For the
 // window (its `Egdb`) and the backend alike.
 
-import { computeWindow, pathKey, WILDCARD, type Egdb, type EntityView, type EventRef, type WalkQuery } from 'egdb-client'
-import type { ItemInfo, ItemInfoDetail } from './types'
-import { detailNeeds, detailOf, ended, GROUPS, inferredDetailOf, infoOf, key, others } from './model'
+import { computeWindow, pathKey, WILDCARD, type Change, type LogFilter, type Egdb, type EntityView, type EventRef, type WalkQuery } from 'egdb-client'
+import type { Item, ItemInfo, ItemInfoDetail } from './types'
+import { detailNeeds, detailOf, ended, GROUPS, inferredDetailOf, infoOf, itemNeeds, itemOf, key, others } from './model'
 
 /** The walk down a tree of notes: `notes` links out of any item. */
 export const NOTES_FOLLOW = { [WILDCARD]: [['notes', 'outbound', null]] } as const
@@ -96,3 +96,31 @@ export async function loadDetail(egdb: Egdb, id: string, viewer: string): Promis
   }
   return detailOf(egdb.view(), id, viewer) ?? inferredDetailOf(id)
 }
+
+/** Items as the lists read them (the shared model's `itemOf`), loaded into the cache first (`itemNeeds`); those that aren't items are left out. */
+export async function loadItems(egdb: Egdb, ids: readonly string[], viewer: string): Promise<Item[]> {
+  for (let round = 0; round < 5; round++) {
+    const needs = itemNeeds(egdb.view(), ids)
+    if (!needs.length) break
+    await egdb.load(needs, GROUPS)
+  }
+  const view = egdb.view()
+  return ids.flatMap((id) => itemOf(view, id, viewer) ?? [])
+}
+
+/**
+ * The items taken off any of `who` (an `assignees` link to them removed), the latest taken off first, each once, at most
+ * `limit`, from egdb's log of those links (`Change`s, newest first). Whether or not they have it again since.
+ */
+export function unassignedFrom(events: readonly Change[], who: readonly string[], limit: number): string[] {
+  const ids: string[] = []
+  for (const e of events) {
+    if (ids.length >= limit) break
+    if (e.kind !== 'link' || e.sort !== null || e.link_type !== 'assignees' || !who.includes(e.destination) || ids.includes(e.source)) continue
+    ids.push(e.source)
+  }
+  return ids
+}
+
+/** egdb's log read `unassignedFrom` reads: the removed `assignees` links into any of `who`. */
+export const unassignedLog = (who: readonly string[]): LogFilter => ({ entities: [...who], keys: ['assignees'], kind: 'links', removed: true, limit: 5000 })

@@ -388,8 +388,6 @@ export interface PhoneView {
 export interface WorkflowsAPI {
   overview: () => Promise<Overview>
   catalog: () => Promise<Catalog>
-  /** The item most recently touched that needs the human, those in `later` after the rest; or null. */
-  next: (skip: string[], later?: string[], viewed?: Record<string, number>) => Promise<string | null>
   /** An item as egdb holds it: its values and links. */
   inspect: (id: string) => Promise<Inspection>
   /** A new item, in `parentId` or in none. */
@@ -451,10 +449,6 @@ export interface WorkflowsAPI {
   newNotes: (title: string, pinTo: string | null) => Promise<string>
   /** Sets an item's type to the one it looks like (or makes an id no item has into it): the debug view's correction. */
   setInferredType: (itemId: string) => Promise<void>
-  /** What the finder reads from the store for any of `who`: what is pinned to them, and what was assigned to them and no longer is (the latest first). */
-  finder: (who: string[]) => Promise<{ pinned: Item[]; unassigned: Item[] }>
-  /** Items by id, in that order, leaving out ids no item has: the History view's rows. */
-  items: (ids: string[]) => Promise<Item[]>
   /** Gives an item to an owner (a username or a bot), or to nobody (null). */
   setOwner: (itemId: string, owner: string | null) => Promise<void>
   /** The open scripts an item type owns (`set_owner` to the type's name): the Types page's, and every item of it offers them. */
@@ -570,7 +564,7 @@ export interface LogEntry {
 
 /** WorkflowsAPI's calls (all but the subscriptions), by name: each goes to the backend as it is. */
 export const API_METHODS = [
-  'overview', 'inspect', 'catalog', 'next', 'create', 'send', 'cancel', 'runNow', 'close', 'reopen', 'write', 'egdb', 'addItems', 'uploadFile', 'paste', 'keepFile', 'fileData', 'fileText', 'saveFileText', 'runTool', 'pin', 'setValue', 'setOpen', 'moveItem', 'newNotes', 'setInferredType', 'finder', 'items', 'setOwner', 'editLog',
+  'overview', 'inspect', 'catalog', 'create', 'send', 'cancel', 'runNow', 'close', 'reopen', 'write', 'egdb', 'addItems', 'uploadFile', 'paste', 'keepFile', 'fileData', 'fileText', 'saveFileText', 'runTool', 'pin', 'setValue', 'setOpen', 'moveItem', 'newNotes', 'setInferredType', 'setOwner', 'editLog',
   'typeScripts', 'rename', 'saveBot', 'deleteBot',
   'assign', 'wakeBot', 'users', 'saveUser', 'signIn', 'integrations', 'addSlack', 'removeSlack', 'setIntegrationValue', 'clearSlackCache', 'trustBotFolders', 'slackView', 'slackConversations', 'setDeepgramKey', 'deepgramKey', 'hasDeepgram', 'mcp', 'regenerateMcpToken', 'setMcpPort',
   'source', 'phone', 'setPhoneTailnet', 'setPhonePort', 'setPhoneTailnetPort', 'regeneratePhoneToken',
