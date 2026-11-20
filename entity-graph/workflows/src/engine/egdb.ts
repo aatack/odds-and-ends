@@ -7,7 +7,7 @@ import type { LogEntry, LogQuery } from '../shared/types'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { Egdb, EgdbClient, groupKey, UNDO_WINDOW_MS, viewOf, type EntityRecord, type EntityView, type LinkPair, type Op, type WriteResult } from 'egdb-client'
+import { Egdb, EgdbClient, groupKey, UNDO_WINDOW_MS, type EntityRecord, type EntityView, type LinkPair, type Op, type WriteResult } from 'egdb-client'
 import { legacyValues } from '../shared/legacy'
 import { ITEM_TYPES } from './itemTypes'
 import { ROOT, type Inspection, type Landed, type LinkView, type Via } from './store'
@@ -39,17 +39,18 @@ export const LOADED_GROUPS = [
   ['assigned_to', 'outbound'],
 ] as const satisfies readonly LinkPair[]
 
-/** Writes held while a `batch` runs: each its ops, author and time. */
-interface Held {
+/** A write made while a `batch` runs: its ops and author, and what egdb answers for the write it was joined into. */
+interface Put {
   ops: Op[]
   author: string
-  at: number
+  sent: Promise<WriteResult | null>
 }
 
 /**
  * The engine's way to the store: egdb-client's `Egdb` (its cache, which shows each write at once, then the server). It
- * reads it (`view`) and writes it as ops (`put`), sent in order (`ordered`), a big one split (`maxBytes`). A write that
- * fails is sent again, after a while, until it lands; an op too big for egdb on its own is left out, and said so.
+ * reads it (`view`) and writes it as ops (`put`), sent in order (`ordered`), a big one split (`maxBytes`), and what a
+ * `batch` writes together (egdb's `batch`). A write that fails is sent again, after a while, until it lands; an op too
+ * big for egdb on its own is left out, and said so.
  */
 export class EgdbSink {
   /** Writes not landed yet, retries included. */
@@ -63,10 +64,8 @@ export class EgdbSink {
   /** The batches written lately (undo's window), by their first seq: their ops, so an undo knows what it touched. */
   private recent = new Map<number, { ops: Op[]; author: string; wrote: number }>()
 
-  /** Writes held back while a `batch` runs, so that they land together. */
-  private held: Held[] | null = null
-  /** The view with the held writes on it, while they are what they were when it was made. */
-  private overlay: { base: EntityView; n: number; view: EntityView } | null = null
+  /** While a `batch` runs: what it has written, so that it knows where each joined write lands. */
+  private puts: Put[] | null = null
   /** While `landing` runs: where each of its writes will have landed. */
   private landings: Promise<Landed | null>[] | null = null
 
@@ -77,56 +76,37 @@ export class EgdbSink {
     readonly settings: ReadonlyMap<string, unknown> = new Map(),
   ) {}
 
-  /**
-   * The store as the engine reads it: egdb's cache, with the writes a `batch` holds on it (as egdb shows a pending
-   * write), so what a batch wrote is read back within it. (To go once egdb-client's `Egdb` holds a batch itself.)
-   */
+  /** The store as the engine reads it: egdb's cache, with what is written and not landed yet (a running `batch`'s too). */
   view(): EntityView {
-    const base = this.egdb.view()
-    const held = this.held
-    if (!held?.length) return base
-    if (this.overlay?.base === base && this.overlay.n === held.length) return this.overlay.view
-    const pending = held.map((h, i) => ({ id: -1 - i, ops: h.ops, timestamp: h.at, author: h.author, branch: this.egdb.branch }))
-    // viewOf reads its base by `get` only.
-    const view = viewOf({ base: base as unknown as ReadonlyMap<string, EntityRecord>, pending })
-    this.overlay = { base, n: held.length, view }
-    return view
+    return this.egdb.view()
   }
 
-  /** The entities a running `batch` has written so far: what egdb's `findLoaded` can't see yet. */
-  heldEntities(): string[] {
-    return [...new Set((this.held ?? []).flatMap((h) => h.ops.flatMap((o) => ('set' in o ? [o.set.entity] : []))))]
-  }
-
-  /** Writes ops as `author` at `at`: at once, or with the rest of the `batch` running. */
+  /** Writes ops as `author` at `at`: with the rest of the `batch` running, or else as a batch of its own. */
   put(ops: Op[], author: string, at: number): void {
-    if (!ops.length) return
-    if (this.held) this.held.push({ ops, author, at })
-    else this.toEgdb(ops, author, at)
+    const kept = this.fitting(ops)
+    if (!kept.length) return
+    if (!this.puts) return void this.batch(() => this.put(kept, author, at))
+    this.puts.push({ ops: kept, author, sent: this.send(kept, author, at) })
   }
 
-  private toEgdb(ops: Op[], author: string, at: number): void {
-    const landed = this.write(ops, author, at)
-    this.landings?.push(landed)
-  }
-
-  /** Runs `fn`, writing what it wrote together: what one author wrote in a row goes as one batch (at the first's time), so an undo takes it off whole. */
+  /**
+   * Runs `fn`, writing what it wrote together (egdb's `batch`): what one author wrote in a row goes as one write (at the
+   * first's time), so an undo takes it off whole. What it writes reads back at once, within it too.
+   */
   batch<T>(fn: () => T): T {
-    if (this.held) return fn()
-    this.held = []
+    if (this.puts) return fn()
+    const puts: Put[] = (this.puts = [])
     try {
-      return fn()
+      return this.egdb.batch(fn)
     } finally {
-      const held = this.held
-      this.held = null
-      this.overlay = null
-      const out: Held[] = []
-      for (const h of held) {
-        const last = out.at(-1)
-        if (last && last.author === h.author) last.ops = [...last.ops, ...h.ops]
-        else out.push({ ...h })
+      this.puts = null
+      const runs: Put[][] = []
+      for (const p of puts) {
+        const last = runs.at(-1)
+        if (last && last[0].author === p.author) last.push(p)
+        else runs.push([p])
       }
-      for (const h of out) this.toEgdb(h.ops, h.author, h.at)
+      for (const run of runs) this.landed(run)
     }
   }
 
@@ -148,27 +128,45 @@ export class EgdbSink {
     return { value, landed }
   }
 
-  /** Sends ops to egdb as they are; `put` is the engine's way. */
-  write(inOps: Op[], author: string, at: number): Promise<Landed | null> {
-    const ops = inOps.filter((o) => {
+  /** Sends ops to egdb as they are, as a batch of their own (or with the `batch` running); `put` is the engine's way. */
+  write(ops: Op[], author: string, at: number): Promise<Landed | null> {
+    const kept = this.fitting(ops)
+    if (!kept.length) return Promise.resolve(null)
+    if (this.puts) {
+      this.put(kept, author, at)
+      return this.puts.at(-1)!.sent.then(() => null)
+    }
+    const { landed } = this.landing(() => this.put(kept, author, at))
+    return landed
+  }
+
+  /** The ops egdb can take: one too big on its own is left out, and said so. */
+  private fitting(ops: Op[]): Op[] {
+    return ops.filter((o) => {
       const bytes = Buffer.byteLength(JSON.stringify(o))
       if (bytes <= MAX_OP_BYTES) return true
       this.onError(`Left out an op too big for egdb (${bytes} bytes): ${JSON.stringify(o).slice(0, 200)}`)
       return false
     })
-    if (!ops.length) return Promise.resolve(null)
+  }
+
+  /** Where a run of one author's writes, joined into one by egdb's `batch`, lands: kept for undo, and told to `landing`. */
+  private landed(run: Put[]): void {
+    const ops = run.flatMap((p) => p.ops)
     // Split into several batches: no one batch is it, so an undo can't name it.
     const split = Buffer.byteLength(JSON.stringify(ops)) > MAX_BYTES
-    const sent = this.send(ops, author, at)
-    this.tail = sent.then((wrote) => (this.landedSeq = Math.max(this.landedSeq, wrote?.last_seq ?? 0)))
-    const landed = sent.then((wrote) => {
-      if (!wrote || wrote.first_seq > wrote.last_seq || split) return null
-      this.remember(wrote.first_seq, ops, author)
-      return { first: wrote.first_seq, last: wrote.last_seq, timestamp: wrote.timestamp }
+    const all = Promise.all(run.map((p) => p.sent))
+    this.tail = all.then((wrote) => (this.landedSeq = Math.max(this.landedSeq, ...wrote.map((w) => w?.last_seq ?? 0))))
+    const landed = all.then((wrote) => {
+      const w = wrote[0]
+      // Each part went as the one joined write, unless one failed and was sent again on its own.
+      if (!w || w.first_seq > w.last_seq || split || wrote.some((x) => x?.first_seq !== w.first_seq)) return null
+      this.remember(w.first_seq, ops, run[0].author)
+      return { first: w.first_seq, last: w.last_seq, timestamp: w.timestamp }
     })
     this.pending.add(landed)
     void landed.finally(() => this.pending.delete(landed))
-    return landed
+    this.landings?.push(landed)
   }
 
   private async send(ops: Op[], author: string, at: number): Promise<WriteResult | null> {

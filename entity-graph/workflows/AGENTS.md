@@ -190,16 +190,13 @@ When in doubt, remove the check and handle the bad value where it is read.
 - **A tree** (notes, ownership, anything along links) is egdb's walk: `useWalk` in a component; `computeWindow` over
   the cache (`egdb.view()`, loaded with `preloadWalk`) outside one; `shared/walk.ts` over the engine's data in the
   backend. Never recurse over links by hand.
-- **In the backend**, the engine reads only `EgdbSink.view()` (egdb's cache, with what a running `batch` holds) and
+- **In the backend**, the engine reads only `EgdbSink.view()` (egdb's cache, with its pending writes: a running `batch`'s too, egdb's `batch`) and
   `egdb.findLoaded`, through the shared model (`infoOf`, `others`, `placeOf`) and shared/reads.ts; it writes only egdb
   ops (`EgdbSink.put`, in the engine's `put*` helpers). It keeps no item of its own: what it holds in memory is only
   what egdb doesn't (marks, runs going, a script's run count and last error).
 - **Missing in egdb?** Add it to egdb (ask Chromie, who builds it) rather than working around it here: the `*` follow
   key and `includeAncestors` came about this way.
 - **Known exceptions, to remove, not to copy:**
-  - A `batch`'s held writes are laid over the cache by the backend itself (`EgdbSink.view`, with egdb-client's
-    `viewOf`), and `ofType` adds the entities they made (`heldEntities`), since `findLoaded` can't see them. This goes
-    once egdb-client's `Egdb` holds a batch itself (asked of Chromie).
   - The window reads everything it shows of items from egdb's hooks and reads: the lists (`useListed`: `useFind`
     with shared/reads.ts `LISTED`), an item's details, the notes view, the finder, History, Next, the item menu,
     pills and "copy as text". Only the backend's `overview` remains, for what egdb doesn't hold: who is signed in,

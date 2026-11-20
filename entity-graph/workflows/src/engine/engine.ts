@@ -215,16 +215,15 @@ export class Engine extends EventEmitter {
     return this.db.egdb
   }
 
-  /** The store as the engine reads it now: egdb's cache, with what the batch running has written (`EgdbSink.view`). */
+  /** The store as the engine reads it now: egdb's cache, with what is written and not landed yet (the batch running's too). */
   private cached(): EntityView {
     return this.db.view()
   }
 
-  /** The ids of a type's items, from egdb's cache, with those the batch running has made. */
+  /** The ids of a type's items, from egdb's cache (with what the batch running has made: egdb's pending writes). */
   private ofType(type: string): string[] {
     const view = this.cached()
-    const held = this.db.heldEntities().filter((id) => view.get(id)?.values?.type === type)
-    return [...new Set([...ofType(this.egdb, type).filter((id) => view.get(id)?.values?.type === type), ...held])]
+    return ofType(this.egdb, type).filter((id) => view.get(id)?.values?.type === type)
   }
 
   type(name: string): ItemType {
