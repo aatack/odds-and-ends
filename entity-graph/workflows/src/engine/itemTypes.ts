@@ -3,6 +3,7 @@
 
 import { z } from 'zod'
 import type { ItemType } from './integrations'
+import { KINDS } from '../shared/kinds'
 import { slackChannelParams, slackMessageParams } from './slack'
 
 
@@ -37,8 +38,7 @@ export const topic: ItemType = {
       .describe('Who has it from the start: people by username, bots by name or id. Not kept in its values: they are links.'),
   },
   data: '—',
-  blocking: false,
-  describe: (p) => String(p.text ?? ''),
+  ...KINDS.topic,
 }
 
 /**
@@ -94,9 +94,7 @@ export const script: ItemType = {
     cycle_minutes: z.number().min(0).optional().describe('How long before it runs on a topic again that it still holds: 30 if left out.'),
   },
   data: 'none: it runs till a person cancels it (older scripts may have { result, runs, logs } or { error }, from when they could end)',
-  blocking: true,
-  describe: (p) => String(p.name ?? p.description ?? 'Script'),
-  said: (p, d) => (d.error ? `The script failed: ${d.error}` : `${p.name ?? p.description ?? 'Script'}: done`),
+  ...KINDS.script,
 }
 
 export const bot: ItemType = {
@@ -115,8 +113,7 @@ export const bot: ItemType = {
     session_id: z.string().optional().describe("Its Claude session, set by the app once it first runs. Don't set it."),
   },
   data: '{ cancelled: true }, once deleted',
-  blocking: true,
-  describe: (p) => String(p.name ?? 'Bot'),
+  ...KINDS.bot,
 }
 
 export const user: ItemType = {
@@ -129,8 +126,7 @@ export const user: ItemType = {
     name: z.string().optional().describe('What they are called, if not their username.'),
   },
   data: '{ cancelled: true }, once removed',
-  blocking: true,
-  describe: (p) => String(p.name || p.username || 'Person'),
+  ...KINDS.user,
 }
 
 
@@ -146,8 +142,7 @@ export const githubPr: ItemType = {
     title: z.string().optional().describe('Its title, if known.'),
   },
   data: '—',
-  blocking: false,
-  describe: (p) => String(p.title || (p.number ? `${p.repo ?? ''}#${p.number}` : (p.url ?? 'Pull request'))),
+  ...KINDS.github_pr,
 }
 
 export const link: ItemType = {
@@ -157,18 +152,11 @@ export const link: ItemType = {
     'give it the url and, if you like, a title.',
   params: { url: z.string().optional().describe('Its address: a web page (http(s)://…) shows in the app; any other opens outside it.'), title: z.string().optional().describe('What it is, in a line; the URL if left out.') },
   data: '—',
-  blocking: false,
-  describe: (p) => String(p.title || p.url || 'Link'),
+  ...KINDS.link,
 }
 
 
 
-/** When, to the minute, from a Slack ts or any time slack.ts reads. */
-const at = (when: unknown) => {
-  const s = String(when)
-  const ms = /^\d{9,10}(\.\d+)?$/.test(s) ? Number(s) * 1000 : Date.parse(s)
-  return Number.isNaN(ms) ? s : new Date(ms).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
-}
 
 export const slackMessage: ItemType = {
   type: 'slack_message',
@@ -177,8 +165,7 @@ export const slackMessage: ItemType = {
     "is shown; its view shows the thread it is in. A Slack link in a person's note is pulled in this way by itself.",
   params: slackMessageParams,
   data: '—',
-  blocking: false,
-  describe: (p) => p.title ? String(p.title) : (p.link ? `Slack message ${p.link}` : `Slack message ${p.ts} in ${p.channel}`),
+  ...KINDS.slack_message,
 }
 
 export const slackChannel: ItemType = {
@@ -186,8 +173,7 @@ export const slackChannel: ItemType = {
   description: 'A Slack channel over a range of time, pulled into the task: its view shows the messages, with their threads.',
   params: slackChannelParams,
   data: '—',
-  blocking: false,
-  describe: (p) => (p.title ? String(p.title) : `Slack ${p.channel}, ${at(p.oldest)} to ${p.latest ? at(p.latest) : 'now'}`),
+  ...KINDS.slack_channel,
 }
 
 export const file: ItemType = {
@@ -206,8 +192,7 @@ export const file: ItemType = {
     mime: z.string().optional().describe("Set by the app, from its name: the file's type."),
   },
   data: '—',
-  blocking: false,
-  describe: (p) => String(p.title || p.name || p.path || 'File'),
+  ...KINDS.file,
 }
 
 export const ITEM_TYPES: ItemType[] = [topic, script, link, githubPr, file, slackMessage, slackChannel, bot, user]

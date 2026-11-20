@@ -20,7 +20,8 @@ import { ROOT, STATE_KEYS, Store, type ItemRow, type Inspection, type Landed, ty
 import { viewText, type Size, type Who } from './views'
 import { walk, type Graph } from '../shared/walk'
 import { assignedTo, changesTo, ofType, runnableScripts, seqOf, type Stamp } from '../shared/reads'
-import { ended, infoOf, key, notAnItem, others } from '../shared/model'
+import { genericKind } from '../shared/kinds'
+import { detailOf, ended, infoOf, itemOf, key, notAnItem, others } from '../shared/model'
 import { legacyValues } from '../shared/legacy'
 import { focusKind, titleKey } from '../shared/views'
 import { inferPasted, inferType, inferUrl } from '../shared/infer'
@@ -130,8 +131,7 @@ function genericType(name: string): ItemType {
     description: `An item of type ${name}, which the app has nothing special for.`,
     params: {},
     data: '—',
-    blocking: false,
-    describe: (p) => String(p.title ?? p.name ?? p.text ?? p.url ?? name),
+    ...genericKind(name),
   }
 }
 
@@ -280,25 +280,10 @@ export class Engine extends EventEmitter {
    */
   private infoIn(view: EntityView, id: string): ItemInfo | null {
     const base = infoOf(view, id)
-    if (!base || notAnItem(base.type)) return null
-    const x = legacyValues(view.get(id)!.values as Record<string, unknown>)
-    const type = this.type(base.type)
-    const topic = base.type === 'topic'
-    const cancelled = !topic && x.cancelled === true
-    const data = topic ? null : x.data && typeof x.data === 'object' && !Array.isArray(x.data) ? (x.data as Record<string, unknown>) : null
-    const summary = base.type === 'bot' ? this.agentName(id) : type.describe(base.params)
+    if (!base) return null
     // What memory keeps of a script's runs (not in the store).
     const mem = this.row(id)
-    return {
-      ...base,
-      cancelled,
-      data,
-      summary,
-      message: topic ? summary : type.blocking && !data && !cancelled ? null : cancelled ? `Cancelled: ${summary}` : type.said ? type.said(base.params, data ?? {}) : summary,
-      nextCheckAt: mem?.next_check_at ?? null,
-      runs: mem?.runs ?? 0,
-      lastError: mem?.last_error ?? null,
-    }
+    return { ...base, nextCheckAt: mem?.next_check_at ?? null, runs: mem?.runs ?? 0, lastError: mem?.last_error ?? null }
   }
 
   /** An item, read from egdb's cache (`infoIn`). */
@@ -441,33 +426,10 @@ export class Engine extends EventEmitter {
     return this.store.assignees(itemId)
   }
 
-  /** An item as the lists read it, from egdb's cache: what blocks it, who has it, and when it was last touched. */
+  /** An item as the lists read it, from egdb's cache (the shared model's `itemOf`), with the bot running on it now. */
   private itemIn(view: EntityView, id: string, viewer: string): Item | null {
-    const info = this.infoIn(view, id)
-    if (!info) return null
-    const kids = others(view, id, ['comments', 'outbound']).flatMap((k) => this.infoIn(view, k) ?? [])
-    // Neither a script nor a topic sits in another as a dependency: a topic waits on something by being assigned to it.
-    const blockers = kids.filter((k) => !ended(view.get(k.id)?.values) && k.type !== 'script' && this.blocking(k.type))
-    const given = (view.get(id)?.links[key(['assignees', 'outbound'])] ?? []).map((l) => l.event?.timestamp ?? Number(l.sort ?? 0))
-    const touched = Math.max(info.createdAt, ...kids.map((k) => k.createdAt), ...given)
-    const closed = info.closed
     const bot = [...this.running.values()].find((run) => run.itemIds.includes(id))?.agentId ?? null
-    return {
-      id,
-      type: info.type as Item['type'],
-      title: this.title(id, info.params, info.type),
-      parentId: info.parentId,
-      open: info.type === 'topic' ? (typeof info.params.open === 'boolean' ? info.params.open : null) : !closed,
-      closed,
-      owner: info.owner,
-      blockers,
-      assignees: info.assignees ?? [],
-      withYou: !closed && !!info.assignees?.includes(viewer) && blockers.length === 0,
-      bot,
-      since: touched,
-      createdAt: info.createdAt,
-      ...(typeof info.params.display === 'string' ? { display: info.params.display } : {}),
-    }
+    return itemOf(view, id, viewer, (i) => this.infoIn(view, i), bot)
   }
 
   /** The item with this id as the lists read it (a topic, or anything else someone may have), or null; `withYou` for `viewer`. From egdb's cache. */
@@ -526,21 +488,14 @@ export class Engine extends EventEmitter {
     return { item, parent: parent && { id: parent.id, title: parent.title }, children: this.children(id) }
   }
 
-  /** Any item, with what its views need. */
+  /** Any item, with what its views need (the shared model's `detailOf`); an id no item has, as what it looks like. */
   itemInfoDetail(id: string, viewer = this.me()): ItemInfoDetail | null {
-    // An id no item has (a URL in text, say) is shown as what it looks like: `inferType`.
-    const info = this.info(id) ?? this.inferredInfo(id)
-    if (!info) return null
-    const parent = info.parentId ? this.get(info.parentId) : null
-    const infos = (ids: string[]) => ids.flatMap((i) => this.info(i) ?? [])
-    return {
-      info,
-      parent: parent && { id: parent.id, title: parent.title },
-      pins: infos(info.pins),
-      pinnedIn: infos(info.pinnedIn),
-      item: this.detail(id, viewer),
-      typeScripts: this.typeScripts(info.type),
-    }
+    const view = this.egdb.view()
+    const bot = [...this.running.values()].find((run) => run.itemIds.includes(id))?.agentId ?? null
+    const d = detailOf(view, id, viewer, (i) => this.infoIn(view, i), bot)
+    if (d) return { ...d, typeScripts: this.typeScripts(d.info.type) }
+    const info = this.inferredInfo(id)
+    return info && { info, parent: null, pins: [], pinnedIn: [], item: null, typeScripts: [] }
   }
 
   /** An item as egdb holds it: its values and links, and who made it and when. */
