@@ -1,8 +1,8 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { f } from '../src/filter.js'
 import { op } from '../src/ops.js'
 import { Egdb, splitOps } from '../src/store.js'
-import type { LinkPair } from '../src/types.js'
+import { UNDO_WINDOW_MS, type LinkPair } from '../src/types.js'
 import { haveServer, startServer, treeOps, type Running } from './server.js'
 
 describe('splitOps', () => {
@@ -114,5 +114,44 @@ describe.skipIf(!haveServer)('Egdb against egdb-server', () => {
     } finally {
       stop()
     }
+  })
+
+  it('forgets batches older than the undo window', async () => {
+    const egdb = fresh()
+    const now = Date.now()
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now)
+    try {
+      await egdb.write(op.set('old.1', 'text', 'a'))
+      await egdb.write(op.set('old.1', 'text', 'b'))
+      expect(egdb.store.get(egdb.undoAtom)).toEqual({ undo: 2, redo: 0 })
+      clock.mockReturnValue(now + UNDO_WINDOW_MS + 1)
+      await egdb.write(op.set('old.1', 'text', 'c'))
+      expect(egdb.store.get(egdb.undoAtom)).toEqual({ undo: 1, redo: 0 })
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
+  it('with readBack false, a landed write goes into the cache with no reads', async () => {
+    let reads = 0
+    const client = Object.create(server.client) as typeof server.client
+    client.values = (...args) => (reads++, server.client.values(...args))
+    client.links = (...args) => (reads++, server.client.links(...args))
+    const egdb = fresh({ client, readBack: false })
+    await egdb.load(['root'], groups)
+    reads = 0
+    const result = await egdb.write([op.set('rb.1', 'type', 'list'), op.set('rb.1', 'text', 'x'), op.link('root', 'rb.1', 'child')])
+    expect(reads).toBe(0)
+    const state = egdb.store.get(egdb.cacheAtom)
+    expect(state.pending).toEqual([])
+    expect(state.base.get('rb.1')!.values).toMatchObject({ type: 'list', text: 'x' })
+    const link = state.base.get('root')!.links['child\u0000outbound']!.find((l) => l.destination === 'rb.1')!
+    // The cache's link matches the server's, sort included.
+    const served = (await server.client.links(branch, ['root'], [['child', 'outbound']]))['root']![0]!.links.find((l) => l.destination === 'rb.1')!
+    expect(link.sort).toBe(served.sort)
+    expect(served.event.timestamp).toBe(result.timestamp)
+    // Undo still works, and reads back.
+    expect(await egdb.undo()).not.toBeNull()
+    expect(egdb.view().get('rb.1')?.values?.text).toBeUndefined()
   })
 })

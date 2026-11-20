@@ -59,7 +59,7 @@ function Outline() {
 In Node (a backend that writes for many people), the same `Egdb` holds a whole set in memory and stays current:
 
 ```ts
-const egdb = new Egdb({ client, branch, author: 'system', ordered: true })
+const egdb = new Egdb({ client, branch, author: 'system', ordered: true, readBack: false })
 const groups = [['notes', 'outbound'], ['notes', 'inbound']] as const
 await egdb.loadAll(f.notNull('type'), groups)        // every match, with those link groups
 const stop = egdb.follow({ loadNew: groups })        // and entities made elsewhere from now on

@@ -63,6 +63,15 @@ export interface EgdbOptions {
    * Default 1 000 000.
    */
   maxBytes?: number
+  /**
+   * After a write lands, read its entities back from the server (values and
+   * loaded link groups), so the cache holds what the server made of it
+   * (middleware may change a write). Default true. With false, the write's
+   * ops go into the cache as they are, at the server's timestamp: for a
+   * client that follows the feed and needs no extra reads. An undo still
+   * reads back.
+   */
+  readBack?: boolean
 }
 
 /** Options of one `Egdb.write`. */
@@ -119,6 +128,7 @@ export class Egdb {
   private readonly preloadSteps: number
   private readonly ordered: boolean
   private readonly maxBytes: number
+  private readonly readsBack: boolean
   /** With `ordered`: settles when the last write sent has landed or failed. */
   private sending: Promise<unknown> = Promise.resolve()
   private readonly onError?: (error: unknown) => void
@@ -146,6 +156,7 @@ export class Egdb {
     this.onError = options.onError
     this.ordered = options.ordered ?? false
     this.maxBytes = options.maxBytes ?? 1_000_000
+    this.readsBack = options.readBack ?? true
     this.cacheAtom = atom<CacheState>(emptyCache)
     this.viewAtom = atom((get) => viewOf(get(this.cacheAtom)))
     this.findsAtom = atom<ReadonlyMap<string, FindState>>(new Map())
@@ -349,6 +360,7 @@ export class Egdb {
     const sent = parts.then(joinResults)
     const entry: Batch = { ops: batch, author, inverse, at: Date.now(), sent, parts }
     // Undoable at once: an undo before the server answers waits for the answer.
+    this.prune()
     this.done.push(entry)
     this.syncUndo()
     const forget = () => {
@@ -367,8 +379,24 @@ export class Egdb {
     }
     // No events of its own (the server wrote it some other way): nothing to undo.
     if (result.first_seq > result.last_seq) forget()
-    await this.readBack(batch, () => drop, pending.timestamp)
+    if (this.readsBack) await this.readBack(batch, () => drop, pending.timestamp)
+    else this.settle(batch, drop, result.timestamp)
     return result
+  }
+
+  /** Forget the batches that undo can no longer reach (older than the server's undo window). */
+  private prune() {
+    const now = Date.now()
+    const fresh = (b: Batch) => now - b.at < UNDO_WINDOW_MS
+    if (this.done.length > 0 && !fresh(this.done[0]!)) this.done = this.done.filter(fresh)
+  }
+
+  /** A landed write, with no read back: its ops go into the confirmed cache at the server's time. */
+  private settle(batch: Op[], drop: (state: CacheState) => readonly PendingWrite[], timestamp: number) {
+    const since = ++this.writes
+    for (const id of entitiesOf(batch)) this.stamps.set(id, since)
+    this.preloads.clear()
+    this.store.set(this.cacheAtom, (state) => ({ base: applyOps(state.base, batch, timestamp), pending: drop(state) }))
   }
 
   /**

@@ -70,6 +70,8 @@ Options for a client that writes for many people (a backend):
 - `write(ops, { author, timestamp })` writes one batch as another author, or at a given time. The default is the `Egdb`'s `author` and the server's clock. The server does not let a branch's time go back, so an earlier timestamp gets the server's time.
 - `ordered: true` (on the `Egdb`) sends each write only after the one before it has landed or failed. Thus writes reach the server in the order they were made. Without it, writes go at once, and two can land out of order.
 - `maxBytes` (default 1 000 000) splits a larger write into several batches of about that size of JSON, sent one after another (egdb-server takes requests of 2 MB at most). An op larger than that goes alone. A split write is not atomic: if a later batch fails, the earlier ones stay, and the promise rejects. Its result spans the first to the last seq.
+- `readBack: false` (on the `Egdb`) skips the read after a write lands. The write's ops go into the confirmed cache as they are, at the server's timestamp. Use it in a client that follows the feed: a change that middleware makes then arrives through the feed. An undo still reads back.
+- Batches older than the undo window drop off the undo stack at the next write, so a long-running client does not keep them.
 
 **Undo and redo.** The client does all the work of undo, so undo and redo show at once, like writes. It keeps a stack of the batches that it wrote, from the moment that it writes them. With each batch it keeps the state of each target before the batch, as the cache knew it (`inverseOf`).
 
