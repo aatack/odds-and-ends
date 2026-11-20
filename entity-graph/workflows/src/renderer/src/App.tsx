@@ -866,14 +866,6 @@ function ItemView(props: { detail: ItemDetail; catalog: Catalog; act: Act; onOpe
         take([...ev.dataTransfer.files])
       }}
     >
-      {detail.parent && !bare && (
-        <div className="meta item-parent">
-          in{' '}
-          <button data-ui className="link" onClick={() => onOpen(detail.parent!.id)}>
-            {detail.parent.title}
-          </button>
-        </div>
-      )}
       {!bare && <FindLine />}
       <div className="chat-scroll" ref={scroller}>
         {short && !bare && <h2 className="chat-title">{item.title}</h2>}

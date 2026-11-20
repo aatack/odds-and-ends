@@ -23,14 +23,6 @@ export function ItemInfoView({
     <div className="page item-view">
       <div className="meta">
         {TYPE_NAME[e.type]}
-        {detail.parent && (
-          <>
-            {' in '}
-            <button data-ui className="link" onClick={() => onOpen(detail.parent!.id)}>
-              {detail.parent.title}
-            </button>
-          </>
-        )}
       </div>
 
       <section className="card">

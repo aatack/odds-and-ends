@@ -39,7 +39,6 @@ button[data-ui].link { background: none; color: var(--muted); padding: 0; }
 .error { background: color-mix(in srgb, var(--danger) 10%, transparent); color: var(--danger); padding: 8px 12px; border-radius: 6px; margin-bottom: 16px; white-space: pre-wrap; }
 .error-text { color: var(--danger); }
 .item { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
-.item-parent { padding: 0 var(--col-r) 0 var(--col-l); }
 .chat-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 var(--col-r) 0 var(--col-l); display: flex; flex-direction: column; }
 .chat-scroll .chat { margin-top: auto; padding-bottom: 8px; }
 .chat-scroll .chat-title { margin: auto 0 12px; font-size: 22px; font-weight: 500; }
@@ -479,7 +478,7 @@ button[data-ui].link.item-ref .icon { width: 13px; height: 13px; align-self: cen
 .split-view.mobile { flex-direction: column; }
 .split-view.mobile > .notes > :not(.note-picking) { padding-left: 12px; padding-right: 12px; }
 /* The chat says nothing the notes beside it (and the header) already do: no parent line, no title. */
-.split-view > .item > .item-parent, .split-view > .item .chat-title { display: none; }
+.split-view > .item .chat-title { display: none; }
 .split-view.mobile > .item { border-left: none; border-top: 1px solid var(--line); }
 /* The Pins view (an item's pins on their own, or in a margin's thread): the right pane's lists, as the pane sets them. */
 .pins-view { display: flex; flex-direction: column; gap: 16px; max-width: 520px; }
@@ -561,7 +560,7 @@ button[data-ui].link.item-ref .icon { width: 13px; height: 13px; align-self: cen
 /* A tap leaves no highlight behind: there is no hover on a phone. */
 .items-view.mobile .row.selected { background: none; }
 
-.app.mobile .chat-scroll, .app.mobile .item-parent { padding-left: 12px; padding-right: 12px; }
+.app.mobile .chat-scroll { padding-left: 12px; padding-right: 12px; }
 .app.mobile .composer { padding: 8px 8px calc(8px + env(safe-area-inset-bottom)); }
 .app.mobile .composer .builder-icon[role=button] { padding: 9px; top: 5px; }
 .app.mobile .composer .builder-icon.right.record { right: 44px; }

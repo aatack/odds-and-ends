@@ -91,7 +91,7 @@ function within(tree: NotesTree, id: string, outer: string): boolean {
 const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => resolve(x) === resolve(b[i]))
 const isTyping = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))
 
-/** `bare`: the tree alone, without the line saying what it is in, nor a find line (in a margin's dropdown). */
+/** `bare`: the tree alone, without a find line (in a margin's dropdown). */
 export function NotesView(props: { info: ItemInfo; tasks: Item[]; recent: Recent; bots: Mentions['bots']; onOpen: (id: string) => void; onBack: () => void; mobile?: boolean; bare?: boolean }) {
   const { info, tasks, recent, bots, onOpen, onBack, mobile = false, bare = false } = props
   const root = info.id
@@ -378,14 +378,6 @@ export function NotesView(props: { info: ItemInfo; tasks: Item[]; recent: Recent
   return (
     // What is pasted here (not into a box) goes in the selected row's notes (`pasteHere`).
     <div className={`notes ${mobile ? 'mobile' : ''}`} {...pasteHere({ into: selected?.id ?? root, via: 'notes' })}>
-      {info.parentId && !bare && (
-        <div className="meta item-parent">
-          in{' '}
-          <button data-ui className="link" onClick={() => onOpen(info.parentId!)}>
-            {tree.info(info.parentId)?.summary ?? 'its parent'}
-          </button>
-        </div>
-      )}
       {!bare && <FindLine />}
       {(sectionsOnly || openOnly) && (
         <div className="notes-filters">
