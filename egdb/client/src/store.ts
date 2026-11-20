@@ -397,7 +397,9 @@ export class Egdb {
   findLoaded(filter: Filter, options: { order?: FindOrder; include_archived?: boolean } = {}): EntityId[] {
     const state = this.store.get(this.cacheAtom)
     const view = this.view()
-    const ids = new Set<EntityId>(state.base.keys())
+    // Candidates: from an index of `base` when the filter pins a key's value, else all of `base`; plus
+    // what the pending writes touch. Each is checked against the view below.
+    const ids = new Set<EntityId>(candidatesOf(state.base, filter) ?? state.base.keys())
     for (const write of state.pending) for (const id of entitiesOf(write.ops)) ids.add(id)
     const order = options.order ?? 'entity_id'
     const key = typeof order === 'object' ? ('value_asc' in order ? order.value_asc : order.value_desc) : null
@@ -924,6 +926,60 @@ export function queryKey(query: WalkQuery): string {
 }
 
 /** JSON with object keys sorted, so that equal values give equal strings. */
+/** Per `base` (the cache's confirmed part, replaced on every change): per key, the entities by value. */
+const valueIndexes = new WeakMap<ReadonlyMap<EntityId, EntityRecord>, Map<string, Map<string, EntityId[]>>>()
+
+/** The entities of `base` whose value of `key` is one of `values` (deep equality, as `eq`). */
+function lookup(base: ReadonlyMap<EntityId, EntityRecord>, key: string, values: readonly Value[]): EntityId[] {
+  let byKey = valueIndexes.get(base)
+  if (!byKey) valueIndexes.set(base, (byKey = new Map()))
+  let index = byKey.get(key)
+  if (!index) {
+    // Built once per key for each `base`: a scan, then each lookup is a get.
+    index = new Map()
+    for (const [id, record] of base) {
+      const value = record.values?.[key]
+      if (value === undefined || value === null) continue
+      const k = indexKey(value)
+      const list = index.get(k)
+      if (list) list.push(id)
+      else index.set(k, [id])
+    }
+    byKey.set(key, index)
+  }
+  return values.flatMap((v) => index!.get(indexKey(v)) ?? [])
+}
+
+/** A value as an index key: cheap for text, numbers and booleans; JSON with sorted keys otherwise. */
+function indexKey(value: Value): string {
+  switch (typeof value) {
+    case 'string':
+      return 's' + value
+    case 'number':
+      return 'n' + value
+    case 'boolean':
+      return value ? 'T' : 'F'
+    default:
+      return 'j' + stableJson(value)
+  }
+}
+
+/**
+ * The entities of `base` that may match `filter`, from a value index, when the filter pins a key to
+ * some values (`eq`, `in`, or such a part of an `and`); `null` when it doesn't.
+ */
+function candidatesOf(base: ReadonlyMap<EntityId, EntityRecord>, filter: Filter): EntityId[] | null {
+  if ('eq' in filter) return filter.eq.value === null ? null : lookup(base, filter.eq.key, [filter.eq.value])
+  if ('in' in filter) return filter.in.values.some((v) => v === null) ? null : lookup(base, filter.in.key, filter.in.values)
+  if ('and' in filter) {
+    for (const part of filter.and) {
+      const found = candidatesOf(base, part)
+      if (found) return found
+    }
+  }
+  return null
+}
+
 export function stableJson(value: unknown): string {
   return JSON.stringify(value, (_, v) =>
     v && typeof v === 'object' && !Array.isArray(v)

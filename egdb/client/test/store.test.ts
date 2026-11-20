@@ -2,7 +2,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { f } from '../src/filter.js'
 import { op } from '../src/ops.js'
 import { Egdb, splitOps } from '../src/store.js'
-import { UNDO_WINDOW_MS, type LinkPair } from '../src/types.js'
+import { UNDO_WINDOW_MS, type Filter, type LinkPair } from '../src/types.js'
+import type { EntityRecord } from '../src/cache.js'
 import { haveServer, startServer, treeOps, type Running } from './server.js'
 
 describe('splitOps', () => {
@@ -13,6 +14,45 @@ describe('splitOps', () => {
     expect(runs.length).toBeGreaterThan(2)
     expect(runs.some((r) => r.length === 1 && r[0] === ops[4])).toBe(true)
     expect(splitOps([], 200)).toEqual([[]])
+  })
+})
+
+describe('findLoaded on a large cache', () => {
+  it('finds by an indexed value fast, and follows changes and pending writes', async () => {
+    const egdb = new Egdb({ client: {} as never, branch: 'b', author: 'test' })
+    const base = new Map<string, EntityRecord>()
+    for (let i = 0; i < 40_000; i++) {
+      const id = `e${i}`
+      const type = i % 100 === 0 ? 'user' : i % 4 === 0 ? 'topic' : 'comment'
+      base.set(id, { id, values: { type, text: `x ${i}`, ...(i % 7 === 0 && { tags: { b: 1, a: [2] } }) }, links: {} })
+    }
+    const atom = (egdb as unknown as { cacheAtom: Parameters<typeof egdb.store.set>[0] }).cacheAtom
+    egdb.store.set(atom as never, { base, pending: [] } as never)
+    const users = egdb.findLoaded(f.eq('type', 'user'))
+    expect(users).toHaveLength(400)
+    const start = performance.now()
+    for (let i = 0; i < 100; i++) egdb.findLoaded(f.eq('type', 'user'))
+    const each = (performance.now() - start) / 100
+    expect(each).toBeLessThan(1)
+    // in, and, object values (key order doesn't matter), and a full scan agree with the index.
+    const scan = (filter: Filter) => egdb.findLoaded(f.or(filter, f.or()))
+    for (const filter of [
+      f.in('type', ['user', 'nobody']),
+      f.and(f.containsIgnoreCase('text', '9'), f.eq('type', 'user')),
+      f.eq('tags', { a: [2], b: 1 }),
+    ]) {
+      expect(egdb.findLoaded(filter)).toEqual(scan(filter))
+      expect(egdb.findLoaded(filter).length).toBeGreaterThan(0)
+    }
+    // A pending write counts at once; a changed base is indexed again.
+    void egdb.write(op.set('e1', 'type', 'user')).catch(() => undefined)
+    expect(egdb.findLoaded(f.eq('type', 'user'))).toContain('e1')
+    expect(egdb.findLoaded(f.eq('type', 'comment'))).not.toContain('e1')
+    const next = new Map(base)
+    next.set('e2', { id: 'e2', values: { type: 'user' }, links: {} })
+    egdb.store.set(atom as never, { base: next, pending: [] } as never)
+    expect(egdb.findLoaded(f.eq('type', 'user'))).toContain('e2')
+    expect(egdb.findLoaded(f.eq('type', 'user'))).not.toContain('e1')
   })
 })
 
