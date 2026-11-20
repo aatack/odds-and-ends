@@ -327,7 +327,7 @@ const file = join(dir, 'round-trip.egdb')
   assert.doesNotMatch(found, /"wf\./, 'settings never come back')
   assert.match(String((await egdb('values', { entities: ['wf.setting.phone.token'] })).error), /not read this way/)
   assert.match(String((await egdb('undo', {})).error), /An undo is \{ seq \}/)
-  assert.match(String((await egdb('archive_entity', { entity: raw })).error), /not open to the app/)
+  assert.match(String((await egdb('fork', { name: 'other' })).error), /not open to the app/)
   // The window's way (renderer/src/egdb.ts): egdb-client over the `egdb` call, reading, writing and following the feed.
   {
     const win = newEgdb(() => ({ egdb: (route: string, body: unknown) => call('egdb', route, body) }) as unknown as WorkflowsAPI, 'tester')
