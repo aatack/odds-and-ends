@@ -147,24 +147,6 @@ curl -s -X POST $URL/write -H 'content-type: application/json' -d '{
 A batch that middleware drops to empty returns an empty range (`first_seq =
 last_seq + 1`).
 
-### POST /archive_entity
-
-Request: `{branch, author, entity}`. Response: a write result.
-
-```sh
-curl -s -X POST $URL/archive_entity -H 'content-type: application/json' \
-  -d '{"branch":"'$B'","author":"u","entity":"a"}'
-```
-
-### POST /restore_entity
-
-Request: `{branch, author, entity, entity_type}`. Response: a write result.
-
-```sh
-curl -s -X POST $URL/restore_entity -H 'content-type: application/json' \
-  -d '{"branch":"'$B'","author":"u","entity":"a","entity_type":"task"}'
-```
-
 ### POST /undo
 
 Request: `{branch, author, seq?}`. Response: the undo outcome, or `null` when there

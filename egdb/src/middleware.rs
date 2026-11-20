@@ -41,10 +41,9 @@ pub struct WriteContext<'a> {
 /// used, no `batches` row is inserted, and the returned [`crate::WriteResult`]
 /// has an empty range (`first_seq = head + 1`, `last_seq = head`).
 ///
-/// Only [`crate::Store::write`] (and [`crate::Store::archive_entity`] /
-/// [`crate::Store::restore_entity`], which call it) runs middleware. Branch
-/// operations (fork, merge, pull, set_parents) write no events and undo removes
-/// events, so middleware does not run for them. Middleware has no access to the
+/// Only [`crate::Store::write`] runs middleware. Branch operations (fork,
+/// merge, pull, set_parents) write no events and undo removes events, so
+/// middleware does not run for them. Middleware has no access to the
 /// store in this version: it cannot read.
 pub trait WriteMiddleware: Send + Sync {
     /// Transform `ops` in place, or return an error to reject the batch.

@@ -416,13 +416,13 @@ fn an_entity_exists_when_it_has_events_and_archiving_clears_its_type() {
     assert!(!f.is_archived(f.main, "n"));
     f.write(f.main, "alex", vec![Op::set("n", TYPE_KEY, "task")]);
     f.tick(1);
-    f.store.archive_entity(f.main, "alex", "n").unwrap();
+    f.store.write(WriteBatch::new(f.main, "alex", vec![Op::clear("n", TYPE_KEY)])).unwrap();
     assert!(f.is_archived(f.main, "n"));
     assert_eq!(f.store.value(f.main, "n", TYPE_KEY).unwrap(), None);
     assert!(f.exists(f.main, "n"));
     // The caller supplies the type to restore.
     f.tick(1);
-    f.store.restore_entity(f.main, "alex", "n", "task").unwrap();
+    f.store.write(WriteBatch::new(f.main, "alex", vec![Op::set("n", TYPE_KEY, "task")])).unwrap();
     assert!(!f.is_archived(f.main, "n"));
     assert_eq!(f.text(f.main, "n", TYPE_KEY).as_deref(), Some("task"));
 }
@@ -441,7 +441,7 @@ fn link_reads_show_only_entities_with_a_type() {
             Op::link("p", "untyped", "child", SortOrder::Timestamp),
         ],
     );
-    f.store.archive_entity(f.main, "alex", "gone").unwrap();
+    f.store.write(WriteBatch::new(f.main, "alex", vec![Op::clear("gone", TYPE_KEY)])).unwrap();
     let ids = |links: Vec<Link>| links.into_iter().map(|l| l.destination).collect::<Vec<_>>();
     assert_eq!(
         ids(f.live(f.main, "p", Direction::Outbound, "child")),
@@ -462,7 +462,7 @@ fn link_reads_show_only_entities_with_a_type() {
         ["live"]
     );
     f.store
-        .restore_entity(agent, "bot", "gone", "task")
+        .write(WriteBatch::new(agent, "bot", vec![Op::set("gone", TYPE_KEY, "task")]))
         .unwrap();
     assert_eq!(
         ids(f.live(agent, "p", Direction::Outbound, "child")),
@@ -1248,7 +1248,7 @@ fn batch_reads_key_results_by_id_and_match_single_reads() {
             Op::link("b", "a", "ref", SortOrder::Timestamp),
         ],
     );
-    f.store.archive_entity(f.main, "alex", "b").unwrap();
+    f.store.write(WriteBatch::new(f.main, "alex", vec![Op::clear("b", TYPE_KEY)])).unwrap();
     // A frozen view, so the batch also reads through history.
     let fork = f.store.fork(f.main, "fork").unwrap();
     for b in [f.main, fork] {
@@ -1604,7 +1604,7 @@ fn walk_applies_the_archived_filter_and_reads_frozen_views() {
     walk_tree(&mut f);
     let fork = f.store.fork(f.main, "fork").unwrap();
     let before = walk_all(&f, f.main, &["root"], 100);
-    f.store.archive_entity(f.main, "alex", "a").unwrap();
+    f.store.write(WriteBatch::new(f.main, "alex", vec![Op::clear("a", TYPE_KEY)])).unwrap();
     f.write(
         f.main,
         "alex",

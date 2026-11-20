@@ -526,7 +526,8 @@ fn archived_and_restored_entities_and_cleared_values() {
     let ids = seed(&mut t, main, 8, &mut [&mut exp]);
     // Archive through the API (type null), clear names, remove a link.
     for e in &ids[..4] {
-        t.s.archive_entity(main, "a", e).unwrap();
+        t.s.write(WriteBatch::new(main, "a", vec![Op::clear(e, TYPE_KEY)]))
+            .unwrap();
         exp.apply(&[Op::clear(e.as_str(), TYPE_KEY)]);
     }
     t.w(
@@ -575,7 +576,12 @@ fn archived_and_restored_entities_and_cleared_values() {
         )],
         &mut [&mut exp],
     );
-    t.s.archive_entity(main, "a", &ids[2]).unwrap();
+    t.s.write(WriteBatch::new(
+        main,
+        "a",
+        vec![Op::clear(&ids[2], TYPE_KEY)],
+    ))
+    .unwrap();
     exp.apply(&[Op::clear(ids[2].as_str(), TYPE_KEY)]);
     check(&t, main, &exp, "restored");
     check(&t, archived_fork, &exp_af, "fork taken while archived");

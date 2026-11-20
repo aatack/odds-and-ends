@@ -78,8 +78,6 @@ pub fn router_with(store: SharedStore, config: Config) -> Router {
     };
     let protected = Router::new()
         .route("/write", post(write))
-        .route("/archive_entity", post(archive_entity))
-        .route("/restore_entity", post(restore_entity))
         .route("/undo", post(undo))
         .route("/values", post(values))
         .route("/log", post(log))
@@ -184,43 +182,6 @@ async fn write(
 ) -> ApiResult<WriteResultDto> {
     let batch: WriteBatch = body.try_into()?;
     let result = on_store(&state, move |s| s.write(batch)).await?;
-    state.wrote();
-    Ok(Json(result.into()))
-}
-
-#[derive(Deserialize)]
-struct ArchiveEntityReq {
-    branch: String,
-    author: String,
-    entity: String,
-}
-
-async fn archive_entity(
-    State(state): State<AppState>,
-    ApiJson(body): ApiJson<ArchiveEntityReq>,
-) -> ApiResult<WriteResultDto> {
-    let id = parse_branch(&body.branch)?;
-    let (author, entity) = (body.author, body.entity);
-    let result = on_store(&state, move |s| s.archive_entity(id, &author, &entity)).await?;
-    state.wrote();
-    Ok(Json(result.into()))
-}
-
-#[derive(Deserialize)]
-struct RestoreEntityReq {
-    branch: String,
-    author: String,
-    entity: String,
-    entity_type: String,
-}
-
-async fn restore_entity(
-    State(state): State<AppState>,
-    ApiJson(body): ApiJson<RestoreEntityReq>,
-) -> ApiResult<WriteResultDto> {
-    let id = parse_branch(&body.branch)?;
-    let (author, entity, ty) = (body.author, body.entity, body.entity_type);
-    let result = on_store(&state, move |s| s.restore_entity(id, &author, &entity, &ty)).await?;
     state.wrote();
     Ok(Json(result.into()))
 }

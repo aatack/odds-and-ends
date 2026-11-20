@@ -225,7 +225,8 @@ fn archived_and_untyped_entities_are_hidden_unless_asked_for() {
             Op::link("a", "linked", "child", SortOrder::Timestamp),
         ],
     );
-    s.archive_entity(b, "t", "gone").unwrap();
+    s.write(WriteBatch::new(b, "t", vec![Op::clear("gone", TYPE_KEY)]))
+        .unwrap();
     assert_eq!(ids(&s, b, &Filter::eq("p", 1)), ["a"]);
     let all = |f: &Filter| -> Vec<String> {
         s.find(

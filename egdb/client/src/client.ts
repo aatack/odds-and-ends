@@ -91,14 +91,6 @@ export class EgdbClient {
     return this.call('POST', '/write', batch)
   }
 
-  archiveEntity(branch: BranchId, author: string, entity: EntityId): Promise<WriteResult> {
-    return this.call('POST', '/archive_entity', { branch, author, entity })
-  }
-
-  restoreEntity(branch: BranchId, author: string, entity: EntityId, entityType: string): Promise<WriteResult> {
-    return this.call('POST', '/restore_entity', { branch, author, entity, entity_type: entityType })
-  }
-
   /**
    * Undo the author's newest batch on the branch; `null` when there is none.
    * With `seq`, only when that batch starts at `seq` (refused otherwise).

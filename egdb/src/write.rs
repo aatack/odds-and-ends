@@ -7,9 +7,7 @@ use rusqlite::{params, Connection, TransactionBehavior};
 use crate::codec::{encode_sort, encode_value};
 use crate::error::{Error, Result};
 use crate::store::{branch_row, intern_entity, Store};
-use crate::types::{
-    BranchId, Op, Seq, SortOrder, Timestamp, Value, WriteBatch, WriteResult, TYPE_KEY,
-};
+use crate::types::{Op, Seq, SortOrder, Timestamp, Value, WriteBatch, WriteResult};
 
 impl Store {
     /// Write a batch of events to one branch. All or nothing.
@@ -24,37 +22,6 @@ impl Store {
         let result = write_in(&tx, batch, now, &self.middleware)?;
         tx.commit()?;
         Ok(result)
-    }
-
-    /// Archive an entity: write null to its [`TYPE_KEY`]. There are no delete
-    /// events. The entity still exists; a search by type no longer finds it.
-    pub fn archive_entity(
-        &mut self,
-        branch: BranchId,
-        author: &str,
-        entity: &str,
-    ) -> Result<WriteResult> {
-        self.write(WriteBatch::new(
-            branch,
-            author,
-            vec![Op::clear(entity, TYPE_KEY)],
-        ))
-    }
-
-    /// Restore an archived entity by writing its type again. The caller
-    /// supplies the type: the store does not read history to find the old one.
-    pub fn restore_entity(
-        &mut self,
-        branch: BranchId,
-        author: &str,
-        entity: &str,
-        entity_type: &str,
-    ) -> Result<WriteResult> {
-        self.write(WriteBatch::new(
-            branch,
-            author,
-            vec![Op::set(entity, TYPE_KEY, entity_type)],
-        ))
     }
 }
 

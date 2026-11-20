@@ -78,9 +78,8 @@ impl Store {
         })
     }
 
-    /// Register a write middleware. It runs on every [`Store::write`] (and so
-    /// on [`Store::archive_entity`] and [`Store::restore_entity`]), after any
-    /// already registered, in registration order. See [`crate::WriteMiddleware`].
+    /// Register a write middleware. It runs on every [`Store::write`], after
+    /// any already registered, in registration order. See [`crate::WriteMiddleware`].
     pub fn add_middleware(&mut self, m: impl crate::middleware::WriteMiddleware + 'static) {
         self.middleware.push(std::sync::Arc::new(m));
     }

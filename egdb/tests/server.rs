@@ -251,11 +251,12 @@ async fn write_and_reads() {
         .collect();
     assert_eq!(dests, vec!["d"]);
 
-    // archive c's type; links hides it, links_including_archived shows it.
+    // archive d (type = null); links hides it, links_including_archived shows it.
     post_ok(
         &s.base,
-        "/archive_entity",
-        json!({ "branch": b, "author": "u", "entity": "d" }),
+        "/write",
+        json!({ "branch": b, "author": "u", "ops": [
+        { "set": { "entity": "d", "key": "type", "value": null } } ] }),
     )
     .await;
     let shown = post_ok(
@@ -282,7 +283,7 @@ async fn write_and_reads() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn archive_then_restore_entity() {
+async fn archive_and_restore_are_plain_writes_of_type() {
     let s = plain().await;
     let b = make_branch(&s.base).await;
     post_ok(
@@ -294,8 +295,9 @@ async fn archive_then_restore_entity() {
     .await;
     post_ok(
         &s.base,
-        "/archive_entity",
-        json!({ "branch": b, "author": "u", "entity": "e" }),
+        "/write",
+        json!({ "branch": b, "author": "u", "ops": [
+        { "set": { "entity": "e", "key": "type", "value": null } } ] }),
     )
     .await;
     assert_eq!(
@@ -309,8 +311,9 @@ async fn archive_then_restore_entity() {
     );
     post_ok(
         &s.base,
-        "/restore_entity",
-        json!({ "branch": b, "author": "u", "entity": "e", "entity_type": "note" }),
+        "/write",
+        json!({ "branch": b, "author": "u", "ops": [
+        { "set": { "entity": "e", "key": "type", "value": "note" } } ] }),
     )
     .await;
     assert_eq!(
@@ -322,6 +325,11 @@ async fn archive_then_restore_entity() {
         .await,
         json!("note")
     );
+    // The old routes are gone.
+    for path in ["/archive_entity", "/restore_entity"] {
+        let r = post(&s.base, path, json!({ "branch": b, "author": "u", "entity": "e" })).await;
+        assert_eq!(r.status(), 404, "{path}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

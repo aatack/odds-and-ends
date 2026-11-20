@@ -334,14 +334,22 @@ fn archive_and_restore_go_through_middleware() {
         }
         Ok(())
     });
-    let err = store.archive_entity(b, "a", "e").unwrap_err();
+    let err = store
+        .write(WriteBatch::new(b, "a", vec![Op::clear("e", TYPE_KEY)]))
+        .unwrap_err();
     assert!(matches!(err, Error::Rejected(_)));
     assert!(!store.is_archived(b, &["e"]).unwrap()["e"]);
 
     // Transform path: restore goes through a value-rewriting middleware.
     let (mut store, b) = new_store();
     store.add_middleware(Lowercase); // also affects the written type
-    store.restore_entity(b, "a", "e", "TASK").unwrap();
+    store
+        .write(WriteBatch::new(
+            b,
+            "a",
+            vec![Op::set("e", TYPE_KEY, "TASK")],
+        ))
+        .unwrap();
     assert_eq!(
         val(&store, b, "e", "type"),
         Some(Value::Text("task".into()))

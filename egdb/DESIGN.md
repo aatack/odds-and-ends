@@ -411,7 +411,7 @@ Write middleware transforms the ops of a batch before the store writes them. It 
 - Each store handle keeps its own list of middleware. They run in registration order. Each one sees the ops that the one before it left.
 - An error rejects the whole batch. The transaction rolls back, so the store writes nothing, the branch head does not move, and there is no `batches` row. `Error::Rejected` is the error for a plain refusal; any other error passes through.
 - If middleware drops every op, the write does nothing: no sequence ID is used and there is no `batches` row. The result has an empty range: `first_seq = head + 1` and `last_seq = head`.
-- Only `Store::write` runs middleware. `archive_entity` and `restore_entity` call `write`, so they run it too. Branch operations (`fork`, `merge`, `pull`, `set_parents`) write no events, and `undo` removes events, so middleware does not run for them.
+- Only `Store::write` runs middleware. Branch operations (`fork`, `merge`, `pull`, `set_parents`) write no events, and `undo` removes events, so middleware does not run for them.
 - When no middleware is registered, the write path does no extra work: it builds no context and does not touch the ops.
 
 ### 8.2 Order in a view [RULE R20, I1]
@@ -525,7 +525,7 @@ Shortcut:
 - `value(branch, entity, key)`: one key of one entity. It is a thin helper. Null and "never set" both give `None`.
 - `exists(branch, entities)`: true when the view has an event for the entity. The event can be a value event, or a link event at either end, in any state.
 - `is_archived(branch, entities)`: true when the winning `type` event of the entity is null. An entity that never had a type is not archived.
-- `archive_entity(branch, author, entity)` writes `type = null`. `restore_entity(branch, author, entity, type)` writes the type again. The caller supplies the type, because the store does not read history to find it (R21).
+- There is no archive call: to archive an entity, write `type = null`; to restore it, write the type again. The caller supplies the type, because the store does not read history to find it (R21).
 
 ### 8.6 Batch reads (R29)
 
@@ -877,7 +877,7 @@ The earlier version took a set of roots and a pair-only relationship map, and ha
 | I16 | R23: entities with no type | Hidden, the same as archived entities. The filter checks the other end of each link. `links_including_archived` skips the filter. |
 | I15 | R4: live merges | `merge` is a frozen snapshot. To follow a branch live, use `pull` with an open range. |
 | I21 | Prove (11.3) | Takes a walk query and an item: proved when the walk emits the item. Backward layers of ancestors from the item, then a forward search from the start through them with the walk's predicates, repeated until a proof or no more layers. A budget gives `Unknown`, never a false `NoPath`. |
-| I22 | Write middleware (8.1.1) | A hook transforms a batch's ops inside the write transaction, after the branch check and the timestamp resolution and before validation. It may change, drop or add ops, or reject the batch. Only `write`, `archive_entity` and `restore_entity` run it. Middleware cannot read the store. Registration is per store handle, in order. A batch dropped to empty writes nothing and returns an empty range. |
+| I22 | Write middleware (8.1.1) | A hook transforms a batch's ops inside the write transaction, after the branch check and the timestamp resolution and before validation. It may change, drop or add ops, or reject the batch. Only `write` runs it. Middleware cannot read the store. Registration is per store handle, in order. A batch dropped to empty writes nothing and returns an empty range. |
 
 ---
 
@@ -906,7 +906,7 @@ Still open:
 
 - **Q3. Interpretations.** Do I2 to I18 match the intent? I2 (open entries chain, frozen entries do not) is the most important.
 - **Q13. Undo after a fork.** A fork or a merge freezes a range, so it blocks undo of earlier batches. Must undo be allowed and the frozen follower lose the events? Or must open forks be used?
-- **Q15. Archived type.** Must `restore_entity` find the old type itself? It would then read history, against R19.
+- **Q15. Archived type.** Must a restore find the old type itself? It would then read history, against R19.
 - **Q4. Mixed sort keys.** Small explicit floats sort before all default (timestamp) links. Is this correct? Or must explicit links and default links be separate groups?
 - **Q5. Redo.** Is redo necessary? Must undo of a batch that is not the latest be permitted?
 - **Q7. Deep frozen chains.** Is a cache necessary for each branch view? An example is a materialised current table for a branch that has many frozen parents.

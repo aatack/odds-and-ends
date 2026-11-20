@@ -713,12 +713,16 @@ fn step(rig: &mut Rig, r: &mut Rng, seed: u64, i: usize) {
         14 => {
             let e = ent(r.below(ENTS));
             if tr {
-                eprintln!("{ctx}: archive_entity b{b} {e}");
+                eprintln!("{ctx}: archive (type = null) b{b} {e}");
             }
             let want = rig
                 .m
                 .write(b, "a", &[Op::clear(e.as_str(), TYPE_KEY)], rig.now());
-            let got = rig.store.archive_entity(rig.ids[b], "a", &e);
+            let got = rig.store.write(WriteBatch::new(
+                rig.ids[b],
+                "a",
+                vec![Op::clear(&e, TYPE_KEY)],
+            ));
             assert_eq!(want.is_some(), got.is_ok(), "{ctx}: archive");
         }
         15..=16 => {
