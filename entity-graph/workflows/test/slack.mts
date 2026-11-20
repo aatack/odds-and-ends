@@ -23,6 +23,10 @@ const eng: { ts: string; user: string; text: string; thread_ts?: string; reply_c
 const fakeFetch = (async (url: string, init: { headers: Record<string, string>; body?: string }) => {
   if (offline > 0 && offline--) throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'EAI_AGAIN' } })
   const u = new URL(url)
+  if (u.host === 'files.slack.com') {
+    const good = init.headers.Authorization === 'Bearer xoxp-good-1234' && !u.pathname.includes('noscope')
+    return { ok: true, status: 200, headers: new Headers({ 'content-type': good ? 'image/png' : 'text/html' }), arrayBuffer: async () => new TextEncoder().encode(good ? 'PNG!' : '<html>').buffer }
+  }
   const method = u.pathname.replace('/api/', '')
   const body = init.body ? JSON.parse(init.body) : Object.fromEntries(u.searchParams)
   slackCalls.push({ method, body })
@@ -188,6 +192,23 @@ return out`
   await engine.idle()
   assert.deepEqual(engine.get(waiting)!.assignees, ['alex'], String(engine.info(w)!.data?.error ?? ''))
   assert.match(String(engine.children(waiting).filter((e) => e.type === 'topic').at(-1)!.params.text), /New on Slack, in #eng:\n\n\*\*Sam\*\*: Any news\?/)
+}
+
+// A message's files, downloaded for a bot to read; without files:read, Slack answers a web page and that is said.
+{
+  const { readFileSync } = await import('node:fs')
+  const lunch = eng.find((m) => m.ts === '1700000200.000500')! as Record<string, unknown>
+  lunch.files = [
+    { id: 'F1', name: 'bug shot.png', mimetype: 'image/png', size: 4, url_private: 'https://files.slack.com/files-pri/T1-F1/bug.png' },
+    { id: 'F2', name: 'x.gif', mimetype: 'image/gif', size: 4, url_private: 'https://files.slack.com/files-pri/T1-F2/noscope.gif' },
+  ]
+  await admin.clearSlackCache()
+  const run = engine.actions.find((a) => a.name === 'slack_files')!
+  const got = (await run.run({ channel: 'C9', ts: '1700000200.000500' }, ctx)) as { name: string; path?: string; error?: string }[]
+  assert.equal(got[0].path, '/tmp/slack-files/1700000200.000500-F1-bug_shot.png')
+  assert.equal(readFileSync(got[0].path!, 'utf8'), 'PNG!')
+  assert.match(got[1].error!, /files:read/)
+  delete lunch.files
 }
 
 console.log('slack: ok')

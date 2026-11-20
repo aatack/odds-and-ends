@@ -221,7 +221,8 @@ ${say(
 Read only: the app never posts. It reads with a person's user token, one per workspace. ${say(
   `Paste a Slack message's link into an empty chat input, or write it in a note, and it is pulled in as a **slack_message**, shown as Slack shows it, with its thread. A **slack_channel** is a channel over a stretch of time. Channels you follow show on your [Inbox](#items).`,
   `A Slack link in a person's note becomes a **slack_message** item by itself; add one with add_items (its link, or channel and ts), or a **slack_channel** (a channel from a time).
-- Reading: slack_workspaces, slack_channels, slack_message, slack_messages, slack_messages_around, slack_channel_history, slack_thread, slack_replies, slack_search.`,
+- Reading: slack_workspaces, slack_channels, slack_message, slack_messages, slack_messages_around, slack_channel_history, slack_thread, slack_replies, slack_search.
+- A message's files (screenshots, GIFs, logs): slack_files downloads them and says where, to open with Read (needs files:read).`,
 )}
 
 ## Deepgram

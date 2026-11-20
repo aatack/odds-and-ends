@@ -13,6 +13,8 @@ import type { Action } from './integrations'
 import { parseSlackLink } from '../shared/slack'
 import { mentioned, mrkdwnToMarkdown } from './mrkdwn'
 import type { SlackWorkspace } from './settings'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 
 const workspace = z.string().optional().describe('The workspace: its name or team. May be left out when there is only one.')
 
@@ -29,7 +31,7 @@ export function slackWorkspace(engine: Engine, which: unknown): SlackWorkspace {
 }
 
 /** Calls one Slack Web API method, failing with Slack's own error. */
-/** The only Slack methods the app calls: reads. Slack is read only here: nothing posts, edits or reacts, whoever asks. */
+/** The only Slack methods the app calls: reads (and the files of a message, downloaded by slack_files). Slack is read only here: nothing posts, edits or reacts, whoever asks. */
 const READS = new Set(['auth.test', 'conversations.history', 'conversations.info', 'conversations.replies', 'search.messages', 'users.conversations', 'users.info'])
 
 export async function slackCall(engine: Engine, which: unknown, method: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -60,6 +62,8 @@ export async function slackCall(engine: Engine, which: unknown, method: string, 
 }
 
 const ATTEMPTS = 3
+/** The largest file slack_files downloads, as the app's file limit. */
+const SLACK_FILE_MAX = 25 * 1024 * 1024
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /** Why a fetch failed: Node's "fetch failed" hides it in its cause (EAI_AGAIN, ECONNRESET…). */
@@ -111,7 +115,7 @@ type Raw = {
   text?: string
   thread_ts?: string
   reply_count?: number
-  files?: { name?: string; title?: string }[]
+  files?: { id?: string; name?: string; title?: string; mimetype?: string; size?: number; url_private?: string; url_private_download?: string }[]
   channel?: { id: string; name?: string }
   permalink?: string
 }
@@ -367,6 +371,60 @@ export const slackActions: Action[] = [
     run: async (a, { engine }) => {
       const { channel, channelName: name, message, thread } = await messageAndThread(engine, a)
       return { channel, channel_name: name, message, thread: thread.length > 1 ? thread : [] }
+    },
+  },
+  {
+    name: 'slack_files',
+    unsafe: false,
+    description:
+      "Downloads a message's files (screenshots, GIFs, logs…) and answers where each was saved, to open with Read. " +
+      "Saved in the calling bot's folder (`slack-files/`), else the app's. Needs the token's files:read scope.",
+    input: {
+      workspace,
+      link: z.string().optional().describe("The message's link, as Slack's Copy link gives it."),
+      channel: z.string().optional(),
+      ts: z.string().optional(),
+      thread_ts: z.string().optional().describe('The thread it is in, if it is a reply and there is no link.'),
+    },
+    run: async (a, ctx) => {
+      const { engine } = ctx
+      const at = await locate(engine, a)
+      const raw = await threadOf(engine, at.w, at.channel, at.thread_ts ?? at.ts)
+      const message = raw.find((m) => m.ts === at.ts)
+      if (!message) throw new Error(`No message ${at.ts} in ${at.channel}.`)
+      const files = message.files ?? []
+      if (!files.length) return []
+      const run = ctx.runId ? engine.activeRun(ctx.runId) : null
+      const folder = (run && engine.agent(run.agentId)?.folder) || engine.dataDir
+      const dir = join(folder, 'slack-files')
+      await mkdir(dir, { recursive: true })
+      const out: { name: string; mimetype?: string; path?: string; error?: string }[] = []
+      for (const f of files) {
+        const name = f.name || f.title || f.id || 'file'
+        const url = f.url_private_download ?? f.url_private
+        if (!url) {
+          out.push({ name, error: 'Slack gave no address for it (a file from another workspace, or deleted).' })
+          continue
+        }
+        if ((f.size ?? 0) > SLACK_FILE_MAX) {
+          out.push({ name, mimetype: f.mimetype, error: `Too big (${Math.round((f.size ?? 0) / 1e6)} MB; at most 25 MB).` })
+          continue
+        }
+        try {
+          const res = await engine.fetch(url, { headers: { Authorization: `Bearer ${at.w.token}` } })
+          if (!res.ok) throw new Error(`Slack answered ${res.status}`)
+          // Without files:read, Slack answers its sign-in page instead of the file.
+          if (String(res.headers?.get?.('content-type') ?? '').startsWith('text/html') && !String(f.mimetype ?? '').startsWith('text/html'))
+            throw new Error("Slack answered a web page, not the file: the token likely lacks the files:read scope (add it on Slack's app page, then reinstall).")
+          const body = Buffer.from(await res.arrayBuffer())
+          const path = join(dir, `${at.ts}-${f.id ?? out.length}-${name.replace(/[^\w.-]+/g, '_')}`)
+          await writeFile(path, body)
+          out.push({ name, mimetype: f.mimetype, path })
+        } catch (e) {
+          out.push({ name, mimetype: f.mimetype, error: (e as Error).message })
+        }
+      }
+      return out
     },
   },
   {
