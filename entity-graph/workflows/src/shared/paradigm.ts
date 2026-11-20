@@ -104,7 +104,7 @@ More: [Integrations](#integrations).`,
         `Do the work in the app when you can, so the next person sees it.
 
 - **Write in the chat.** add_items on the topic: a comment (text only), a script, or a task (with \`assignees\`).
-- **Change the notes.** add_items with \`via: notes\`, one point to a note; set display to notes, and say what you did in the comments. Checkboxes mark what still needs working on: when you act on a topic's notes, work on its unticked ones (\`open: true\`), and tick each (set_value \`open\` false) as it is done.
+- **Change the notes.** add_items with \`via: notes\`, one point to a note; set display to notes, and say what you did in the comments. Shape them as a tree, not a flat list: a heading (\`section: true\`) holds what is under it, a note's first line is a short title, and its detail (problem, fix, options, evidence) goes in notes under it, one point each (a topic's \`notes\` param nests them as it is made; move_item with \`into: notes\` moves a note under another). Keep each note to a line or two: a long one is a parent waiting to be split. Checkboxes mark what still needs working on: when you act on a topic's notes, work on its unticked ones (\`open: true\`), and tick each (set_value \`open\` false) as it is done.
 - **Split off work.** Add a topic in the chat with assignees. It is pinned to the topic, and does not block it.
 - **Pin what will help later.** The pin action, or \`pin: true\` in add_items.
 - **Run a type's scripts** from the item's right pane. To make one, set_owner a script to the type's name ("topic", "bot"…).

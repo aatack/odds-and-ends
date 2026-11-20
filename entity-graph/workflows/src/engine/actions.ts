@@ -307,7 +307,7 @@ export const itemActions: Action[] = [
     unsafe: false,
     description:
       "Add items in a topic's comments (or in a bot's chat): comments (topics with just text), scripts, tasks to split work off (topics given `assignees`: owned, and pinned where they are made). " +
-      'With `via: notes`, in its notes (its tree) instead. With no item_id, add topics, bots, scripts or people that sit in none.',
+      'With `via: notes`, in its notes (its tree) instead: nest them (a short title per note, its detail in its own `notes`, under a `section` heading), rather than adding a flat list of long notes. With no item_id, add topics, bots, scripts or people that sit in none.',
     input: { item_id: itemId.optional(), items: z.array(spec), via: z.enum(['comments', 'notes']).optional() },
     run: async (a, ctx) => {
       return { ids: await ctx.engine.addItems(a.item_id ? String(a.item_id) : null, a.items as ItemSpec[], ctx.actor, ctx.author, (a.via as 'comments' | 'notes') ?? 'comments') }

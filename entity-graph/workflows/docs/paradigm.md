@@ -29,6 +29,9 @@ The text uses ASD-STE100 Simplified Technical English.
 - A topic has two lists of items:
   - Its **comments**. This is its chat: the history of the topic, in order.
   - Its **notes**. This is a tree of topics.
+    Write them as a tree, not a flat list: headings (`section`) hold what is
+    under them, each note's first line is a short title, and its detail goes
+    in notes nested under it, one point each.
 - A topic shows one of the two lists. Use the menu at the top of the topic to
   select which. The chat is the default.
 - A link of the type `comments` or `notes` connects a topic to each item in
