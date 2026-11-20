@@ -82,15 +82,13 @@ export function focusText(read: Reader, id: string, opts: FocusOptions = {}): st
   const kind = focusKind(info)
   // Its notes: every row, depth first, oldest first: a topic's text on one line, anything else as its pill.
   const rows: { id: string; text: string }[] = []
-  const seen = new Set<string>([id])
-  const walk = (parent: string, depth: number) => {
+  // Along each path, an item is shown once (an item moved inside itself makes a loop); an item in two places shows in both.
+  const walk = (parent: string, depth: number, path: Set<string> = new Set([id])) => {
     for (const k of read.notes(parent)) {
-      // Once each: an item moved inside itself makes a loop.
-      if (seen.has(k.id)) continue
-      seen.add(k.id)
+      if (path.has(k.id)) continue
       const line = `${k.params.section === true ? '# ' : ''}${mark(k)}${k.type === 'topic' ? String(k.params.text ?? '').replace(/\n+/g, ' ') : pillText(k, { ids })}`
       rows.push({ id: k.id, text: `${'  '.repeat(depth)}- ${line}${held(k, 'comments')}` })
-      walk(k.id, depth + 1)
+      walk(k.id, depth + 1, new Set([...path, k.id]))
     }
   }
   walk(id, 0)

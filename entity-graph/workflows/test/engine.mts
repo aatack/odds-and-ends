@@ -19,6 +19,7 @@ import { runScript } from '../src/engine/script.ts'
 import { trustFolders, trustTargets } from '../src/engine/trust.ts'
 import { ASK, BotRunner, isOffline, limitedUntil, MAX_BOTS, promptFor, type SpawnBot } from '../src/engine/workers.ts'
 import { cardText, focusText, pillText } from '../src/engine/views.ts'
+import type { ItemInfo } from '../src/shared/types.ts'
 
 const MINUTE = 60_000
 let clock = 1_000_000
@@ -463,6 +464,13 @@ await engine.close(loose)
   await engine.moveItem(b, a1, 'alex')
   assert.deepEqual(engine.subtree(b).map((i) => i.params.text), ['B', 'A1'], 'a loop is walked once')
   assert.deepEqual(engine.subtree(root).map((i) => i.params.text), ['Plan', 'A'], 'and is in nothing else')
+  {
+    // Drawn per path: an item in two places shows in both (A > B > C, A > C), and a loop (C > A) stops where it closes.
+    const fake = (id: string, text: string): ItemInfo => ({ ...engine.info(root)!, id, type: 'topic', params: { text } })
+    const rows: Record<string, string[]> = { A: ['B', 'C'], B: ['C'], C: ['A'] }
+    const reader = { info: (i: string) => fake(i, i), children: () => [], notes: (i: string) => (rows[i] ?? []).map((k) => fake(k, k)) }
+    assert.deepEqual(focusText(reader, 'A')!.split('\n').filter((l) => /^\s*- /.test(l)), ['- B', '  - C', '- C'])
+  }
   await engine.moveItem(b, root, 'alex')
   await engine.moveItem(a1, b, 'alex')
   await engine.moveItem(a, null, 'alex')

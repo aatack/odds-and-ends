@@ -1605,7 +1605,8 @@ export class Engine extends EventEmitter {
 
   /**
    * An item and its notes, the notes view's tree: the topic first, then each item in its notes, depth first, oldest
-   * first (each with its `parentId`). Below it, only topics' notes are walked into: anything else is a leaf. At most `limit`.
+   * first (each with its `parentId`). Each item is listed once: it is the set of items the tree is drawn from (the
+   * reader walks it again, path by path), so a loop ends here. At most `limit`.
    */
   subtree(id: string, limit = 20_000): ItemInfo[] {
     const root = this.row(id)
@@ -1613,7 +1614,7 @@ export class Engine extends EventEmitter {
     const out: ItemInfo[] = []
     const seen = new Set<string>()
     const walk = (r: ItemRow) => {
-      // Once each: an item moved inside itself makes a loop.
+      // Listed once each (a loop ends here); the tree itself is drawn per path, by the reader.
       if (out.length >= limit || seen.has(r.id)) return
       seen.add(r.id)
       out.push(this.toInfo(r))
