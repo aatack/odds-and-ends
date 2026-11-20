@@ -11,7 +11,7 @@
 // write therefore shows at once, and a write that the server refuses goes away
 // again with no extra work: its entry leaves `pending`.
 
-import { matches } from './filter.js'
+import { matches, type LinkTest } from './filter.js'
 import type {
   Change,
   Direction,
@@ -104,6 +104,23 @@ export function viewOf(state: CacheState): EntityView {
 /** Whether a record's entity is visible through links: it has a type. */
 export function isTyped(values: Values): boolean {
   return values[TYPE_KEY] !== undefined && values[TYPE_KEY] !== null
+}
+
+/**
+ * `has_link` over what the view holds of an entity: a loaded link group (a
+ * new local entity's absent groups count as empty) has a link to an entity
+ * not known to be untyped, as the server counts only links to typed
+ * entities. A group that isn't loaded gives `undefined`.
+ */
+export function linkTestOf(view: EntityView, record: EntityRecord): LinkTest {
+  return (linkType, direction) => {
+    const links = record.links[groupKey(linkType, direction)] ?? (record.local ? [] : undefined)
+    if (!links) return undefined
+    return links.some((l) => {
+      const far = view.get(otherEnd(l, direction))?.values
+      return far === undefined || isTyped(far)
+    })
+  }
 }
 
 /** The entities that a batch of ops writes to. */

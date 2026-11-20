@@ -1229,6 +1229,14 @@ fn rand_filter(r: &mut Rng, depth: usize) -> Filter {
             _ => Filter::Not(Box::new(rand_filter(r, depth - 1))),
         };
     }
+    if r.chance(1, 6) {
+        let dir = if r.chance(1, 2) {
+            Direction::Outbound
+        } else {
+            Direction::Inbound
+        };
+        return Filter::HasLink(["child", "ref", "none"][r.below(3)].into(), dir);
+    }
     match r.below(14) {
         0 => Filter::Eq(TYPE_KEY.into(), ["note", "task", "list"][r.below(3)].into()),
         1 | 2 => Filter::Eq(key(r), rand_value(r)),
@@ -1273,7 +1281,10 @@ fn compare_finds(rig: &Rig, r: &mut Rng, ctx: &str) {
             let mut want: Vec<String> = names
                 .iter()
                 .filter(|e| w.exists(e) && (include_archived || w.typed(e)))
-                .filter(|e| crate::find::matches(&filter, e, &w.values(e)))
+                .filter(|e| {
+                    let linked = |t: &str, d: Direction| !w.links(&rig.m, e, t, d, true).is_empty();
+                    crate::find::matches_linked(&filter, e, &w.values(e), &linked)
+                })
                 .cloned()
                 .collect();
             want.sort();

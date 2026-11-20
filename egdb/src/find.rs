@@ -27,9 +27,10 @@ use rusqlite::types::Value as SqlValue;
 
 use crate::codec::encode_value;
 use crate::error::{Error, Result};
+use crate::read::resolve_links;
 use crate::read::{any_event, resolve_values, resolve_values_of};
 use crate::store::Store;
-use crate::types::{BranchId, Value, TYPE_KEY};
+use crate::types::{BranchId, Direction, Value, TYPE_KEY};
 use crate::view::{View, OPEN};
 
 /// A Rust predicate on an entity's final values: `(entity ID, values)`.
@@ -53,6 +54,10 @@ pub type Predicate = Arc<dyn Fn(&str, &BTreeMap<String, Value>) -> bool + Send +
 /// - `In(k, vs)`: `Eq(k, v)` for some `v`.
 /// - `IsNull(k)`: the key is absent. `NotNull(k)`: it has a value.
 /// - `And([])` is true, `Or([])` is false.
+/// - `HasLink(t, d)`: the entity has at least one live link of type `t` in
+///   direction `d` to an entity with a type: a link that [`Store::links`]
+///   returns. Only `find` reads links; `walk` and `prove` take filters on
+///   values only.
 /// - `Custom(f)`: `f(entity ID, final values)`.
 #[derive(Clone)]
 pub enum Filter {
@@ -71,6 +76,7 @@ pub enum Filter {
     And(Vec<Filter>),
     Or(Vec<Filter>),
     Not(Box<Filter>),
+    HasLink(String, Direction),
     Custom(Predicate),
 }
 
@@ -92,6 +98,7 @@ impl fmt::Debug for Filter {
             Filter::And(v) => f.debug_tuple("And").field(v).finish(),
             Filter::Or(v) => f.debug_tuple("Or").field(v).finish(),
             Filter::Not(x) => f.debug_tuple("Not").field(x).finish(),
+            Filter::HasLink(t, d) => write!(f, "HasLink({t:?}, {d:?})"),
             Filter::Custom(_) => write!(f, "Custom(..)"),
         }
     }
@@ -100,6 +107,15 @@ impl fmt::Debug for Filter {
 impl Filter {
     pub fn eq(key: impl Into<String>, value: impl Into<Value>) -> Self {
         Filter::Eq(key.into(), value.into())
+    }
+    pub fn has_link(link_type: impl Into<String>, direction: Direction) -> Self {
+        Filter::HasLink(link_type.into(), direction)
+    }
+    /// Whether the filter reads links (has a [`Filter::HasLink`]).
+    pub fn reads_links(&self) -> bool {
+        let mut pairs = BTreeSet::new();
+        link_pairs(self, &mut pairs);
+        !pairs.is_empty()
     }
     pub fn custom(
         f: impl Fn(&str, &BTreeMap<String, Value>) -> bool + Send + Sync + 'static,
@@ -222,8 +238,22 @@ fn validate(f: &Filter) -> Result<()> {
     }
 }
 
-/// Whether the final values of entity `id` match.
+/// Whether the final values of entity `id` match. [`Filter::HasLink`] is
+/// false here: see [`matches_linked`].
 pub(crate) fn matches(f: &Filter, id: &str, vals: &BTreeMap<String, Value>) -> bool {
+    matches_linked(f, id, vals, &|_, _| false)
+}
+
+/// Whether entity `id` matches, given its final values and whether it has a
+/// live link of each `(link type, direction)` (to an entity with a type).
+pub(crate) fn matches_linked(
+    f: &Filter,
+    id: &str,
+    vals: &BTreeMap<String, Value>,
+    links: &dyn Fn(&str, Direction) -> bool,
+) -> bool {
+    let matches =
+        |f: &Filter, id: &str, vals: &BTreeMap<String, Value>| matches_linked(f, id, vals, links);
     let text = |k: &str| match vals.get(k) {
         Some(Value::Text(t)) => Some(t.as_str()),
         _ => None,
@@ -252,8 +282,53 @@ pub(crate) fn matches(f: &Filter, id: &str, vals: &BTreeMap<String, Value>) -> b
         Filter::And(v) => v.iter().all(|x| matches(x, id, vals)),
         Filter::Or(v) => v.iter().any(|x| matches(x, id, vals)),
         Filter::Not(x) => !matches(x, id, vals),
+        Filter::HasLink(t, d) => links(t, *d),
         Filter::Custom(p) => p(id, vals),
     }
+}
+
+/// The `(link type, direction)` pairs that the filter reads.
+pub(crate) fn link_pairs(f: &Filter, out: &mut BTreeSet<(String, Direction)>) {
+    match f {
+        Filter::HasLink(t, d) => {
+            out.insert((t.clone(), *d));
+        }
+        Filter::And(v) | Filter::Or(v) => v.iter().for_each(|x| link_pairs(x, out)),
+        Filter::Not(x) => link_pairs(x, out),
+        _ => {}
+    }
+}
+
+/// Which entities of a batch have a live link of each pair, to an entity
+/// with a type: `(entity, link type, direction)`.
+pub(crate) type LinkFacts = HashSet<(i64, String, Direction)>;
+
+fn link_facts(
+    conn: &rusqlite::Connection,
+    view: &View,
+    eids: &[i64],
+    pairs: &BTreeSet<(String, Direction)>,
+) -> Result<LinkFacts> {
+    let mut out = LinkFacts::new();
+    if eids.is_empty() {
+        return Ok(out);
+    }
+    for dir in [Direction::Outbound, Direction::Inbound] {
+        let types: Vec<&str> = pairs
+            .iter()
+            .filter(|p| p.1 == dir)
+            .map(|p| p.0.as_str())
+            .collect();
+        if types.is_empty() {
+            continue;
+        }
+        for ((eid, ty, _), c) in resolve_links(conn, view, eids, dir, &types, true)? {
+            if c.data.1.is_some() {
+                out.insert((eid, ty, dir));
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// The keys that the filter reads; `None` when it can read any key.
@@ -276,6 +351,7 @@ fn keys_of(f: &Filter, out: &mut BTreeSet<String>) -> bool {
         }
         Filter::And(v) | Filter::Or(v) => v.iter().all(|x| keys_of(x, out)),
         Filter::Not(x) => keys_of(x, out),
+        Filter::HasLink(..) => true,
         Filter::Custom(_) => false,
     }
 }
@@ -303,6 +379,9 @@ enum Plan {
     All(Vec<Plan>),
     /// Entities that are candidates of some part.
     Any(Vec<Plan>),
+    /// Entities with a link event of this type in this direction that does
+    /// not remove the link.
+    Link(String, Direction),
     /// Every entity in the store dictionary.
     Everything,
 }
@@ -317,6 +396,7 @@ impl Plan {
             Plan::Term(_, Cond::Range(..)) => 12,
             Plan::Term(_, Cond::Instr(..)) => 20,
             Plan::Term(_, Cond::NotNull) => 30,
+            Plan::Link(..) => 25,
             Plan::All(v) => v.iter().map(Plan::rank).min().unwrap_or(40),
             Plan::Any(v) => v.iter().map(Plan::rank).sum(),
             Plan::Everything => 40,
@@ -382,6 +462,7 @@ fn plan_of(f: &Filter) -> Option<Plan> {
         Filter::Contains(k, s) => term(k, Cond::Instr(s.clone(), false)),
         Filter::ContainsIgnoreCase(k, s) => term(k, Cond::Instr(s.to_ascii_lowercase(), true)),
         Filter::NotNull(k) => term(k, Cond::NotNull),
+        Filter::HasLink(t, d) => Some(Plan::Link(t.clone(), *d)),
         Filter::And(v) => {
             let mut parts: Vec<Plan> = v.iter().filter_map(plan_of).collect();
             parts.sort_by_key(Plan::rank);
@@ -552,6 +633,36 @@ impl Sql {
                 }
                 arms.join(" UNION ")
             }
+            Plan::Link(ty, dir) => {
+                let t = self.bind(SqlValue::Text(ty.clone()));
+                let me = link_end(*dir);
+                let mut arms = Vec::new();
+                for src in &view.sources {
+                    for &(lo, hi) in &src.intervals {
+                        let bid = src.bid;
+                        let seq = if lo <= 1 && hi == OPEN {
+                            String::new()
+                        } else {
+                            format!(" AND +seq BETWEEN {lo} AND {hi}")
+                        };
+                        arms.push(format!(
+                            "SELECT DISTINCT {me} AS eid FROM link_current \
+                             WHERE bid = {bid} AND link_type = {t} AND sort IS NOT NULL{seq}"
+                        ));
+                        if hi != OPEN {
+                            arms.push(format!(
+                                "SELECT DISTINCT {me} AS eid FROM link_history \
+                                 WHERE bid = {bid} AND link_type = {t} AND sort IS NOT NULL \
+                                 AND seq BETWEEN {lo} AND {hi} AND superseded_by > {hi}"
+                            ));
+                        }
+                    }
+                }
+                if arms.is_empty() {
+                    arms.push("SELECT eid FROM entities WHERE 0".into());
+                }
+                arms.join(" UNION ")
+            }
             Plan::All(parts) => parts
                 .iter()
                 .map(|p| format!("SELECT eid FROM ({})", self.gen(view, p)))
@@ -602,6 +713,42 @@ impl Sql {
                     format!("({})", arms.join(" OR "))
                 }
             }
+            Plan::Link(ty, dir) => {
+                let t = self.bind(SqlValue::Text(ty.clone()));
+                let me = link_end(*dir);
+                let (current, history) = match dir {
+                    Direction::Outbound => ("", "link_history_target"),
+                    Direction::Inbound => (" INDEXED BY link_current_in", "link_history_in"),
+                };
+                let mut arms = Vec::new();
+                for src in &view.sources {
+                    for &(lo, hi) in &src.intervals {
+                        let bid = src.bid;
+                        let seq = if lo <= 1 && hi == OPEN {
+                            String::new()
+                        } else {
+                            format!(" AND seq BETWEEN {lo} AND {hi}")
+                        };
+                        arms.push(format!(
+                            "EXISTS (SELECT 1 FROM link_current{current} WHERE bid = {bid} \
+                             AND {me} = {col} AND link_type = {t} AND sort IS NOT NULL{seq})"
+                        ));
+                        if hi != OPEN {
+                            arms.push(format!(
+                                "EXISTS (SELECT 1 FROM link_history INDEXED BY {history} \
+                                 WHERE bid = {bid} AND {me} = {col} AND link_type = {t} \
+                                 AND seq BETWEEN {lo} AND {hi} AND superseded_by > {hi} \
+                                 AND sort IS NOT NULL)"
+                            ));
+                        }
+                    }
+                }
+                if arms.is_empty() {
+                    "0".into()
+                } else {
+                    format!("({})", arms.join(" OR "))
+                }
+            }
             Plan::All(parts) => format!(
                 "({})",
                 parts
@@ -621,6 +768,14 @@ impl Sql {
             ),
             Plan::Everything => "1".into(),
         }
+    }
+}
+
+/// The column of a link row that holds the asked-for entity.
+fn link_end(dir: Direction) -> &'static str {
+    match dir {
+        Direction::Outbound => "source",
+        Direction::Inbound => "destination",
     }
 }
 
@@ -703,7 +858,9 @@ impl Store {
             None => Plan::Everything,
         };
 
-        // Which keys the check needs.
+        // Which links and keys the check needs.
+        let mut pairs = BTreeSet::new();
+        link_pairs(filter, &mut pairs);
         let mut keys = BTreeSet::new();
         let all_keys = options.values || !keys_of(filter, &mut keys);
         if !options.include_archived {
@@ -833,6 +990,19 @@ impl Store {
                 } else {
                     eids.iter().copied().collect()
                 };
+            let facts = if pairs.is_empty() {
+                LinkFacts::new()
+            } else {
+                let typed: Vec<i64> = eids
+                    .iter()
+                    .copied()
+                    .filter(|e| {
+                        options.include_archived
+                            || vals.get(e).is_some_and(|v| v.contains_key(TYPE_KEY))
+                    })
+                    .collect();
+                link_facts(&self.conn, &view, &typed, &pairs)?
+            };
             let empty = BTreeMap::new();
             for (eid, id) in &cands {
                 if !exists.contains(eid) {
@@ -842,7 +1012,8 @@ impl Store {
                 if !options.include_archived && !v.contains_key(TYPE_KEY) {
                     continue;
                 }
-                if !matches(filter, id, v) {
+                let linked = |t: &str, d: Direction| facts.contains(&(*eid, t.to_owned(), d));
+                if !matches_linked(filter, id, v, &linked) {
                     continue;
                 }
                 rows.push(FindRow {
@@ -968,6 +1139,7 @@ impl Store {
                 most.min(cap)
             }
             Plan::Term(key, cond) => self.count_exact(view, key, cond, cap)?,
+            Plan::Link(ty, _) => self.count_links(view, ty, cap)?,
             Plan::All(parts) => {
                 let mut least = cap;
                 for p in parts {
@@ -1012,6 +1184,24 @@ impl Store {
                 .conn
                 .prepare_cached(&text)?
                 .query_row(rusqlite::params_from_iter(sql.params.iter()), |r| r.get(0))?;
+            most = most.max(n);
+        }
+        Ok(most)
+    }
+
+    /// The live link rows of a type in each layer's current table, counted
+    /// up to `cap`; the largest of the layers. It counts links, not the
+    /// entities at either end: an over-estimate, for plan choices only.
+    fn count_links(&self, view: &View, ty: &str, cap: i64) -> Result<i64> {
+        let mut most = 0;
+        for src in &view.sources {
+            let n: i64 = self
+                .conn
+                .prepare_cached(&format!(
+                    "SELECT count(*) FROM (SELECT 1 FROM link_current \
+                     WHERE bid = ?1 AND link_type = ?2 AND sort IS NOT NULL LIMIT {cap})"
+                ))?
+                .query_row(rusqlite::params![src.bid, ty], |r| r.get(0))?;
             most = most.max(n);
         }
         Ok(most)
@@ -1225,6 +1415,8 @@ impl Store {
     ) -> Result<Find> {
         let order_term = Filter::NotNull(key.to_owned());
         let full = Filter::And(vec![order_term, filter.clone()]);
+        let mut pairs = BTreeSet::new();
+        link_pairs(filter, &mut pairs);
         let mut keys = BTreeSet::new();
         let all_keys = options.values || !keys_of(&full, &mut keys);
         if !options.include_archived {
@@ -1249,8 +1441,8 @@ impl Store {
                 o
             }
         };
-        // Roll up a batch; the final values of the entities that match.
-        let check = |eids: &[i64]| -> Result<HashMap<i64, BTreeMap<String, Value>>> {
+        // Roll up a batch: the final values, and the links the filter reads.
+        let check = |eids: &[i64]| -> Result<(HashMap<i64, BTreeMap<String, Value>>, LinkFacts)> {
             let rolled = if all_keys {
                 resolve_values(&self.conn, view, eids, None)?
             } else {
@@ -1262,7 +1454,13 @@ impl Store {
                     vals.entry(eid).or_default().insert(k, c.data);
                 }
             }
-            Ok(vals)
+            let facts = if pairs.is_empty() {
+                LinkFacts::new()
+            } else {
+                let some: Vec<i64> = vals.keys().copied().collect();
+                link_facts(&self.conn, view, &some, &pairs)?
+            };
+            Ok((vals, facts))
         };
         let ext_ids = |eids: &[i64]| -> Result<HashMap<i64, String>> {
             let mut stmt = self.conn.prepare_cached(
@@ -1274,8 +1472,10 @@ impl Store {
                 .collect::<rusqlite::Result<HashMap<i64, String>>>()?;
             Ok(rows)
         };
-        let keep = |id: &str, v: &BTreeMap<String, Value>| {
-            (options.include_archived || v.contains_key(TYPE_KEY)) && matches(&full, id, v)
+        let keep = |eid: i64, id: &str, v: &BTreeMap<String, Value>, facts: &LinkFacts| {
+            let linked = |t: &str, d: Direction| facts.contains(&(eid, t.to_owned(), d));
+            (options.include_archived || v.contains_key(TYPE_KEY))
+                && matches_linked(&full, id, v, &linked)
         };
         let row = |id: &str, v: BTreeMap<String, Value>| FindRow {
             id: id.to_owned(),
@@ -1316,9 +1516,10 @@ impl Store {
             let mut found: Vec<((SqlValue, i64), BTreeMap<String, Value>)> = Vec::new();
             for batch in eids.chunks(2048) {
                 let ids = ext_ids(batch)?;
-                for (eid, v) in check(batch)? {
+                let (vals, facts) = check(batch)?;
+                for (eid, v) in vals {
                     let id = &ids[&eid];
-                    if !keep(id, &v) {
+                    if !keep(eid, id, &v, &facts) {
                         continue;
                     }
                     let pos = (sql_value(&v[key]), eid);
@@ -1417,7 +1618,7 @@ impl Store {
             let mut eids: Vec<i64> = cands.iter().map(|c| c.1).collect();
             eids.sort_unstable();
             eids.dedup();
-            let mut vals = check(&eids)?;
+            let (mut vals, facts) = check(&eids)?;
             let ids = ext_ids(&eids)?;
             for (v, eid) in &cands {
                 let Some(fv) = vals.get(eid) else { continue };
@@ -1427,7 +1628,7 @@ impl Store {
                     continue;
                 }
                 let id = &ids[eid];
-                if !keep(id, fv) {
+                if !keep(*eid, id, fv, &facts) {
                     continue;
                 }
                 let fv = vals.remove(eid).expect("present");

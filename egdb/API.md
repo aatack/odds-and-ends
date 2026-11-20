@@ -303,7 +303,11 @@ Request: `{branch, filter, options?}`. A filter is one of:
 - `{"contains": {key, value}}`, `contains_ignore_case`, `prefix` (text);
 - `{"in": {key, values}}`;
 - `{"is_null": {key}}`, `{"not_null": {key}}`;
-- `{"and": [..]}`, `{"or": [..]}`, `{"not": <filter>}`.
+- `{"and": [..]}`, `{"or": [..]}`, `{"not": <filter>}`;
+- `{"has_link": {link_type, direction}}`: the entity has at least one live
+  link of that type in that direction (`"outbound"` or `"inbound"`) to an
+  entity with a type, as `/links` returns it. Only `/find` takes it: a
+  `/walk` or `/prove` filter with it is refused (400).
 
 `options` is `{limit?, cursor?, order?, values?, include_archived?,
 scan_limit?}`. `order` is `"entity_id"` (the default), `"insertion"`,

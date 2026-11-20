@@ -213,6 +213,22 @@ describe.skipIf(!haveServer)('Egdb against egdb-server', () => {
       const served = await server.client.find(branch, filter, { limit: 10_000, ...(order && { order }) })
       expect(egdb.findLoaded(filter, { ...(order && { order }) })).toEqual(served.rows.map((r) => r.id))
     }
+    // has_link reads the loaded link groups.
+    for (const filter of [
+      f.hasLink('child', 'outbound'),
+      f.hasLink('child', 'inbound'),
+      f.and(f.eq('type', 'task'), f.not(f.hasLink('child', 'outbound'))),
+      f.or(f.eq('type', 'list'), f.hasLink('child', 'inbound')),
+    ]) {
+      const served = await server.client.find(branch, filter, { limit: 10_000 })
+      expect(served.rows.length).toBeGreaterThan(0)
+      expect(egdb.findLoaded(filter)).toEqual(served.rows.map((r) => r.id))
+    }
+    const [leaf] = egdb.findLoaded(f.and(f.notNull('type'), f.not(f.hasLink('child', 'outbound'))))
+    void egdb.write([op.link(leaf!, 'fl.2', 'child'), op.set('fl.2', 'type', 'task')])
+    expect(egdb.findLoaded(f.hasLink('child', 'outbound'))).toContain(leaf)
+    // A group that isn't loaded: not found.
+    expect(egdb.findLoaded(f.hasLink('other', 'outbound'))).toEqual([])
     // Pending writes count; what is not loaded is not found.
     const fresh2 = fresh()
     expect(fresh2.findLoaded(f.eq('type', 'list'))).toEqual([])

@@ -1,6 +1,6 @@
 export * from './types.js'
 export { EgdbClient, EgdbError, type ClientOptions } from './client.js'
-export { matches, sameValue, compareText, f } from './filter.js'
+export { matches, decide, sameValue, compareText, f, type LinkTest } from './filter.js'
 export { op, between } from './ops.js'
 export {
   TYPE_KEY,
@@ -8,6 +8,7 @@ export {
   groupKey,
   viewOf,
   isTyped,
+  linkTestOf,
   emptyCache,
   inverseOf,
   pinTimestamps,

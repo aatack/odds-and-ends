@@ -655,3 +655,233 @@ fn lone_eq_gives_the_same_pages_at_every_dense_cap() {
         }
     }
 }
+
+// --- has_link ---------------------------------------------------------------
+
+fn lk(src: &str, dst: &str, ty: &str) -> Op {
+    Op::link(src, dst, ty, SortOrder::Timestamp)
+}
+
+fn unlink(src: &str, dst: &str, ty: &str) -> Op {
+    Op::link(src, dst, ty, SortOrder::Removed)
+}
+
+/// The query the workflows app's lists make: what someone has or owns.
+fn lists_query() -> Filter {
+    let not_closed = Filter::Not(Box::new(Filter::eq("open", false)));
+    Filter::Or(vec![
+        Filter::has_link("assignees", Direction::Outbound),
+        Filter::And(vec![
+            Filter::eq(TYPE_KEY, "topic"),
+            Filter::has_link("owns", Direction::Inbound),
+        ]),
+        Filter::And(vec![
+            Filter::In(k(TYPE_KEY), vec!["bot".into(), "script".into()]),
+            Filter::has_link("owns", Direction::Inbound),
+            not_closed,
+        ]),
+    ])
+}
+
+#[test]
+fn has_link_matches_live_links_to_typed_entities_in_either_direction() {
+    let (mut s, b) = store();
+    let mut ops: Vec<Op> = ["p", "a", "b", "c", "d", "x"]
+        .iter()
+        .map(|e| Op::set(*e, TYPE_KEY, "topic"))
+        .collect();
+    ops.extend([
+        lk("a", "p", "assignees"),
+        lk("a", "x", "assignees"),
+        lk("a", "b", "assignees"),
+        lk("b", "p", "assignees"),
+        lk("c", "x", "assignees"),
+        lk("d", "ghost", "assignees"), // never typed
+    ]);
+    w(&mut s, b, ops);
+    w(
+        &mut s,
+        b,
+        vec![
+            unlink("b", "p", "assignees"),
+            Op::set("x", TYPE_KEY, Value::Null),
+        ],
+    );
+    let out = Filter::has_link("assignees", Direction::Outbound);
+    let inb = Filter::has_link("assignees", Direction::Inbound);
+    assert_eq!(ids(&s, b, &out), ["a"]);
+    assert_eq!(ids(&s, b, &inb), ["b", "p"]);
+    assert_eq!(
+        ids(&s, b, &Filter::Not(Box::new(out.clone()))),
+        ["b", "c", "d", "p"]
+    );
+    assert!(ids(&s, b, &Filter::has_link("owns", Direction::Outbound)).is_empty());
+    // A link to an entity that gets its type back counts again.
+    w(&mut s, b, vec![Op::set("x", TYPE_KEY, "topic")]);
+    assert_eq!(ids(&s, b, &out), ["a", "c"]);
+    // Every plan gives the same rows.
+    for probe in 0..3 {
+        crate::find::knobs::PROBE.store(probe, Ordering::Relaxed);
+        for order in [
+            FindOrder::EntityId,
+            FindOrder::Insertion,
+            FindOrder::ValueAsc(k(TYPE_KEY)),
+        ] {
+            let opts = FindOptions {
+                order,
+                limit: 1,
+                ..Default::default()
+            };
+            let mut got = Vec::new();
+            let mut cursor = None;
+            loop {
+                let page = s
+                    .find(
+                        b,
+                        &out,
+                        FindOptions {
+                            cursor,
+                            ..opts.clone()
+                        },
+                    )
+                    .unwrap();
+                got.extend(page.rows.into_iter().map(|r| r.id));
+                cursor = page.next;
+                if cursor.is_none() {
+                    break;
+                }
+            }
+            got.sort();
+            assert_eq!(got, ["a", "c"]);
+        }
+    }
+    crate::find::knobs::PROBE.store(0, Ordering::Relaxed);
+}
+
+#[test]
+fn has_link_reads_a_child_branch_and_its_frozen_parent() {
+    let (mut s, main) = store();
+    w(
+        &mut s,
+        main,
+        vec![
+            Op::set("a", TYPE_KEY, "topic"),
+            Op::set("c", TYPE_KEY, "topic"),
+            Op::set("u", TYPE_KEY, "user"),
+            lk("a", "u", "assignees"),
+            lk("c", "u", "assignees"),
+        ],
+    );
+    let child = s
+        .create_branch("child", &[ParentRef::new(main, SeqRange::up_to(5))])
+        .unwrap();
+    // After the fork: main drops a's link (so the child reads it from
+    // history) and adds b's; the child drops c's.
+    w(
+        &mut s,
+        main,
+        vec![
+            unlink("a", "u", "assignees"),
+            Op::set("b", TYPE_KEY, "topic"),
+            lk("b", "u", "assignees"),
+        ],
+    );
+    w(&mut s, child, vec![unlink("c", "u", "assignees")]);
+    let f = Filter::has_link("assignees", Direction::Outbound);
+    for probe in 0..3 {
+        crate::find::knobs::PROBE.store(probe, Ordering::Relaxed);
+        assert_eq!(ids(&s, main, &f), ["b", "c"], "probe {probe}");
+        assert_eq!(ids(&s, child, &f), ["a"], "probe {probe}");
+        let inb = Filter::has_link("assignees", Direction::Inbound);
+        assert_eq!(ids(&s, child, &inb), ["u"], "probe {probe}");
+    }
+    crate::find::knobs::PROBE.store(0, Ordering::Relaxed);
+}
+
+#[test]
+fn the_workflows_lists_query() {
+    let (mut s, b) = store();
+    w(
+        &mut s,
+        b,
+        vec![
+            Op::set("u", TYPE_KEY, "user"),
+            Op::set("t1", TYPE_KEY, "topic"),   // owned
+            Op::set("t2", TYPE_KEY, "topic"),   // has an assignee
+            Op::set("t3", TYPE_KEY, "topic"),   // neither
+            Op::set("c1", TYPE_KEY, "comment"), // owned, but not a topic
+            Op::set("bot1", TYPE_KEY, "bot"),   // owned, open
+            Op::set("bot2", TYPE_KEY, "bot"),   // owned, closed
+            Op::set("bot2", "open", false),
+            Op::set("s1", TYPE_KEY, "script"), // owned, open: true
+            Op::set("s1", "open", true),
+            lk("u", "t1", "owns"),
+            lk("t2", "u", "assignees"),
+            lk("u", "c1", "owns"),
+            lk("u", "bot1", "owns"),
+            lk("u", "bot2", "owns"),
+            lk("u", "s1", "owns"),
+        ],
+    );
+    assert_eq!(ids(&s, b, &lists_query()), ["bot1", "s1", "t1", "t2"]);
+}
+
+#[test]
+#[ignore = "timing: run with --ignored --nocapture"]
+fn the_workflows_lists_query_is_fast_on_a_large_store() {
+    // 40 000 entities: 30 000 comments, 8 000 topics, 1 000 bots/scripts and
+    // people; about 300 items that someone has or owns.
+    let (mut s, b) = store();
+    let mut ops = Vec::new();
+    for p in 0..1000 {
+        ops.push(Op::set(
+            format!("u{p}"),
+            TYPE_KEY,
+            if p % 2 == 0 { "user" } else { "bot" },
+        ));
+    }
+    for t in 0..8000 {
+        let id = format!("t{t:05}");
+        ops.push(Op::set(&id, TYPE_KEY, "topic"));
+        ops.push(Op::set(&id, "text", format!("topic {t}")));
+        if t % 40 == 0 {
+            ops.push(lk(&id, &format!("u{}", t % 1000), "assignees"));
+        }
+        if t % 50 == 0 {
+            ops.push(lk(&format!("u{}", t % 1000), &id, "owns"));
+        }
+        if t > 0 {
+            ops.push(lk(&format!("t{:05}", t / 4), &id, "notes"));
+        }
+    }
+    for c in 0..30000 {
+        let id = format!("c{c:05}");
+        ops.push(Op::set(&id, TYPE_KEY, "comment"));
+        ops.push(Op::set(&id, "text", format!("comment {c}")));
+        ops.push(lk(&format!("t{:05}", c % 8000), &id, "comments"));
+        ops.push(lk(&format!("u{}", c % 1000), &id, "owns"));
+    }
+    for chunk in ops.chunks(5000) {
+        w(&mut s, b, chunk.to_vec());
+    }
+    let f = lists_query();
+    let start = std::time::Instant::now();
+    let mut n = 0;
+    let runs = 10;
+    for _ in 0..runs {
+        let page = s
+            .find(
+                b,
+                &f,
+                FindOptions {
+                    limit: 10_000,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        n = page.rows.len();
+    }
+    let each = start.elapsed() / runs;
+    println!("lists query: {n} rows, {each:?} each");
+    assert!(n > 300);
+}

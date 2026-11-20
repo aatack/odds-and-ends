@@ -69,6 +69,10 @@ pub(crate) enum FilterDto {
     And(Vec<FilterDto>),
     Or(Vec<FilterDto>),
     Not(Box<FilterDto>),
+    HasLink {
+        link_type: String,
+        direction: DirectionDto,
+    },
 }
 
 impl From<FilterDto> for Filter {
@@ -90,6 +94,10 @@ impl From<FilterDto> for Filter {
             FilterDto::And(fs) => Filter::And(fs.into_iter().map(Filter::from).collect()),
             FilterDto::Or(fs) => Filter::Or(fs.into_iter().map(Filter::from).collect()),
             FilterDto::Not(f) => Filter::Not(Box::new(Filter::from(*f))),
+            FilterDto::HasLink {
+                link_type,
+                direction,
+            } => Filter::HasLink(link_type, direction.into()),
         }
     }
 }

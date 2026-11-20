@@ -154,6 +154,12 @@ export type Filter =
   | { and: Filter[] }
   | { or: Filter[] }
   | { not: Filter }
+  /**
+   * At least one live link of this type in this direction, to an entity with
+   * a type (a link that `links` returns). Only `find` reads links: a walk's
+   * `descend` and `include` refuse it.
+   */
+  | { has_link: { link_type: string; direction: Direction } }
 
 export type FindOrder = 'entity_id' | 'insertion' | { value_asc: string } | { value_desc: string }
 

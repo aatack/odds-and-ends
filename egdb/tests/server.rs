@@ -386,6 +386,45 @@ async fn find_filter_order_and_paging() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn find_has_link_and_walk_refuses_it() {
+    let s = plain().await;
+    let b = make_branch(&s.base).await;
+    post_ok(
+        &s.base,
+        "/write",
+        json!({ "branch": b, "author": "u", "ops": [
+        { "set": { "entity": "u", "key": "type", "value": "user" } },
+        { "set": { "entity": "t1", "key": "type", "value": "topic" } },
+        { "set": { "entity": "t2", "key": "type", "value": "topic" } },
+        { "link": { "source": "t1", "destination": "u", "link_type": "assignees" } }
+    ] }),
+    )
+    .await;
+    let has = json!({ "has_link": { "link_type": "assignees", "direction": "outbound" } });
+    let page = post_ok(&s.base, "/find", json!({ "branch": b, "filter": has })).await;
+    assert_eq!(page["rows"][0]["id"], "t1");
+    assert_eq!(page["rows"].as_array().unwrap().len(), 1);
+    let not = json!({ "and": [
+        { "eq": { "key": "type", "value": "topic" } },
+        { "not": { "has_link": { "link_type": "assignees", "direction": "outbound" } } }
+    ] });
+    let page = post_ok(&s.base, "/find", json!({ "branch": b, "filter": not })).await;
+    assert_eq!(page["rows"].as_array().unwrap().len(), 1);
+    assert_eq!(page["rows"][0]["id"], "t2");
+    let inbound = json!({ "has_link": { "link_type": "assignees", "direction": "inbound" } });
+    let page = post_ok(&s.base, "/find", json!({ "branch": b, "filter": inbound })).await;
+    assert_eq!(page["rows"][0]["id"], "u");
+    // walk and prove filter on values only.
+    let r = post(
+        &s.base,
+        "/walk",
+        json!({ "branch": b, "start": ["t1"], "follow": {}, "include": has }),
+    )
+    .await;
+    assert_eq!(r.status(), 400);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn walk_follow_predicates_and_paging() {
     let s = plain().await;
     let b = make_branch(&s.base).await;

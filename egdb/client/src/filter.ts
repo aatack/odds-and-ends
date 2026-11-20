@@ -6,10 +6,61 @@
 //
 // One difference: JSON has no integer type, so `1` and `1.0` are the same
 // number here, while the server keeps `Int(1)` and `Float(1.0)` apart.
+//
+// `has_link` reads an entity's links, which the cache may not have loaded.
+// `decide` therefore answers `undefined` when it can't tell, with the usual
+// three-valued logic: `and` is false if any part is false, `or` is true if
+// any part is true, and `not` of "can't tell" can't tell either.
 
-import type { EntityId, Filter, Value, Values } from './types.js'
+import type { Direction, EntityId, Filter, Value, Values } from './types.js'
 
-export function matches(filter: Filter, id: EntityId, values: Values): boolean {
+/**
+ * Whether the entity has a live link of the type and direction (to an entity
+ * with a type), or `undefined` when that link group isn't loaded.
+ */
+export type LinkTest = (linkType: string, direction: Direction) => boolean | undefined
+
+/**
+ * Whether the entity matches. Without `links`, a `has_link` throws: only
+ * `find` reads links (a walk's filters are on values only, as on the server).
+ * With `links`, a group that isn't loaded counts as no match: see `decide`.
+ */
+export function matches(filter: Filter, id: EntityId, values: Values, links?: LinkTest): boolean {
+  return decide(filter, id, values, links) === true
+}
+
+/** Whether the entity matches; `undefined` when a link group it needs isn't loaded. */
+export function decide(filter: Filter, id: EntityId, values: Values, links?: LinkTest): boolean | undefined {
+  if ('has_link' in filter) {
+    if (!links) throw new Error('has_link works only in find, not in a walk\'s descend or include')
+    return links(filter.has_link.link_type, filter.has_link.direction)
+  }
+  if ('and' in filter) {
+    let out: boolean | undefined = true
+    for (const part of filter.and) {
+      const r = decide(part, id, values, links)
+      if (r === false) return false
+      if (r === undefined) out = undefined
+    }
+    return out
+  }
+  if ('or' in filter) {
+    let out: boolean | undefined = false
+    for (const part of filter.or) {
+      const r = decide(part, id, values, links)
+      if (r === true) return true
+      if (r === undefined) out = undefined
+    }
+    return out
+  }
+  if ('not' in filter) {
+    const r = decide(filter.not, id, values, links)
+    return r === undefined ? undefined : !r
+  }
+  return valueMatches(filter, values)
+}
+
+function valueMatches(filter: Filter, values: Values): boolean {
   if ('eq' in filter) return equals(values, filter.eq.key, filter.eq.value)
   if ('ne' in filter) return !equals(values, filter.ne.key, filter.ne.value)
   if ('lt' in filter) return range(values[filter.lt.key], filter.lt.value, (o) => o < 0)
@@ -33,9 +84,6 @@ export function matches(filter: Filter, id: EntityId, values: Values): boolean {
   if ('in' in filter) return filter.in.values.some((v) => equals(values, filter.in.key, v))
   if ('is_null' in filter) return !present(values, filter.is_null.key)
   if ('not_null' in filter) return present(values, filter.not_null.key)
-  if ('and' in filter) return filter.and.every((f) => matches(f, id, values))
-  if ('or' in filter) return filter.or.some((f) => matches(f, id, values))
-  if ('not' in filter) return !matches(filter.not, id, values)
   throw new Error(`unknown filter ${JSON.stringify(filter)}`)
 }
 
@@ -105,4 +153,5 @@ export const f = {
   and: (...filters: Filter[]): Filter => ({ and: filters }),
   or: (...filters: Filter[]): Filter => ({ or: filters }),
   not: (filter: Filter): Filter => ({ not: filter }),
+  hasLink: (link_type: string, direction: Direction): Filter => ({ has_link: { link_type, direction } }),
 }

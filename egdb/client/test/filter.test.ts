@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { f, matches } from '../src/filter.js'
+import { decide, f, matches } from '../src/filter.js'
 import { localize } from '../src/find.js'
-import { viewOf, type EntityRecord } from '../src/cache.js'
+import { groupKey, viewOf, type CachedLink, type EntityRecord } from '../src/cache.js'
 
 const v = { type: 'task', title: 'Write REPORT', score: 70, done: false, tags: ['a'] }
 
@@ -20,6 +20,22 @@ describe('matches', () => {
     expect(matches(f.eq('tags', ['a']), 'x', v)).toBe(true)
     expect(matches(f.and(f.notNull('type'), f.not(f.isNull('score'))), 'x', v)).toBe(true)
     expect(matches(f.or(f.isNull('type'), f.lt('score', 0)), 'x', v)).toBe(false)
+  })
+
+  it('reads links for has_link, with three values when a group is not loaded', () => {
+    const links = (t: string) => (t === 'yes' ? true : t === 'no' ? false : undefined)
+    const has = (t: string) => f.hasLink(t, 'outbound')
+    expect(decide(has('yes'), 'x', v, links)).toBe(true)
+    expect(decide(has('no'), 'x', v, links)).toBe(false)
+    expect(decide(has('unloaded'), 'x', v, links)).toBeUndefined()
+    expect(decide(f.not(has('unloaded')), 'x', v, links)).toBeUndefined()
+    expect(decide(f.and(has('unloaded'), has('no')), 'x', v, links)).toBe(false)
+    expect(decide(f.and(has('unloaded'), has('yes')), 'x', v, links)).toBeUndefined()
+    expect(decide(f.or(has('unloaded'), has('yes')), 'x', v, links)).toBe(true)
+    expect(decide(f.or(has('unloaded'), f.eq('type', 'note')), 'x', v, links)).toBeUndefined()
+    expect(matches(has('unloaded'), 'x', v, links)).toBe(false)
+    // Without links (a walk's filters), has_link is refused.
+    expect(() => matches(has('yes'), 'x', v)).toThrow(/only in find/)
   })
 })
 
@@ -45,5 +61,32 @@ describe('localize', () => {
 
   it('leaves a match past the last fetched row to the next page', () => {
     expect(localize(view, { ids: ['a', 'b'], done: false, filter, written: new Set(['d']) })).toEqual(['a', 'b'])
+  })
+
+  it('decides has_link from the loaded link groups, and keeps the server\'s answer where a group is not loaded', () => {
+    const link = (source: string, destination: string): CachedLink => ({ source, destination, link_type: 'assignees', sort: 1, event: null })
+    const out = groupKey('assignees', 'outbound')
+    const rec = (id: string, values: Record<string, string>, links: Record<string, CachedLink[]> = {}, local = false): [string, EntityRecord] => [
+      id,
+      { id, values, links, ...(local && { local }) },
+    ]
+    const base = new Map([
+      rec('u', { type: 'user' }),
+      rec('gone', {}), // known to have no type
+      rec('a', { type: 'topic' }, { [out]: [link('a', 'u')] }), // listed, still has one
+      rec('b', { type: 'topic' }, { [out]: [] }), // listed, lost it here
+      rec('c', { type: 'topic' }, { [out]: [link('c', 'u')] }), // gained one here
+      rec('d', { type: 'topic' }), // group not loaded, listed
+      rec('e', { type: 'topic' }), // group not loaded, not listed
+      rec('g', { type: 'topic' }, { [out]: [link('g', 'gone')] }), // only to an untyped entity
+      rec('n', { type: 'topic' }, {}, true), // new here: no links
+    ])
+    const view = viewOf({ base, pending: [] })
+    const has = f.hasLink('assignees', 'outbound')
+    const written = new Set(['a', 'b', 'c', 'd', 'e', 'g', 'n'])
+    expect(localize(view, { ids: ['a', 'b', 'd'], done: true, filter: has, written })).toEqual(['a', 'c', 'd'])
+    expect(localize(view, { ids: ['g'], done: true, filter: has, written })).toEqual(['a', 'c'])
+    const without = f.and(f.eq('type', 'topic'), f.not(has))
+    expect(localize(view, { ids: ['e'], done: true, filter: without, written })).toEqual(['b', 'e', 'g', 'n'])
   })
 })

@@ -11,6 +11,7 @@ import {
   entitiesOf,
   groupsOf,
   inverseOf,
+  linkTestOf,
   loadedFromWalk,
   mergeLoaded,
   pinTimestamps,
@@ -373,6 +374,8 @@ export class Egdb {
    * for `insertion`, which the cache does not know), or by a key's value
    * (numbers, with booleans as 0 and 1, before text; only entities with the
    * key; ties by id). No request is made: what is not loaded is not found.
+   * A `has_link` reads the loaded link groups; an entity whose group isn't
+   * loaded is not found unless the rest of the filter decides.
    */
   findLoaded(filter: Filter, options: { order?: FindOrder; include_archived?: boolean } = {}): EntityId[] {
     const state = this.store.get(this.cacheAtom)
@@ -383,11 +386,12 @@ export class Egdb {
     const key = typeof order === 'object' ? ('value_asc' in order ? order.value_asc : order.value_desc) : null
     const rows: { id: EntityId; values: Values }[] = []
     for (const id of ids) {
-      const values = view.get(id)?.values
-      if (!values) continue
+      const record = view.get(id)
+      const values = record?.values
+      if (!record || !values) continue
       if (!options.include_archived && (values.type === undefined || values.type === null)) continue
       if (key !== null && (values[key] === undefined || values[key] === null)) continue
-      if (matches(filter, id, values)) rows.push({ id, values })
+      if (matches(filter, id, values, linkTestOf(view, record))) rows.push({ id, values })
     }
     const byId = (a: { id: EntityId }, b: { id: EntityId }) => compareText(a.id, b.id)
     if (key === null) rows.sort(byId)

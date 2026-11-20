@@ -471,6 +471,17 @@ async fn find(
     Ok(Json(page.into()))
 }
 
+/// `walk` and `prove` filter on values only: `has_link` is for `find`.
+fn values_only(descend: &Option<Filter>, include: &Option<Filter>) -> Result<(), ApiError> {
+    if [descend, include].into_iter().flatten().any(Filter::reads_links) {
+        return Err(crate::Error::Invalid(
+            "has_link works only in find, not in a walk's descend or include".into(),
+        )
+        .into());
+    }
+    Ok(())
+}
+
 #[derive(Deserialize)]
 struct WalkReq {
     branch: String,
@@ -496,6 +507,7 @@ async fn walk(
     let follow: Follow = body.follow.into();
     let descend = body.descend.map(Filter::from);
     let include = body.include.map(Filter::from);
+    values_only(&descend, &include)?;
     let collapsed = body.collapsed.into_iter().collect();
     let options: WalkOptions = body.options.unwrap_or_default().into();
     let result = on_store(&state, move |s| {
@@ -541,6 +553,7 @@ async fn prove(
     let follow: Follow = body.follow.into();
     let descend = body.descend.map(Filter::from);
     let include = body.include.map(Filter::from);
+    values_only(&descend, &include)?;
     let collapsed = body.collapsed.into_iter().collect();
     let options: ProveOptions = body.options.unwrap_or_default().into();
     let result = on_store(&state, move |s| {
