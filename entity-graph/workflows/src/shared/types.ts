@@ -469,7 +469,8 @@ export interface WorkflowsAPI {
   /** Deletes a bot: what it was assigned goes back to the human. */
   deleteBot: (id: string) => Promise<void>
   /** Assigns an item to a person or a bot (on), or takes the assignment away (off). */
-  assign: (itemId: string, to: string, on: boolean) => Promise<void>
+  /** `own` false: only the assignee changes; a topic nobody owns is not given an owner. */
+  assign: (itemId: string, to: string, on: boolean, own?: boolean) => Promise<void>
   /** Every person. */
   users: () => Promise<User[]>
   /** Adds a person (or renames one): their username is their id. */

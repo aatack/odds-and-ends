@@ -102,8 +102,9 @@ export function AssigneePill({ item, overview, act }: { item: Item; overview: Ov
 }
 
 /** Adds the person signed in to the task's assignees, or takes them off if they have it: Ctrl+U, and `AssignMeButton`. */
+/** Only the assignee: the owner is left as it is, even on a topic nobody owns. */
 export function toggleMe(item: Item, me: string, act: Act) {
-  return act(() => api().assign(item.id, me, !item.assignees.includes(me)))
+  return act(() => api().assign(item.id, me, !item.assignees.includes(me), false))
 }
 
 /** Beside the assignees pill: assign yourself (a person with a plus), or unassign yourself (a minus) if you have it. */

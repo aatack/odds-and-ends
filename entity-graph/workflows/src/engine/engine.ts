@@ -655,13 +655,14 @@ export class Engine extends EventEmitter {
    * Assigns an item to someone (an `assignees` link from it), or takes it off them. Assigning someone who has it
    * already writes the link again: for a bot, that makes it due on the item again.
    */
-  setAssignee(itemId: string, to: string, on: boolean, actor: string, runId: string | null = null): void {
+  setAssignee(itemId: string, to: string, on: boolean, actor: string, runId: string | null = null, own = true): void {
     if (!this.row(itemId)) throw new Error(`No item ${itemId}.`)
     if (on && this.holder(to) !== to) throw new Error(`Nobody is ${to}, to assign.`)
     if (!on && !this.assignees(itemId).includes(to)) return
     // Given to someone, a topic nobody owns becomes a task: whoever gave it (a person; a bot's, its owner) is to close it out.
+    // Not with `own` false (Ctrl+U in the window): that only sets or unsets the assignee.
     const r = this.row(itemId)!
-    if (on && r.type === 'topic' && !this.owner(itemId)) {
+    if (own && on && r.type === 'topic' && !this.owner(itemId)) {
       const owner = this.ownerFor(actor, r.parent_id)
       if (owner) this.store.setOwner(itemId, owner, actor, this.now())
     }
@@ -670,10 +671,10 @@ export class Engine extends EventEmitter {
     this.emit('change')
   }
 
-  /** Assigns an item to a person or a bot (by username, name or id), or takes it off them. */
-  async assign(itemId: string, to: string, on: boolean, actor = this.me(), runId: string | null = null): Promise<void> {
+  /** Assigns an item to a person or a bot (by username, name or id), or takes it off them. `own` false leaves its owner as it is. */
+  async assign(itemId: string, to: string, on: boolean, actor = this.me(), runId: string | null = null, own = true): Promise<void> {
     this.must(itemId)
-    this.setAssignee(itemId, on ? this.resolveAssignee(to) : (this.assignees(itemId).find((a) => a === to) ?? this.resolveAssignee(to)), on, actor, runId)
+    this.setAssignee(itemId, on ? this.resolveAssignee(to) : (this.assignees(itemId).find((a) => a === to) ?? this.resolveAssignee(to)), on, actor, runId, own)
     // A script is run from inside a task's queue, so waiting for the queues to empty would wait for itself.
     if (actor !== 'script') await this.idle()
   }
