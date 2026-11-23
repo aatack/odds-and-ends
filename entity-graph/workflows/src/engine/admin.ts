@@ -50,6 +50,7 @@ export class Admin {
         read: i.tools.filter((t) => !t.unsafe).map((t) => ({ name: t.name, description: t.description })),
         write: i.tools.filter((t) => t.unsafe).map((t) => ({ name: t.name, description: t.description })),
         triggers: i.triggers,
+        connectable: !!i.connect,
       })),
     )
     return {
@@ -77,6 +78,14 @@ export class Admin {
     const field = this.engine.integrations.find((i) => i.id === id)?.setup.find((f) => f.key === key)
     if (!field) throw new Error(`No setup value ${key} for ${id}.`)
     this.engine.settings.setIntegrationValue(id, key, value, field.secret)
+  }
+
+  /** Starts an OAuth integration's Connect: the address to approve at, which the window opens in the browser. */
+  async connectIntegration(id: string): Promise<string> {
+    const i = this.engine.integrations.find((x) => x.id === id)
+    if (!i?.connect) throw new Error(`${i?.name ?? id} has no Connect.`)
+    const { url } = await i.connect(this.engine)
+    return url
   }
 
   removeSlack(id: string): void {

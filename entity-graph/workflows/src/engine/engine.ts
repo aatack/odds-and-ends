@@ -1,4 +1,5 @@
 import { runScript } from './script'
+import { googleCalendar } from './calendar'
 import { github } from './github'
 import { slackActions } from './slack'
 import { Files, isText } from './files'
@@ -165,7 +166,7 @@ export class Engine extends EventEmitter {
   /** What file items hold: kept copies under `<dataDir>/files`, or files on this machine they refer to. */
   readonly files: Files
   /** The integrations, each in the one shape (integrations.ts): their tools are among the actions. */
-  readonly integrations: Integration[] = [github]
+  readonly integrations: Integration[] = [github, googleCalendar]
   readonly actions: Action[] = [...itemActions, ...slackActions, ...this.integrations.flatMap((i) => i.tools)]
   readonly itemTypes: ItemType[] = ITEM_TYPES
   readonly presets: Preset[] = PRESETS

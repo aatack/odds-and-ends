@@ -28,7 +28,7 @@ export function IntegrationsPage({ mobile = false }: { mobile?: boolean }) {
       {error && <div className="error">{error}</div>}
 
       {view.registered.map((i) => (
-        <IntegrationCard key={i.id} integration={i} act={act} />
+        <IntegrationCard key={i.id} integration={i} act={act} refresh={refresh} />
       ))}
 
       <section className="card">
@@ -180,7 +180,30 @@ function Deepgram({ view, act }: { view: IntegrationsView; act: (fn: () => Promi
  * setup (each value its own field, how to get it beside it; shown unless secret, then only that it is set, with a
  * way to remove it), the read tools, the write tools (only a person runs these), and the triggers.
  */
-function IntegrationCard({ integration: i, act }: { integration: IntegrationView; act: (fn: () => Promise<unknown>) => Promise<void> }) {
+function IntegrationCard({
+  integration: i,
+  act,
+  refresh,
+}: {
+  integration: IntegrationView
+  act: (fn: () => Promise<unknown>) => Promise<void>
+  refresh: () => Promise<void>
+}) {
+  const [waiting, setWaiting] = useState(false)
+  // Connect: the backend listens for Google's answer on loopback; the page opens the address in the browser, then
+  // looks again every few seconds (for two minutes) until the status says it is connected.
+  const connect = () =>
+    act(async () => {
+      window.open(await api().connectIntegration(i.id), '_blank')
+      setWaiting(true)
+      for (let n = 0; n < 40; n++) {
+        await new Promise((r) => setTimeout(r, 3000))
+        const now = (await api().integrations()).registered.find((x) => x.id === i.id)
+        if (now?.status?.ok) break
+      }
+      setWaiting(false)
+      await refresh()
+    })
   const tools = (list: { name: string; description: string }[]) =>
     list.length ? (
       <ul className="integration-tools">
@@ -198,6 +221,13 @@ function IntegrationCard({ integration: i, act }: { integration: IntegrationView
       <h2>{i.name}</h2>
       {i.status && <Status check={i.status} />}
       <Markdown className="muted" text={`${i.description} ${i.auth.instructions}`} />
+      {i.connectable && (
+        <p>
+          <button data-ui className="primary" disabled={waiting} onClick={() => void connect()}>
+            {waiting ? 'Waiting for you to approve in the browser…' : i.status?.ok ? 'Connect again' : 'Connect'}
+          </button>
+        </p>
+      )}
       <details open>
         <summary>Setup</summary>
         {i.setup.length === 0 && <p className="muted">Nothing to set up.</p>}

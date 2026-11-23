@@ -630,7 +630,7 @@ await engine.close(loose)
 {
   const bot = { engine, author: 'bot' as const, actor: `bot:${threepio}`, itemId: null, runId: null }
   const listed = (await engine.callAction('settings', {}, bot)) as { key: string; value: unknown }[]
-  assert.deepEqual(listed.map((s) => s.key), ['bots.max_running', 'scripts.max_running', 'bots.idle_minutes', 'integration.github.default_repo'])
+  assert.deepEqual(listed.map((s) => s.key), ['bots.max_running', 'scripts.max_running', 'bots.idle_minutes', 'integration.github.default_repo', 'integration.google_calendar.client_id'])
   await engine.callAction('set_setting', { key: 'bots.max_running', value: 3 }, bot)
   assert.equal(engine.settings.get('bots.max_running', 0), 3)
   await engine.callAction('set_setting', { key: 'bots.max_running', value: null }, bot)

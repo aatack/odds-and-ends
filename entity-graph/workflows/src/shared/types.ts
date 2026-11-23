@@ -313,6 +313,8 @@ export interface IntegrationView {
   read: { name: string; description: string }[]
   write: { name: string; description: string }[]
   triggers: { name: string; description: string }[]
+  /** Signed in with OAuth's Connect (`connectIntegration`). */
+  connectable: boolean
 }
 
 export interface IntegrationsView {
@@ -501,6 +503,8 @@ export interface WorkflowsAPI {
   removeSlack: (id: string) => Promise<void>
   /** Sets an integration's setup value, or (null) removes it. */
   setIntegrationValue: (id: string, key: string, value: string | null) => Promise<void>
+  /** Starts an OAuth integration's Connect: answers the address to approve at, in the browser; the token is kept once approved. */
+  connectIntegration: (id: string) => Promise<string>
   /** Empties the Slack cache: everything is fetched again when next asked for. */
   clearSlackCache: () => Promise<void>
   /** Marks every bot's folder, the repos in it and their main repos as trusted by Claude Code: how many there are, and those new. */
@@ -574,7 +578,7 @@ export interface LogEntry {
 export const API_METHODS = [
   'overview', 'inspect', 'catalog', 'create', 'send', 'cancel', 'runNow', 'close', 'reopen', 'write', 'egdb', 'addItems', 'uploadFile', 'paste', 'keepFile', 'fileData', 'fileText', 'saveFileText', 'runTool', 'pin', 'setValue', 'setOpen', 'moveItem', 'newNotes', 'setInferredType', 'setOwner', 'editLog',
   'typeScripts', 'rename', 'saveBot', 'deleteBot',
-  'assign', 'wakeBot', 'users', 'saveUser', 'signIn', 'integrations', 'addSlack', 'removeSlack', 'setIntegrationValue', 'clearSlackCache', 'trustBotFolders', 'slackView', 'slackConversations', 'setDeepgramKey', 'deepgramKey', 'hasDeepgram', 'mcp', 'regenerateMcpToken', 'setMcpPort',
+  'assign', 'wakeBot', 'users', 'saveUser', 'signIn', 'integrations', 'addSlack', 'removeSlack', 'setIntegrationValue', 'connectIntegration', 'clearSlackCache', 'trustBotFolders', 'slackView', 'slackConversations', 'setDeepgramKey', 'deepgramKey', 'hasDeepgram', 'mcp', 'regenerateMcpToken', 'setMcpPort',
   'source', 'phone', 'setPhoneTailnet', 'setPhonePort', 'setPhoneTailnetPort', 'regeneratePhoneToken',
 ] as const satisfies readonly ApiMethod[]
 

@@ -216,6 +216,15 @@ ${say(
 - The default repo is one of the settings: settings lists it, set_setting changes it.`,
 )}
 
+## Google Calendar
+
+Read only: your calendars, events and free/busy, through Google's Calendar API, signed in with OAuth as you. ${say(
+  `Set it up on the [Integrations](#integrations) page: a Desktop OAuth client of your own, then Connect.`,
+  `
+- Reading: calendar_list, calendar_events (a time range, soonest first, with \`search\`), calendar_event (one in full: attendees, description, links), calendar_freebusy (colleagues' busy times).
+- Times are ISO times or dates. Not connected, each tool says so: ask a person to Connect it.`,
+)}
+
 ## Slack
 
 Read only: the app never posts. It reads with a person's user token, one per workspace. ${say(
