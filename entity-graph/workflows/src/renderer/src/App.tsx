@@ -42,7 +42,7 @@ import { api, cache, useWorkflows } from './useWorkflows'
 import { useItemDetail } from './state/detail'
 import { useFinderItems } from './state/items'
 import { opsFor } from './state/ops'
-import { findAtom, findFocusAtom, forwardAtom, menuAtom, previewAtom, renameAtom, searchFocusAtom, viewedAtom, viewsAtom, type View } from './views'
+import { findAtom, findFocusAtom, forwardAtom, menuAtom, NEXT_ORDERS, nextOrderAtom, previewAtom, renameAtom, searchFocusAtom, viewedAtom, viewsAtom, type View } from './views'
 import { FindLine } from './FindLine'
 import { AssignMeButton, AssigneePill, OwnerPill, PickPill, toggleMe } from './Assignees'
 import { BotsPage, botStatus } from './BotsPage'
@@ -373,6 +373,7 @@ function Choices<T extends string>({ label, options, value, set }: { label: stri
 function MenuOptions({ close, onSignOut, onCloseSource, pages }: { close: () => void; onSignOut: () => void; onCloseSource: () => void; pages?: ReactNode }) {
   const w = useItems()
   const [look, setLook] = useAtom(appearanceAtom)
+  const [nextOrder, setNextOrder] = useAtom(nextOrderAtom)
   const source = useAtomValue(sourceAtom)
   const egdb = useEgdb()
   const can = useUndo()
@@ -405,6 +406,8 @@ function MenuOptions({ close, onSignOut, onCloseSource, pages }: { close: () => 
       <Choices label="Style" options={THEMES} value={look.theme} set={(theme) => setLook({ ...look, theme })} />
       <Choices label="Mode" options={MODES} value={look.mode} set={(mode) => setLook({ ...look, mode })} />
       <Choices label="Serif" options={SERIFS} value={look.serif} set={(serif) => setLook({ ...look, serif })} />
+      <DropdownSeparator />
+      <Choices label="Next opens" options={NEXT_ORDERS} value={nextOrder} set={setNextOrder} />
     </>
   )
 }

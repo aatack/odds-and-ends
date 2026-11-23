@@ -91,6 +91,14 @@ export const viewedAtom = atomWithStorage<string[]>('workflows.viewed', [], crea
 export const viewedAtAtom = atomWithStorage<Record<string, number>>('workflows.viewedAt', {}, createJSONStorage(() => localStorage), { getOnInit: true })
 export const VIEWED_LATELY_MS = 30 * 60 * 1000
 
+/** Which of the person's items Next opens first: the last given (the default) or the first. Only this window's; bots keep their own order. */
+export const NEXT_ORDERS = [
+  { id: 'newest', name: 'Newest' },
+  { id: 'oldest', name: 'Oldest' },
+] as const
+export type NextOrder = (typeof NEXT_ORDERS)[number]['id']
+export const nextOrderAtom = atomWithStorage<NextOrder>('workflows.nextOrder', 'newest', createJSONStorage(() => localStorage), { getOnInit: true })
+
 /**
  * An item's other view, opened from a chat's or a tree's margin: over the page, its top left at the right of the icon
  * pressed (`button`; beneath its row, `anchor`, on a phone), as a comment thread opens beside a document: it has the

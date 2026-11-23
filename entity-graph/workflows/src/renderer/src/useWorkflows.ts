@@ -1,6 +1,6 @@
 import { groupKey, type LinkPair } from 'egdb-client'
 import { useEgdb, useEntity } from 'egdb-client/react'
-import { useAtom } from 'jotai'
+import { useAtom, useAtomValue } from 'jotai'
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import type { Catalog, WorkflowsAPI } from '../../shared/types'
 import { browserApi, inBrowser } from './phone'
@@ -9,7 +9,7 @@ import { useItemDetail } from './state/detail'
 import { useItemsOf, useOverview } from './state/items'
 import { loadItems } from '../../shared/reads'
 import { GROUPS, others } from '../../shared/model'
-import { forwardAtom, HISTORY_LIMIT, sameView, VIEWED_LATELY_MS, viewedAtAtom, viewedAtom, viewsAtom, type View } from './views'
+import { forwardAtom, HISTORY_LIMIT, sameView, nextOrderAtom, VIEWED_LATELY_MS, viewedAtAtom, viewedAtom, viewsAtom, type View } from './views'
 
 declare global {
   interface Window {
@@ -98,6 +98,7 @@ export function useWorkflows() {
   }, [])
 
   const [viewedAt, setViewedAt] = useAtom(viewedAtAtom)
+  const nextOrder = useAtomValue(nextOrderAtom)
   /**
    * The history is two stacks, each kept to `HISTORY_LIMIT`: the views opened (the top on screen), and those Back took
    * off. Opening a view puts it on top and clears what Back took off; Back moves the top view onto the other stack;
@@ -144,7 +145,7 @@ export function useWorkflows() {
   /**
    * Next: the next item assigned to the human that they have not looked at in the last half hour, or that someone else
    * has changed since they did (as a bot passes over what it ran on lately), never the one on screen. None, and the list says nothing needs them.
-   * The last given first, read from the window's egdb (loaded first, if it isn't yet), so it opens at once.
+   * The last given first, or the first given with the menu's "Next opens: Oldest" (`nextOrderAtom`), read from the window's egdb (loaded first, if it isn't yet), so it opens at once.
    */
   const next = useCallback(async () => {
     const viewed = viewedLately()
@@ -160,7 +161,7 @@ export function useWorkflows() {
         return !!made && made.author !== me && made.timestamp > viewed[id]
       })
     const id =
-      [...given].reverse().find((l) => {
+      (nextOrder === 'oldest' ? [...given] : [...given].reverse()).find((l) => {
         // Done, or waiting on something, or not an item: not their turn.
         if (!items.get(l.source)?.withYou) return false
         if (l.source === selected) return false
@@ -168,7 +169,7 @@ export function useWorkflows() {
       })?.source ?? null
     if (id) open({ kind: 'event', id })
     else setEmpty(true)
-  }, [selected, open, viewedLately, egdb, me])
+  }, [selected, open, viewedLately, egdb, me, nextOrder])
 
   // What the finder reads as recent: what was viewed here, and who there is.
   const [viewed, setViewed] = useAtom(viewedAtom)
