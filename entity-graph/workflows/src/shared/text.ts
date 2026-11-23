@@ -110,17 +110,18 @@ export function focusText(read: Reader, id: string, opts: FocusOptions = {}): st
     body.push(...(ids ? withIds(shown) : shown.map((r) => r.text)))
     if (offset + limit < rows.length) body.push(`... ${rows.length - offset - limit} more rows below (offset ${offset + limit} for them)`)
   } else if (kind === 'chat') {
-    // A chat's notes come first, the first `limit` rows (its offset pages its messages).
+    // A chat's notes come first, as nested bullets, the first `limit` rows (its offset pages its messages); a blank line
+    // parts them from its messages.
     if (rows.length) {
       const shown = rows.slice(0, limit)
-      body.push('Notes:', ...(ids ? withIds(shown) : shown.map((r) => r.text)))
-      if (limit < rows.length) body.push(`... ${rows.length - limit} more rows of notes`)
+      body.push(...(ids ? withIds(shown) : shown.map((r) => r.text)))
+      if (limit < rows.length) body.push(`  - ... ${rows.length - limit} more notes`)
     }
     const all = read.children(id)
     const end = Math.max(0, all.length - offset)
     const start = Math.max(0, end - limit)
     // Each message after who wrote it, given `who`.
-    if (rows.length && all.length) body.push('Comments:')
+    if (rows.length && all.length) body.push('')
     const shown = all.slice(start, end).map((e) => ({ id: e.id, text: `${who ? `${who.name(e.createdBy)}: ` : ''}${cardText(e)}${held(e, 'notes')}` }))
     if (start > 0) body.push(`... ${start} earlier messages, left out (offset ${offset + (end - start)} for them)`)
     body.push(...(ids ? withIds(shown) : shown.map((r) => r.text)))
