@@ -393,13 +393,10 @@ any more: an older build's `search` item (its `sections`) is left out on load, a
   polling the read tools stands in.
 - On the page, each integration has four sections, each folding: **setup, read, write, triggers**.
 
-Google Calendar (`calendar.ts`) reads one of two ways, read only either way. The simple way is the calendar's secret
-iCal address (`ical_url`, a secret; `ical.ts` reads it with ical.js, expands repeating events, keeps Google's event
-ids and holds the feed for a minute): no Cloud project, but only the person's own calendar. Once OAuth is connected
-it is used instead: the person's own Desktop
-OAuth client (ID and secret in setup) and **Connect** (`Integration.connect`, `connectIntegration`): the backend
-listens on a loopback port for Google's redirect (PKCE), and keeps the refresh token as a secret setup value (removing
-it disconnects); access tokens are held in memory for their hour. Connect works only from the app on this machine.
+Google Calendar (`calendar.ts`) is read only, from the person's own calendar's secret iCal address (`ical_url`, a
+secret): no Cloud project and no OAuth (an OAuth prototype was tried and taken out, as too much setup). `ical.ts` reads
+the feed with ical.js, expands repeating events, keeps Google's event ids and holds the feed for a minute. Only that
+one calendar: no colleagues' free/busy.
 
 Slack (`slack.ts`) predates this and is still to be moved into it; Deepgram (a key for the window, no tools) is
 setup alone.

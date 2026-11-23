@@ -103,11 +103,6 @@ export interface Integration {
   triggers: { name: string; description: string }[]
   /** How it stands now, in a line (signed in as whom); throws when it can't be used. */
   status?: (engine: Engine) => Promise<string>
-  /**
-   * OAuth's Connect (the page's button): answers the address for the person to approve at, and `done`, which settles
-   * once they have (the token kept in its setup) or it failed. Only integrations signed in with OAuth have one.
-   */
-  connect?: (engine: Engine) => Promise<{ url: string; done: Promise<void> }>
 }
 
 /** A value an integration is set up with: kept as a setting (a secret encrypted), shown unless it is a secret. */

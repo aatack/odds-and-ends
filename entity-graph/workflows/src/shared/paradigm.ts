@@ -218,11 +218,11 @@ ${say(
 
 ## Google Calendar
 
-Read only: your calendars, events and free/busy, from your calendar's secret iCal address or through Google's Calendar API (OAuth as you). ${say(
-  `Set it up on the [Integrations](#integrations) page: the secret iCal address (simple: your own calendar only), or a Desktop OAuth client of your own, then Connect.`,
+Read only: your own calendar's events and when you are busy, from its secret iCal address. ${say(
+  `Set it up on the [Integrations](#integrations) page: paste the calendar's secret iCal address.`,
   `
-- Reading: calendar_list, calendar_events (a time range, soonest first, with \`search\`), calendar_event (one in full: attendees, description, links), calendar_freebusy (colleagues' busy times).
-- Times are ISO times or dates. Not connected, each tool says so: ask a person to Connect it.`,
+- Reading: calendar_list, calendar_events (a time range, soonest first, with \`search\`), calendar_event (one in full: attendees, description, links), calendar_freebusy (your busy times).
+- Only your own calendar: not colleagues'. Times are ISO times or dates. Not set up, each tool says so: ask a person to set it up.`,
 )}
 
 ## Slack
