@@ -1,13 +1,17 @@
-// Google Calendar, read only, through Google's Calendar API as the person who connected it: an Integration
-// (integrations.ts) in the shape every integration takes. Auth is OAuth with the person's own Desktop client (its ID and
-// secret in setup), PKCE and a loopback redirect; the refresh token is kept as a secret setup value. Every tool is a
-// read: the only scope asked for is `calendar.readonly`, so nothing here can change a calendar.
+// Google Calendar, read only: an Integration (integrations.ts) in the shape every integration takes, read one of two ways.
+// - The secret iCal address (ical.ts): no Cloud project and no OAuth; one calendar (the person's own), no free/busy of
+//   others. The simple way, and the one used when both are set up... unless Connect has been done, which wins.
+// - Google's Calendar API as the person who connected it: OAuth with the person's own Desktop client (its ID and secret
+//   in setup), PKCE and a loopback redirect; the refresh token is kept as a secret setup value. The only scope asked
+//   for is `calendar.readonly`.
+// Every tool is a read either way, so nothing here can change a calendar.
 
 import { createHash, randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
 import { z } from 'zod'
 import type { Engine } from './engine'
 import type { Action, Integration } from './integrations'
+import { busy, eventFromFeed, findOccurrence, occurrences, readFeed, searchText } from './ical'
 
 const ID = 'google_calendar'
 const SCOPE = 'https://www.googleapis.com/auth/calendar.readonly'
@@ -23,6 +27,20 @@ const client = (engine: Engine) => {
   if (!id || !secret) throw new Error('Set the client ID and client secret on the Integrations page (Google Calendar), then Connect.')
   return { id, secret }
 }
+
+/**
+ * How the calendar is read: the API once connected (a refresh token), else the secret iCal address, else neither (an
+ * error saying how to set one up).
+ */
+function mode(engine: Engine): { api: true } | { ical: string } {
+  if (engine.settings.integrationValue(ID, 'refresh_token', true)) return { api: true }
+  const ical = engine.settings.integrationValue(ID, 'ical_url', true)
+  if (ical) return { ical }
+  throw new Error('Google Calendar is not connected: put the secret iCal address on the Integrations page (Google Calendar), or set up OAuth and press Connect.')
+}
+
+const NOT_IN_FEED = 'The iCal address has only your own calendar: for others, set up OAuth and Connect on the Integrations page (Google Calendar).'
+const own = (id: unknown) => id === undefined || id === null || id === 'primary'
 
 /** Access tokens, per engine (in memory only): each lasts an hour, so it is asked for again a minute before then. */
 const access = new WeakMap<Engine, { token: string; refresh: string; until: number }>()
@@ -109,6 +127,11 @@ const read: Action[] = [
     description: "The calendars you can see (your own, ones you subscribe to, shared ones): each one's id, name and your access to it.",
     input: {},
     run: async (_a, { engine }) => {
+      const m = mode(engine)
+      if ('ical' in m) {
+        const f = await readFeed(engine, m.ical)
+        return [{ id: 'primary', name: f.name, primary: true, access: 'reader', timeZone: f.timeZone }]
+      }
       const r = await gcal(engine, '/users/me/calendarList', { maxResults: 250 })
       return (r.items ?? []).map((c: any) => ({ id: c.id, name: c.summaryOverride ?? c.summary, primary: c.primary || undefined, access: c.accessRole, timeZone: c.timeZone }))
     },
@@ -128,6 +151,15 @@ const read: Action[] = [
     run: async (a, { engine }) => {
       const from = rfc3339(a.from) ?? new Date(engine.now()).toISOString()
       const to = rfc3339(a.to) ?? new Date(new Date(from).getTime() + 7 * 86_400_000).toISOString()
+      const m = mode(engine)
+      if ('ical' in m) {
+        if (!own(a.calendar)) throw new Error(NOT_IN_FEED)
+        const f = await readFeed(engine, m.ical)
+        const words = String(a.search ?? '').toLowerCase().split(/\s+/).filter(Boolean)
+        const all = occurrences(f, new Date(from), new Date(to)).filter((o) => words.every((w) => searchText(o).includes(w)))
+        const limit = Number(a.limit ?? 50)
+        return { timeZone: f.timeZone, events: all.slice(0, limit).map((o) => eventFromFeed(o, f.name, false)), more: all.length > limit ? true : undefined }
+      }
       const r = await gcal(engine, `/calendars/${enc(String(a.calendar ?? 'primary'))}/events`, {
         timeMin: from,
         timeMax: to,
@@ -144,7 +176,17 @@ const read: Action[] = [
     unsafe: false,
     description: 'One event in full: its description, attendees and their answers, attachments, video link and how it repeats.',
     input: { calendar: calendarId, id: z.string().describe("The event's id (from calendar_events).") },
-    run: async (a, { engine }) => eventOf(await gcal(engine, `/calendars/${enc(String(a.calendar ?? 'primary'))}/events/${enc(String(a.id))}`), true),
+    run: async (a, { engine }) => {
+      const m = mode(engine)
+      if ('ical' in m) {
+        if (!own(a.calendar)) throw new Error(NOT_IN_FEED)
+        const f = await readFeed(engine, m.ical)
+        const o = findOccurrence(f, String(a.id))
+        if (!o) throw new Error(`No event ${String(a.id)} in your calendar.`)
+        return eventFromFeed(o, f.name, true)
+      }
+      return eventOf(await gcal(engine, `/calendars/${enc(String(a.calendar ?? 'primary'))}/events/${enc(String(a.id))}`), true)
+    },
   },
   {
     name: 'calendar_freebusy',
@@ -160,6 +202,19 @@ const read: Action[] = [
       const from = rfc3339(a.from) ?? new Date(engine.now()).toISOString()
       const to = rfc3339(a.to) ?? new Date(new Date(from).getTime() + 86_400_000).toISOString()
       const ids = (a.calendars as string[] | undefined) ?? ['primary']
+      const m = mode(engine)
+      if ('ical' in m) {
+        const f = await readFeed(engine, m.ical)
+        const mine = (id: string) => own(id) || (!!f.name && id.toLowerCase() === f.name.toLowerCase())
+        return Object.fromEntries(
+          ids.map((id) => [
+            id,
+            mine(id)
+              ? occurrences(f, new Date(from), new Date(to)).filter((o) => busy(o, f.name)).map((o) => ({ start: when(o.start), end: when(o.end) }))
+              : { error: NOT_IN_FEED },
+          ]),
+        )
+      }
       const r = await gcal(engine, '/freeBusy', {}, { timeMin: from, timeMax: to, items: ids.map((id) => ({ id })) })
       return Object.fromEntries(
         Object.entries(r.calendars ?? {}).map(([id, c]: [string, any]) => [id, c.errors?.length ? { error: c.errors.map((e: any) => e.reason).join(', ') } : c.busy ?? []]),
@@ -238,6 +293,10 @@ async function connect(engine: Engine): Promise<{ url: string; done: Promise<voi
   return { url, done }
 }
 
+const when = (t: { isDate: boolean; toString(): string; toJSDate(): Date }) => (t.isDate ? t.toString() : t.toJSDate().toISOString())
+
+const ICAL_STEPS = `**The simple way** (no Cloud project): in [Google Calendar](https://calendar.google.com/) → Settings → your calendar (under "Settings for my calendars") → Integrate calendar → **Secret address in iCal format**: copy it, and put it below. Only your own calendar, and no one else's free/busy. If it is not there, your org's admin has turned it off: use OAuth.`
+
 const STEPS = `1. In the [Google Cloud console](https://console.cloud.google.com/), make a project (with your work account if your org lets you; else a personal one).
 2. Turn on the **Google Calendar API** for it (APIs & Services → Library).
 3. Set the **OAuth consent screen** (Google Auth Platform → Branding / Audience): **Internal** for a work project; for a personal one, **External** and then **Publish** it (In production), since a token made while it is Testing lasts only 7 days. Add the scope \`calendar.readonly\`.
@@ -247,9 +306,10 @@ const STEPS = `1. In the [Google Cloud console](https://console.cloud.google.com
 export const googleCalendar: Integration = {
   id: ID,
   name: 'Google Calendar',
-  description: 'Your calendars and events, and free/busy, read only, through the Google Calendar API.',
-  auth: { kind: 'oauth', instructions: `Signed in with OAuth as you, through an OAuth client of your own:\n\n${STEPS}` },
+  description: "Your calendars and events, and free/busy, read only: from your calendar's secret iCal address, or through the Google Calendar API.",
+  auth: { kind: 'oauth', instructions: `${ICAL_STEPS}\n\n**With OAuth** (every calendar you can see, and colleagues' free/busy), through an OAuth client of your own. Once connected, it is used instead of the iCal address:\n\n${STEPS}` },
   setup: [
+    { key: 'ical_url', label: 'Secret iCal address', instructions: 'The simple way: the address from Settings → Integrate calendar (it ends in `basic.ics`).', secret: true },
     { key: 'client_id', label: 'Client ID', instructions: "The Desktop app OAuth client's ID (it ends in `.apps.googleusercontent.com`)." },
     { key: 'client_secret', label: 'Client secret', instructions: "The same client's secret (it starts with `GOCSPX-`).", secret: true },
     { key: 'refresh_token', label: 'Refresh token', instructions: 'Kept by **Connect**: there is no need to paste one. Remove it to disconnect.', secret: true },
@@ -258,7 +318,11 @@ export const googleCalendar: Integration = {
   triggers: [],
   connect,
   status: async (engine) => {
-    if (!engine.settings.integrationValue(ID, 'refresh_token', true)) throw new Error(engine.settings.integrationValue(ID, 'client_id') ? 'Not connected: press Connect.' : 'Not set up.')
+    const ical = engine.settings.integrationValue(ID, 'ical_url', true)
+    if (!engine.settings.integrationValue(ID, 'refresh_token', true)) {
+      if (ical) return `Reading ${(await readFeed(engine, ical)).name ?? 'your calendar'} from its iCal address`
+      throw new Error(engine.settings.integrationValue(ID, 'client_id') ? 'Not connected: press Connect.' : 'Not set up.')
+    }
     const me = await gcal(engine, '/calendars/primary')
     return `Connected as ${me.id}`
   },

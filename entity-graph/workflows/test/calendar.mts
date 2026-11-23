@@ -15,6 +15,67 @@ if (!haveEgdb()) {
 }
 
 const realFetch = fetch
+const ICS_URL = 'https://calendar.google.com/calendar/ical/alex%40example.com/private-abc/basic.ics'
+// A weekly standup (one week skipped, one moved), a one-off all-day event, one marked free, and one declined.
+const ICS = `BEGIN:VCALENDAR
+X-WR-CALNAME:alex@example.com
+X-WR-TIMEZONE:Europe/London
+BEGIN:VTIMEZONE
+TZID:Europe/London
+BEGIN:STANDARD
+TZOFFSETFROM:+0100
+TZOFFSETTO:+0000
+DTSTART:19701025T020000
+RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU
+END:STANDARD
+BEGIN:DAYLIGHT
+TZOFFSETFROM:+0000
+TZOFFSETTO:+0100
+DTSTART:19700329T010000
+RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU
+END:DAYLIGHT
+END:VTIMEZONE
+BEGIN:VEVENT
+DTSTART;TZID=Europe/London:20260601T090000
+DTEND;TZID=Europe/London:20260601T091500
+RRULE:FREQ=WEEKLY;BYDAY=MO
+EXDATE;TZID=Europe/London:20261116T090000
+UID:std1@google.com
+SUMMARY:Standup
+DESCRIPTION:Join: https://meet.google.com/abc-defg-hij
+ORGANIZER:mailto:b@example.com
+ATTENDEE;CN=B;PARTSTAT=ACCEPTED:mailto:b@example.com
+ATTENDEE;PARTSTAT=TENTATIVE:mailto:alex@example.com
+END:VEVENT
+BEGIN:VEVENT
+DTSTART;TZID=Europe/London:20261124T100000
+DTEND;TZID=Europe/London:20261124T101500
+RECURRENCE-ID;TZID=Europe/London:20261123T090000
+UID:std1@google.com
+SUMMARY:Standup (moved)
+END:VEVENT
+BEGIN:VEVENT
+DTSTART;VALUE=DATE:20261125
+DTEND;VALUE=DATE:20261126
+UID:day1@google.com
+SUMMARY:Offsite
+LOCATION:London
+END:VEVENT
+BEGIN:VEVENT
+DTSTART:20261126T120000Z
+DTEND:20261126T130000Z
+UID:lunch@google.com
+SUMMARY:Lunch
+TRANSP:TRANSPARENT
+END:VEVENT
+BEGIN:VEVENT
+DTSTART:20261126T150000Z
+DTEND:20261126T160000Z
+UID:no@google.com
+SUMMARY:Declined thing
+ATTENDEE;PARTSTAT=DECLINED:mailto:alex@example.com
+END:VEVENT
+END:VCALENDAR`.replace(/\n/g, '\r\n')
 const calls: { url: string; method: string; body?: string; auth?: string }[] = []
 let tokenRefreshes = 0
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -22,6 +83,7 @@ const google = async (input: string | URL | Request, init?: RequestInit) => {
   const url = String(input)
   const body = init?.body === undefined ? undefined : String(init.body)
   calls.push({ url, method: init?.method ?? 'GET', body, auth: (init?.headers as Record<string, string> | undefined)?.authorization })
+  if (url === ICS_URL) return new Response(ICS, { status: 200, headers: { 'content-type': 'text/calendar' } })
   if (url === 'https://oauth2.googleapis.com/token') {
     const form = new URLSearchParams(body)
     if (form.get('grant_type') === 'authorization_code') {
@@ -62,10 +124,48 @@ assert.deepEqual(v.read.map((t) => t.name), ['calendar_list', 'calendar_events',
 assert.equal(v.status!.ok, false)
 await assert.rejects(engine.callAction('calendar_list', {}, bot), /not connected/)
 await assert.rejects(admin.connectIntegration('google_calendar'), /client ID and client secret/)
+
+// The simple way: the secret iCal address, with no OAuth. Repeating events expanded, in the feed's zone, Google's ids.
+admin.setIntegrationValue('google_calendar', 'ical_url', ICS_URL)
+v = await view()
+assert.deepEqual(v.status, { ok: true, detail: 'Reading alex@example.com from its iCal address' })
+assert.deepEqual(await engine.callAction('calendar_list', {}, bot), [{ id: 'primary', name: 'alex@example.com', primary: true, access: 'reader', timeZone: 'Europe/London' }])
+const week = (await engine.callAction('calendar_events', { from: '2026-11-15', to: '2026-12-01' }, bot)) as { events: Record<string, unknown>[] }
+assert.deepEqual(
+  week.events.map((e) => [e.id, e.summary, e.start]),
+  [
+    ['std1_20261123T090000Z', 'Standup (moved)', '2026-11-24T10:00:00.000Z'],
+    ['day1', 'Offsite', '2026-11-25'],
+    ['lunch', 'Lunch', '2026-11-26T12:00:00.000Z'],
+    ['no', 'Declined thing', '2026-11-26T15:00:00.000Z'],
+    ['std1_20261130T090000Z', 'Standup', '2026-11-30T09:00:00.000Z'],
+  ],
+)
+const june = (await engine.callAction('calendar_events', { from: '2026-06-01', to: '2026-06-02' }, bot)) as { events: Record<string, unknown>[] }
+assert.deepEqual(june.events[0], { id: 'std1_20260601T080000Z', summary: 'Standup', start: '2026-06-01T08:00:00.000Z', end: '2026-06-01T08:15:00.000Z', allDay: false, organizer: 'b@example.com', meet: 'https://meet.google.com/abc-defg-hij', myResponse: 'tentative', attendees: 2, recurringEventId: 'std1' })
+const found = (await engine.callAction('calendar_events', { from: '2026-11-15', to: '2026-12-01', search: 'london', limit: 1 }, bot)) as { events: Record<string, unknown>[]; more?: boolean }
+assert.deepEqual([found.events.map((e) => e.id), found.more], [['day1'], undefined])
+assert.equal(((await engine.callAction('calendar_events', { from: '2026-11-15', to: '2026-12-01', limit: 2 }, bot)) as { more?: boolean }).more, true)
+const occ = (await engine.callAction('calendar_event', { id: 'std1_20261130T090000Z' }, bot)) as Record<string, unknown>
+assert.equal(occ.description, 'Join: https://meet.google.com/abc-defg-hij')
+assert.deepEqual(occ.recurrence, ['RRULE:FREQ=WEEKLY;BYDAY=MO'])
+assert.deepEqual(JSON.parse(JSON.stringify(occ.attendees)), [{ email: 'b@example.com', name: 'B', response: 'accepted', organizer: true }, { email: 'alex@example.com', response: 'tentative' }])
+assert.equal(((await engine.callAction('calendar_event', { id: 'std1_20261123T090000Z' }, bot)) as Record<string, unknown>).summary, 'Standup (moved)')
+assert.equal(((await engine.callAction('calendar_event', { id: 'day1' }, bot)) as Record<string, unknown>).allDay, true)
+await assert.rejects(engine.callAction('calendar_event', { id: 'nope' }, bot), /No event nope/)
+await assert.rejects(engine.callAction('calendar_events', { calendar: 'b@example.com' }, bot), /only your own calendar/)
+assert.deepEqual(await engine.callAction('calendar_freebusy', { calendars: ['primary', 'b@example.com'], from: '2026-11-26', to: '2026-11-27' }, bot), {
+  primary: [],
+  'b@example.com': { error: 'The iCal address has only your own calendar: for others, set up OAuth and Connect on the Integrations page (Google Calendar).' },
+})
+assert.deepEqual(await engine.callAction('calendar_freebusy', { calendars: ['alex@example.com'], from: '2026-11-24', to: '2026-11-25' }, bot), {
+  'alex@example.com': [{ start: '2026-11-24T10:00:00.000Z', end: '2026-11-24T10:15:00.000Z' }],
+})
+assert.equal(calls.filter((c) => c.url === ICS_URL).length, 1) // held for a minute
 admin.setIntegrationValue('google_calendar', 'client_id', 'cid.apps.googleusercontent.com')
 admin.setIntegrationValue('google_calendar', 'client_secret', 'GOCSPX-s')
 v = await view()
-assert.deepEqual(v.setup.map((f) => [f.key, f.set, f.value]), [['client_id', true, 'cid.apps.googleusercontent.com'], ['client_secret', true, null], ['refresh_token', false, null]])
+assert.deepEqual(v.setup.map((f) => [f.key, f.set, f.value]), [['ical_url', true, null], ['client_id', true, 'cid.apps.googleusercontent.com'], ['client_secret', true, null], ['refresh_token', false, null]])
 
 // Connect: the address asks for read only, offline, with PKCE; Google's redirect to loopback keeps the refresh token.
 const url = new URL(await admin.connectIntegration('google_calendar'))
@@ -107,8 +207,10 @@ now += 3600_000
 await engine.callAction('calendar_list', {}, bot)
 assert.equal(tokenRefreshes, 2)
 
-// Disconnecting is removing the refresh token.
+// Disconnecting is removing the refresh token: the iCal address is read again; without it, neither.
 admin.setIntegrationValue('google_calendar', 'refresh_token', null)
+assert.equal(((await engine.callAction('calendar_list', {}, bot)) as { id: string }[])[0].id, 'primary')
+admin.setIntegrationValue('google_calendar', 'ical_url', null)
 await assert.rejects(engine.callAction('calendar_list', {}, bot), /not connected/)
 
 await stopEgdbStores()

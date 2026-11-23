@@ -393,7 +393,10 @@ any more: an older build's `search` item (its `sections`) is left out on load, a
   polling the read tools stands in.
 - On the page, each integration has four sections, each folding: **setup, read, write, triggers**.
 
-Google Calendar (`calendar.ts`) is the OAuth one: read only (`calendar.readonly`), with the person's own Desktop
+Google Calendar (`calendar.ts`) reads one of two ways, read only either way. The simple way is the calendar's secret
+iCal address (`ical_url`, a secret; `ical.ts` reads it with ical.js, expands repeating events, keeps Google's event
+ids and holds the feed for a minute): no Cloud project, but only the person's own calendar. Once OAuth is connected
+it is used instead: the person's own Desktop
 OAuth client (ID and secret in setup) and **Connect** (`Integration.connect`, `connectIntegration`): the backend
 listens on a loopback port for Google's redirect (PKCE), and keeps the refresh token as a secret setup value (removing
 it disconnects); access tokens are held in memory for their hour. Connect works only from the app on this machine.

@@ -45,6 +45,7 @@
     "docx-preview": "^0.4.1",
     "egdb-client": "file:../../egdb/client",
     "fuzzysort": "^3.1.0",
+    "ical.js": "^2.2.1",
     "jotai": "^2.10.3",
     "lucide-react": "^0.468.0",
     "mdast-util-from-markdown": "^2.1.0",
