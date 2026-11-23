@@ -39,7 +39,7 @@ DTSTART;TZID=Europe/London:20260601T090000
 DTEND;TZID=Europe/London:20260601T091500
 RRULE:FREQ=WEEKLY;BYDAY=MO
 EXDATE;TZID=Europe/London:20261116T090000
-UID:std1@google.com
+UID:std1_R20260601T090000@google.com
 SUMMARY:Standup
 DESCRIPTION:Join: https://meet.google.com/abc-defg-hij
 ORGANIZER:mailto:b@example.com
@@ -50,7 +50,7 @@ BEGIN:VEVENT
 DTSTART;TZID=Europe/London:20261124T100000
 DTEND;TZID=Europe/London:20261124T101500
 RECURRENCE-ID;TZID=Europe/London:20261123T090000
-UID:std1@google.com
+UID:std1_R20260601T090000@google.com
 SUMMARY:Standup (moved)
 END:VEVENT
 BEGIN:VEVENT
@@ -95,36 +95,37 @@ const view = async () => (await admin.integrations()).registered.find((i) => i.i
 let v = await view()
 assert.equal(v.write.length, 0)
 assert.deepEqual(v.read.map((t) => t.name), ['calendar_list', 'calendar_events', 'calendar_event', 'calendar_freebusy'])
-assert.equal(v.status!.ok, false)
+assert.equal(v.checks, true)
+assert.equal((await admin.integrationStatus('google_calendar')).ok, false)
 await assert.rejects(engine.callAction('calendar_list', {}, bot), /not set up/)
 admin.setIntegrationValue('google_calendar', 'ical_url', ICS_URL)
 v = await view()
 assert.deepEqual(v.setup.map((f) => [f.key, f.set, f.value]), [['ical_url', true, null]])
 assert.match(v.auth.instructions, /https:\/\/calendar\.google\.com\/calendar\/r\/settings/)
 
-assert.deepEqual(v.status, { ok: true, detail: 'Reading alex@example.com' })
+assert.deepEqual(await admin.integrationStatus('google_calendar'), { ok: true, detail: 'Reading alex@example.com' })
 assert.deepEqual(await engine.callAction('calendar_list', {}, bot), [{ id: 'primary', name: 'alex@example.com', primary: true, access: 'reader', timeZone: 'Europe/London' }])
 const week = (await engine.callAction('calendar_events', { from: '2026-11-15', to: '2026-12-01' }, bot)) as { events: Record<string, unknown>[] }
 assert.deepEqual(
   week.events.map((e) => [e.id, e.summary, e.start]),
   [
-    ['std1_20261123T090000Z', 'Standup (moved)', '2026-11-24T10:00:00.000Z'],
+    ['std1_R20260601T090000_20261123T090000Z', 'Standup (moved)', '2026-11-24T10:00:00.000Z'],
     ['day1', 'Offsite', '2026-11-25'],
     ['lunch', 'Lunch', '2026-11-26T12:00:00.000Z'],
     ['no', 'Declined thing', '2026-11-26T15:00:00.000Z'],
-    ['std1_20261130T090000Z', 'Standup', '2026-11-30T09:00:00.000Z'],
+    ['std1_R20260601T090000_20261130T090000Z', 'Standup', '2026-11-30T09:00:00.000Z'],
   ],
 )
 const june = (await engine.callAction('calendar_events', { from: '2026-06-01', to: '2026-06-02' }, bot)) as { events: Record<string, unknown>[] }
-assert.deepEqual(june.events[0], { id: 'std1_20260601T080000Z', summary: 'Standup', start: '2026-06-01T08:00:00.000Z', end: '2026-06-01T08:15:00.000Z', allDay: false, organizer: 'b@example.com', meet: 'https://meet.google.com/abc-defg-hij', myResponse: 'tentative', attendees: 2, recurringEventId: 'std1' })
+assert.deepEqual(june.events[0], { id: 'std1_R20260601T090000_20260601T080000Z', summary: 'Standup', start: '2026-06-01T08:00:00.000Z', end: '2026-06-01T08:15:00.000Z', allDay: false, organizer: 'b@example.com', meet: 'https://meet.google.com/abc-defg-hij', myResponse: 'tentative', attendees: 2, recurringEventId: 'std1_R20260601T090000' })
 const found = (await engine.callAction('calendar_events', { from: '2026-11-15', to: '2026-12-01', search: 'london', limit: 1 }, bot)) as { events: Record<string, unknown>[]; more?: boolean }
 assert.deepEqual([found.events.map((e) => e.id), found.more], [['day1'], undefined])
 assert.equal(((await engine.callAction('calendar_events', { from: '2026-11-15', to: '2026-12-01', limit: 2 }, bot)) as { more?: boolean }).more, true)
-const occ = (await engine.callAction('calendar_event', { id: 'std1_20261130T090000Z' }, bot)) as Record<string, unknown>
+const occ = (await engine.callAction('calendar_event', { id: 'std1_R20260601T090000_20261130T090000Z' }, bot)) as Record<string, unknown>
 assert.equal(occ.description, 'Join: https://meet.google.com/abc-defg-hij')
 assert.deepEqual(occ.recurrence, ['RRULE:FREQ=WEEKLY;BYDAY=MO'])
 assert.deepEqual(JSON.parse(JSON.stringify(occ.attendees)), [{ email: 'b@example.com', name: 'B', response: 'accepted', organizer: true }, { email: 'alex@example.com', response: 'tentative' }])
-assert.equal(((await engine.callAction('calendar_event', { id: 'std1_20261123T090000Z' }, bot)) as Record<string, unknown>).summary, 'Standup (moved)')
+assert.equal(((await engine.callAction('calendar_event', { id: 'std1_R20260601T090000_20261123T090000Z' }, bot)) as Record<string, unknown>).summary, 'Standup (moved)')
 assert.equal(((await engine.callAction('calendar_event', { id: 'day1' }, bot)) as Record<string, unknown>).allDay, true)
 await assert.rejects(engine.callAction('calendar_event', { id: 'nope' }, bot), /No event nope/)
 await assert.rejects(engine.callAction('calendar_events', { calendar: 'b@example.com' }, bot), /Only your own calendar/)

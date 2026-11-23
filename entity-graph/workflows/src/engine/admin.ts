@@ -1,7 +1,7 @@
 // What the Integrations, MCP and Phone pages show and change.
 
 import { join } from 'node:path'
-import type { IntegrationsView, McpView, PhoneView } from '../shared/types'
+import type { Check, IntegrationsView, McpView, PhoneView } from '../shared/types'
 import type { Engine } from './engine'
 import type { Mcp } from './mcp'
 import { slackAuthTest } from './settings'
@@ -27,22 +27,17 @@ export class Admin {
     private fetchFn: typeof fetch = fetch,
   ) {}
 
+  /**
+   * The Integrations page: what is set up, all of it kept here, so it answers at once. How each stands is a check that
+   * can take seconds (a CLI, a fetch), so it is asked for apart, one at a time: integrationStatus.
+   */
   async integrations(): Promise<IntegrationsView> {
-    const check = async (fn: () => Promise<string>) => {
-      try {
-        return { ok: true, detail: await fn() }
-      } catch (e) {
-        return { ok: false, detail: (e as Error).message }
-      }
-    }
-    const claude = await check(async () => firstLine(await this.engine.exec('claude', ['--version'])))
-    const registered = await Promise.all(
-      this.engine.integrations.map(async (i) => ({
+    const registered = this.engine.integrations.map((i) => ({
         id: i.id,
         name: i.name,
         description: i.description,
         auth: i.auth,
-        status: i.status ? await check(() => i.status!(this.engine)) : null,
+        checks: !!i.status,
         setup: i.setup.map((f) => {
           const value = this.engine.settings.integrationValue(i.id, f.key, f.secret)
           return { key: f.key, label: f.label, instructions: f.instructions, secret: !!f.secret, value: f.secret ? null : value, set: value !== null }
@@ -50,17 +45,29 @@ export class Admin {
         read: i.tools.filter((t) => !t.unsafe).map((t) => ({ name: t.name, description: t.description })),
         write: i.tools.filter((t) => t.unsafe).map((t) => ({ name: t.name, description: t.description })),
         triggers: i.triggers,
-      })),
-    )
+      }))
     return {
       registered,
-      claude: { ...claude, bots: this.engine.agents().length },
+      claude: { bots: this.engine.agents().length },
       deepgram: (() => {
         const d = this.engine.settings.deepgramKey()
         return d ? { from: d.from, hint: `${d.key.slice(0, 4)}…${d.key.slice(-4)}` } : null
       })(),
       slackCache: slackCacheStats(this.engine),
       slack: this.engine.settings.slackWorkspaces().map(({ token, ...w }) => ({ ...w, tokenHint: `${token.slice(0, 5)}…${token.slice(-4)}` })),
+    }
+  }
+
+  /** How an integration stands now (or, for `claude`, the Claude Code that runs the bots): a check, which can take seconds. */
+  async integrationStatus(id: string): Promise<Check> {
+    const i = this.engine.integrations.find((x) => x.id === id)
+    const run =
+      id === 'claude' ? async () => firstLine(await this.engine.exec('claude', ['--version'])) : i?.status ? () => i.status!(this.engine) : null
+    if (!run) throw new Error(`${i?.name ?? id} has nothing to check.`)
+    try {
+      return { ok: true, detail: await run() }
+    } catch (e) {
+      return { ok: false, detail: (e as Error).message }
     }
   }
 

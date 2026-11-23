@@ -306,8 +306,8 @@ export interface IntegrationView {
   name: string
   description: string
   auth: { kind: 'cli' | 'token' | 'oauth'; instructions: string }
-  /** How it stands now, if it says. */
-  status: Check | null
+  /** Whether it can say how it stands: a check of its own (integrationStatus), as it can take seconds. */
+  checks: boolean
   /** Each value it is set up with: shown, unless it is a secret (then only whether it is set). */
   setup: { key: string; label: string; instructions: string; secret: boolean; value: string | null; set: boolean }[]
   read: { name: string; description: string }[]
@@ -318,7 +318,8 @@ export interface IntegrationView {
 export interface IntegrationsView {
   /** The integrations in the one shape (integrations.ts): GitHub, so far. */
   registered: IntegrationView[]
-  claude: Check & { bots: number }
+  /** How it stands is a check of its own: integrationStatus('claude'). */
+  claude: { bots: number }
   slack: { id: string; name: string; team: string; user: string; tokenHint: string; url?: string }[]
   /** How many Slack answers are cached, and when the oldest was fetched. */
   slackCache: { entries: number; oldest: number | null }
@@ -501,6 +502,8 @@ export interface WorkflowsAPI {
   removeSlack: (id: string) => Promise<void>
   /** Sets an integration's setup value, or (null) removes it. */
   setIntegrationValue: (id: string, key: string, value: string | null) => Promise<void>
+  /** How an integration stands now (`claude`: the Claude Code that runs the bots): a check, which can take seconds. */
+  integrationStatus: (id: string) => Promise<Check>
   /** Empties the Slack cache: everything is fetched again when next asked for. */
   clearSlackCache: () => Promise<void>
   /** Marks every bot's folder, the repos in it and their main repos as trusted by Claude Code: how many there are, and those new. */
@@ -574,7 +577,7 @@ export interface LogEntry {
 export const API_METHODS = [
   'overview', 'inspect', 'catalog', 'create', 'send', 'cancel', 'runNow', 'close', 'reopen', 'write', 'egdb', 'addItems', 'uploadFile', 'paste', 'keepFile', 'fileData', 'fileText', 'saveFileText', 'runTool', 'pin', 'setValue', 'setOpen', 'moveItem', 'newNotes', 'setInferredType', 'setOwner', 'editLog',
   'typeScripts', 'rename', 'saveBot', 'deleteBot',
-  'assign', 'wakeBot', 'users', 'saveUser', 'signIn', 'integrations', 'addSlack', 'removeSlack', 'setIntegrationValue', 'clearSlackCache', 'trustBotFolders', 'slackView', 'slackConversations', 'setDeepgramKey', 'deepgramKey', 'hasDeepgram', 'mcp', 'regenerateMcpToken', 'setMcpPort',
+  'assign', 'wakeBot', 'users', 'saveUser', 'signIn', 'integrations', 'addSlack', 'removeSlack', 'setIntegrationValue', 'integrationStatus', 'clearSlackCache', 'trustBotFolders', 'slackView', 'slackConversations', 'setDeepgramKey', 'deepgramKey', 'hasDeepgram', 'mcp', 'regenerateMcpToken', 'setMcpPort',
   'source', 'phone', 'setPhoneTailnet', 'setPhonePort', 'setPhoneTailnetPort', 'regeneratePhoneToken',
 ] as const satisfies readonly ApiMethod[]
 

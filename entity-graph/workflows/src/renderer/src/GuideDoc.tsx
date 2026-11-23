@@ -2,7 +2,7 @@ import { useAtom } from 'jotai'
 import { atomWithStorage } from 'jotai/utils'
 import { Check, ChevronLeft, ChevronRight, Copy } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { guide, homeSections, type Guide, type Reader } from '../../shared/paradigm'
+import { guide, homeSections, integrationGuide, type Guide, type Reader } from '../../shared/paradigm'
 import { GoContext, Markdown } from './components/ui/Markdown'
 
 /** Which reader the guides are shown for: kept, and the same on every page that has one. */
@@ -18,7 +18,8 @@ export function GuideDoc({ page, onGo, mobile, people }: { page: Guide; onGo: (p
   const [chosen, setReader] = useAtom(readerAtom)
   const reader: Reader = people ? 'human' : chosen
   const [copied, setCopied] = useState(false)
-  const text = useMemo(() => guide(page, reader), [page, reader])
+  // A person's Integrations guide is its opening alone: each integration's own part is in its card on the page.
+  const text = useMemo(() => (page === 'integrations' && reader === 'human' ? integrationGuide('human').intro : guide(page, reader)), [page, reader])
   const copy = () =>
     void navigator.clipboard.writeText(guide(page, 'agent')).then(() => {
       setCopied(true)

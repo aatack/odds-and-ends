@@ -29,7 +29,7 @@ const person = { engine, author: 'human' as const, actor: 'alex', itemId: null, 
 
 // The page's view of it: setup, read, write, triggers; its status from gh.
 const view = (await admin.integrations()).registered.find((i) => i.id === 'github')!
-assert.equal(view.status!.detail, 'Signed in as alex')
+assert.equal((await admin.integrationStatus(view.id)).detail, 'Signed in as alex')
 assert.ok(view.read.some((t) => t.name === 'github_pr_view') && view.write.some((t) => t.name === 'github_pr_merge'))
 assert.ok(!view.read.some((t) => view.write.some((w) => w.name === t.name)))
 assert.deepEqual(view.setup.map((f) => [f.key, f.set]), [['default_repo', false]])

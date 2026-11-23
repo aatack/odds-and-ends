@@ -188,66 +188,82 @@ function home(reader: Reader): string {
   return [intro.body, ...rest.map((s) => `${heading(s)}\n\n${s.body}`)].join('\n\n---\n\n') + '\n'
 }
 
-function integrations(say: Say): string {
-  return `${say(
+/**
+ * The Integrations guide in parts: its opening, then a section for each integration, keyed by the integration's id
+ * (`claude` for Claude Code). The page shows the opening at its top and each section in its integration's card; a bot
+ * is told them all, in order.
+ */
+export function integrationGuide(reader: Reader): { intro: string; sections: { key: string; title: string; body: string }[] } {
+  const say = (human: string, agent: string) => (reader === 'human' ? human : agent)
+  const intro = `${say(
   'This guide is part of step 3 on [Help](#home), *Act*. Integrations bring the world outside into YAWN, so you can read it and act on it without changing windows. Scripts use them too, to wait for something, such as a pull request to merge.',
   'This guide is part of step 3 of the paradigm, *Act*. Integrations bring the world outside into the app, so you can read it and act on it without leaving. Scripts use them too, to wait for something, such as a pull request to merge.',
 )}
 
 ## What the app reaches outside
 
-Each integration is set up once, ${say('on this page', 'by a person on the Integrations page')}. Reading through one is always fine; changing anything outside (a comment, a merge, an issue) happens only when a person has asked for it${say(', and bots are told so', ': those tools are marked unsafe')}.
+Each integration is set up once, ${say('on this page', 'by a person on the Integrations page')}. Reading through one is always fine; changing anything outside (a comment, a merge, an issue) happens only when a person has asked for it${say(', and bots are told so', ': those tools are marked unsafe')}.${say(
+  `
 
-## Claude
-
-Runs the bots: each is a \`claude\` session on this machine${say(
+The same app is on your phone, over Tailscale: set it up on [Phone](#phone).`,
+  '',
+)}`
+  const sections = [
+    {
+      key: 'claude',
+      title: 'Claude',
+      body: `Runs the bots: each is a \`claude\` session on this machine${say(
   `. *Trust bot folders* marks the bots' folders, and the repos in them, as trusted, so Claude Code reads their \`.claude/settings.json\`.`,
   ', in a folder of its own, with this app as its "workflows" MCP server.',
-)}
-
-## GitHub
-
-Pull requests, issues and the REST API, through the \`gh\` CLI on this machine, signed in as whoever \`gh\` is logged in as. A pull request's link in a note becomes a **github_pr** item, which shows its state and checks. The default repo is the one used when none is named.
+)}`,
+    },
+    {
+      key: 'github',
+      title: 'GitHub',
+      body: `Pull requests, issues and the REST API, through the \`gh\` CLI on this machine, signed in as whoever \`gh\` is logged in as. A pull request's link in a note becomes a **github_pr** item, which shows its state and checks. The default repo is the one used when none is named.
 ${say(
   '',
   `
 - Reading: github_pr_list, github_pr_view, github_pr_checks, github_pr_diff, github_issue_list, github_issue_view, github_api_get.
 - Unsafe (only when asked): github_pr_comment, github_pr_merge, github_pr_automerge, github_issue_comment, github_issue_create.
 - The default repo is one of the settings: settings lists it, set_setting changes it.`,
-)}
-
-## Google Calendar
-
-Read only: your own calendar's events and when you are busy, from its secret iCal address. ${say(
+)}`,
+    },
+    {
+      key: 'google_calendar',
+      title: 'Google Calendar',
+      body: `Read only: your own calendar's events and when you are busy, from its secret iCal address. ${say(
   `Set it up on the [Integrations](#integrations) page: paste the calendar's secret iCal address.`,
   `
 - Reading: calendar_list, calendar_events (a time range, soonest first, with \`search\`), calendar_event (one in full: attendees, description, links), calendar_freebusy (your busy times).
 - Only your own calendar: not colleagues'. Times are ISO times or dates. Not set up, each tool says so: ask a person to set it up.`,
-)}
-
-## Slack
-
-Read only: the app never posts. It reads with a person's user token, one per workspace. ${say(
+)}`,
+    },
+    {
+      key: 'slack',
+      title: 'Slack',
+      body: `Read only: the app never posts. It reads with a person's user token, one per workspace. ${say(
   `Paste a Slack message's link into an empty chat input, or write it in a note, and it is pulled in as a **slack_message**, shown as Slack shows it, with its thread. A **slack_channel** is a channel over a stretch of time. Channels you follow show on your [Inbox](#items).`,
   `A Slack link in a person's note becomes a **slack_message** item by itself; add one with add_items (its link, or channel and ts), or a **slack_channel** (a channel from a time).
 - Reading: slack_workspaces, slack_channels, slack_message, slack_messages, slack_messages_around, slack_channel_history, slack_thread, slack_replies, slack_search.
 - A message's files (screenshots, GIFs, logs): slack_files downloads them and says where, to open with Read (needs files:read).`,
-)}
-
-## Deepgram
-
-${say(
+)}`,
+    },
+    {
+      key: 'deepgram',
+      title: 'Deepgram',
+      body: say(
   "Speech to text for the chat input's record button: what you say is sent as you finish each sentence. It needs an API key from Deepgram's console.",
   "Speech to text for a person's record button in the chat input. Nothing for bots to call: a recording arrives as the person's comments.",
-)}
-${say(
-  `
-## Your phone
+      ),
+    },
+  ]
+  return { intro, sections }
+}
 
-The same app, on your phone, over Tailscale: set it up on [Phone](#phone).`,
-  '',
-)}
-`
+function integrations(say: Say): string {
+  const { intro, sections } = integrationGuide(say('human', 'agent') as Reader)
+  return `${intro}\n\n${sections.map((x) => `## ${x.title}\n\n${x.body}`).join('\n\n')}\n`
 }
 
 function types(say: Say): string {

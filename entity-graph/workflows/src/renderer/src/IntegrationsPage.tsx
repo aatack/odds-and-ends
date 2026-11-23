@@ -1,15 +1,28 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { integrationGuide } from '../../shared/paradigm'
 import type { Check, IntegrationsView, IntegrationView } from '../../shared/types'
 import { Form } from './forms'
-import { Markdown } from './components/ui/Markdown'
+import { GoContext, Markdown } from './components/ui/Markdown'
 import { api } from './useWorkflows'
 
-/** `mobile`: one column, full width. */
-export function IntegrationsPage({ mobile = false }: { mobile?: boolean }) {
+/** Each integration's part of the Integrations guide, by its id: shown in its card. */
+const GUIDE = integrationGuide('human').sections
+
+/**
+ * One card for each integration, in the guide's order: what it is (its part of the guide), how it stands, then how to
+ * set it up and what it gives bots. How each stands is a check of its own, shown as Checking… until it answers, so
+ * the page shows at once. `mobile`: one column, full width.
+ */
+export function IntegrationsPage({ onGo, mobile = false }: { onGo: (place: string) => void; mobile?: boolean }) {
   const [view, setView] = useState<IntegrationsView | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [trusted, setTrusted] = useState<string | null>(null)
-  const refresh = useCallback(async () => setView(await api().integrations()), [])
+  // Bumped by every refresh, so each card checks again.
+  const [checked, setChecked] = useState(0)
+  const refresh = useCallback(async () => {
+    setView(await api().integrations())
+    setChecked((n) => n + 1)
+  }, [])
   useEffect(() => void refresh(), [refresh])
 
   const act = async (fn: () => Promise<unknown>) => {
@@ -22,46 +35,77 @@ export function IntegrationsPage({ mobile = false }: { mobile?: boolean }) {
     }
   }
 
-  if (!view) return <div className="muted">Checking…</div>
+  if (!view) return <div className="muted">Loading…</div>
+  const card = (key: string): ReactNode => {
+    const registered = view.registered.find((i) => i.id === key)
+    if (registered) return <IntegrationCard key={key} integration={registered} act={act} checked={checked} />
+    if (key === 'claude') return claude
+    if (key === 'slack') return <Slack key={key} view={view} act={act} />
+    if (key === 'deepgram') return <Deepgram key={key} view={view} act={act} />
+    return null
+  }
+  const claude = (
+    <section key="claude" className="card">
+      <GuideHead id="claude" checks checked={checked} />
+      <button
+        data-ui
+        onClick={() =>
+          act(async () => {
+            const { trusted, folders } = await api().trustBotFolders()
+            setTrusted(folders.length ? `Trusted ${folders.length} more (${trusted} in all).` : `All ${trusted} were trusted already.`)
+          })
+        }
+      >
+        Trust bot folders
+      </button>
+      {trusted && <p className="muted">{trusted}</p>}
+    </section>
+  )
   return (
-    <div className={`page ${mobile ? 'mobile' : ''}`}>
-      {error && <div className="error">{error}</div>}
-
-      {view.registered.map((i) => (
-        <IntegrationCard key={i.id} integration={i} act={act} />
-      ))}
-
-      <section className="card">
-        <h2>Claude</h2>
-        <Status check={view.claude} />
-        <p className="muted">
-          Claude Code ignores a repo's <code>.claude/settings.json</code> in a folder it hasn't trusted. This marks every bot's folder, the
-          repos in it and their main repos as trusted.
-        </p>
-        <button
-          data-ui
-          onClick={() =>
-            act(async () => {
-              const { trusted, folders } = await api().trustBotFolders()
-              setTrusted(folders.length ? `Trusted ${folders.length} more (${trusted} in all).` : `All ${trusted} were trusted already.`)
-            })
-          }
-        >
-          Trust bot folders
+    <GoContext.Provider value={onGo}>
+      <div className={`page ${mobile ? 'mobile' : ''}`}>
+        {error && <div className="error">{error}</div>}
+        {GUIDE.map((g) => card(g.key))}
+        {view.registered.filter((i) => !GUIDE.some((g) => g.key === i.id)).map((i) => card(i.id))}
+        <button data-ui onClick={() => void refresh()}>
+          Refresh
         </button>
-        {trusted && <p className="muted">{trusted}</p>}
-      </section>
-
-      <Slack view={view} act={act} />
-
-      <Deepgram view={view} act={act} />
-
-      <button data-ui onClick={() => void refresh()}>Refresh</button>
-    </div>
+      </div>
+    </GoContext.Provider>
   )
 }
 
-function Status({ check }: { check: Check }) {
+/**
+ * A card's top: its name, how it stands (when it `checks`: Checking… until the check answers, again on each refresh),
+ * and its part of the guide (else `fallback`).
+ */
+function GuideHead({ id, name, checks, checked, fallback }: { id: string; name?: string; checks?: boolean; checked: number; fallback?: string }) {
+  const g = GUIDE.find((x) => x.key === id)
+  return (
+    <>
+      <h2>{g?.title ?? name ?? id}</h2>
+      {checks && <Status id={id} checked={checked} />}
+      {(g?.body ?? fallback) && <Markdown className="muted" text={g?.body ?? fallback ?? ''} />}
+    </>
+  )
+}
+
+function Status({ id, checked }: { id: string; checked: number }) {
+  const [check, setCheck] = useState<Check | null>(null)
+  useEffect(() => {
+    let live = true
+    setCheck(null)
+    api()
+      .integrationStatus(id)
+      .then(
+        (c) => live && setCheck(c),
+        (e) => live && setCheck({ ok: false, detail: (e as Error).message }),
+      )
+    return () => {
+      live = false
+    }
+  }, [id, checked])
+  if (!check) return <p className="muted">Checking…</p>
   return <p className={check.ok ? '' : 'error-text'}>{check.ok ? `✓ ${check.detail}` : `✗ ${check.detail}`}</p>
 }
 
@@ -72,7 +116,11 @@ const SLACK_STEPS = `1. Create an app for the workspace on [Slack's apps page](h
 const SLACK_WORKSPACE = {
   type: 'object',
   properties: {
-    token: { type: 'string', 'x-editor': 'secret', description: 'The User OAuth Token: it starts with xoxp-.' },
+    token: {
+      type: 'string',
+      'x-editor': 'secret',
+      description: 'The User OAuth Token: it starts with xoxp-.',
+    },
   },
   required: ['token'],
 }
@@ -81,7 +129,7 @@ function Slack({ view, act }: { view: IntegrationsView; act: (fn: () => Promise<
   const [value, setValue] = useState<{ token?: string }>({})
   return (
     <section className="card">
-      <h2>Slack</h2>
+      <GuideHead id="slack" checked={0} />
       {view.slack.length === 0 && <p className="muted">No workspaces yet.</p>}
       {view.slack.map((w) => (
         <div key={w.id} className="workspace">
@@ -99,9 +147,9 @@ function Slack({ view, act }: { view: IntegrationsView; act: (fn: () => Promise<
       ))}
       {view.slack.length > 0 && (
         <p className="muted">
-          Pulled in: a Slack message's link pasted into a chat (or in a note) brings the message in; bots can add a channel over a range too.
-          The token needs channels:read, groups:read, users:read, search:read and history scopes. {view.slackCache.entries} answers cached
-          (names a day, channels an hour, messages five minutes).{' '}
+          Pulled in: a Slack message's link pasted into a chat (or in a note) brings the message in; bots can add a channel over a range too. The
+          token needs channels:read, groups:read, users:read, search:read and history scopes. {view.slackCache.entries} answers cached (names a day,
+          channels an hour, messages five minutes).{' '}
           <button data-ui className="link" onClick={() => act(() => api().clearSlackCache())}>
             Clear the cache
           </button>
@@ -131,7 +179,13 @@ function Slack({ view, act }: { view: IntegrationsView; act: (fn: () => Promise<
 
 const DEEPGRAM_KEY = {
   type: 'object',
-  properties: { key: { type: 'string', 'x-editor': 'secret', description: 'An API key from the Deepgram console.' } },
+  properties: {
+    key: {
+      type: 'string',
+      'x-editor': 'secret',
+      description: 'An API key from the Deepgram console.',
+    },
+  },
   required: ['key'],
 }
 
@@ -141,9 +195,8 @@ function Deepgram({ view, act }: { view: IntegrationsView; act: (fn: () => Promi
   const d = view.deepgram
   return (
     <section className="card">
-      <h2>Deepgram</h2>
+      <GuideHead id="deepgram" checked={0} />
       <p className="muted">
-        For recording into the chat input: what you say is transcribed live and sent as notes.{' '}
         {d ? (
           <>
             Using <code>{d.hint}</code>, {d.from === 'env' ? 'from DEEPGRAM_API_KEY' : 'kept here'}.
@@ -180,7 +233,15 @@ function Deepgram({ view, act }: { view: IntegrationsView; act: (fn: () => Promi
  * setup (each value its own field, how to get it beside it; shown unless secret, then only that it is set, with a
  * way to remove it), the read tools, the write tools (only a person runs these), and the triggers.
  */
-function IntegrationCard({ integration: i, act }: { integration: IntegrationView; act: (fn: () => Promise<unknown>) => Promise<void> }) {
+function IntegrationCard({
+  integration: i,
+  act,
+  checked,
+}: {
+  integration: IntegrationView
+  act: (fn: () => Promise<unknown>) => Promise<void>
+  checked: number
+}) {
   const tools = (list: { name: string; description: string }[]) =>
     list.length ? (
       <ul className="integration-tools">
@@ -195,9 +256,8 @@ function IntegrationCard({ integration: i, act }: { integration: IntegrationView
     )
   return (
     <section className="card integration">
-      <h2>{i.name}</h2>
-      {i.status && <Status check={i.status} />}
-      <Markdown className="muted" text={`${i.description} ${i.auth.instructions}`} />
+      <GuideHead id={i.id} name={i.name} checks={i.checks} checked={checked} fallback={i.description} />
+      <Markdown className="muted" text={i.auth.instructions} />
       <details open>
         <summary>Setup</summary>
         {i.setup.length === 0 && <p className="muted">Nothing to set up.</p>}
@@ -221,13 +281,20 @@ function IntegrationCard({ integration: i, act }: { integration: IntegrationView
   )
 }
 
-function SetupValue({ integration, field: f, act }: { integration: string; field: IntegrationView['setup'][number]; act: (fn: () => Promise<unknown>) => Promise<void> }) {
+function SetupValue({
+  integration,
+  field: f,
+  act,
+}: {
+  integration: string
+  field: IntegrationView['setup'][number]
+  act: (fn: () => Promise<unknown>) => Promise<void>
+}) {
   const [draft, setDraft] = useState('')
   return (
     <div className="setup-value">
       <div className="setup-head">
-        <b>{f.label}</b>{' '}
-        {f.set ? (f.secret ? <span className="muted">· set</span> : <code>{f.value}</code>) : <span className="muted">· not set</span>}
+        <b>{f.label}</b> {f.set ? f.secret ? <span className="muted">· set</span> : <code>{f.value}</code> : <span className="muted">· not set</span>}
         {f.set && (
           <button data-ui className="link" onClick={() => act(() => api().setIntegrationValue(integration, f.key, null))}>
             Remove
@@ -236,7 +303,12 @@ function SetupValue({ integration, field: f, act }: { integration: string; field
       </div>
       <Markdown className="muted" text={f.instructions} />
       <div className="setup-input">
-        <input type={f.secret ? 'password' : 'text'} value={draft} placeholder={f.set ? 'Change it' : 'Set it'} onChange={(e) => setDraft(e.target.value)} />
+        <input
+          type={f.secret ? 'password' : 'text'}
+          value={draft}
+          placeholder={f.set ? 'Change it' : 'Set it'}
+          onChange={(e) => setDraft(e.target.value)}
+        />
         <button
           data-ui
           disabled={!draft.trim()}

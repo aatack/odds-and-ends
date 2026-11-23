@@ -93,11 +93,17 @@ export function occurrences(feed: Feed, from: Date, to: Date): Occurrence[] {
 
 /** The event (or one occurrence) with this id: Google's event id, or an occurrence's `<id>_<start>`. */
 export function findOccurrence(feed: Feed, id: string): Occurrence | undefined {
-  const [base, at] = id.split('_')
+  // Google's own ids can hold `_` (a series split in two is `<id>_R<when>`): the whole id is an event's first, else
+  // what follows the last `_` is the occurrence.
+  const whole = feed.events.find((e) => baseId(e.uid) === id && !e.isRecurrenceException())
+  if (whole) return { id, event: whole, start: whole.startDate, end: whole.endDate }
+  const cut = id.lastIndexOf('_')
+  if (cut < 0) return undefined
+  const [base, at] = [id.slice(0, cut), id.slice(cut + 1)]
   const ev = feed.events.find((e) => baseId(e.uid) === base && !e.isRecurrenceException())
-    ?? feed.events.find((e) => baseId(e.uid) === base && at && stamp(e.recurrenceId) === at)
+    ?? feed.events.find((e) => baseId(e.uid) === base && stamp(e.recurrenceId) === at)
   if (!ev) return undefined
-  if (!at || !ev.isRecurring()) return { id, event: ev, start: ev.startDate, end: ev.endDate }
+  if (!ev.isRecurring()) return { id, event: ev, start: ev.startDate, end: ev.endDate }
   const target = at.length === 8 ? `${at.slice(0, 4)}-${at.slice(4, 6)}-${at.slice(6)}` : `${at.slice(0, 4)}-${at.slice(4, 6)}-${at.slice(6, 8)}T${at.slice(9, 11)}:${at.slice(11, 13)}:${at.slice(13, 15)}Z`
   const until = new Date(target).getTime()
   if (Number.isNaN(until)) return undefined
