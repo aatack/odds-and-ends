@@ -26,14 +26,16 @@ export const LEGACY_NAMES: Record<string, string> = {
   add_events: 'add_items',
   link_events: 'pin',
   link_items: 'pin',
-  cancel_event: 'cancel_item',
+  cancel_event: 'drop_item',
+  cancel_item: 'drop_item',
+  close_item: 'drop_item',
 }
 
 /** Each tool's parameters by their old names (from when items were called items), and what they are called now. */
 export const LEGACY_PARAMS: Record<string, Record<string, string>> = {
   add_items: { events: 'items' },
   pin: { event_ids: 'item_ids' },
-  cancel_item: { event_id: 'item_id' },
+  drop_item: { event_id: 'item_id' },
 }
 
 /** A call by an old name, or with old parameters, as it is called now. */
@@ -117,7 +119,6 @@ export const itemActions: Action[] = [
         id: i.id,
         title: i.title,
         parentId: i.parentId,
-        closed: i.closed,
         assignees: i.assignees,
         owner: i.owner,
         withYou: i.withYou,
@@ -129,7 +130,7 @@ export const itemActions: Action[] = [
     name: 'items_waiting_on',
     unsafe: false,
     description:
-      "The items not done that wait on one thing: a person (by username: their turn, so assigned to them and blocked by nothing), " +
+      "The items someone owns or has that wait on one thing: a person (by username: their turn, so assigned to them and blocked by nothing), " +
       '`bot` (assigned to any bot), a bot by its name, or any blocking item type (`script`, `item` for ' +
       "a child item: see item_types). Each with the blockers that match, longest-waiting first.",
     input: { on: z.string().describe("A person's username, bot, a bot's name, or a blocking item type.") },
@@ -140,7 +141,7 @@ export const itemActions: Action[] = [
       const person = held && engine.isUser(held) ? engine.user(held) : null
       if (on !== 'bot' && !held && !types.includes(on))
         throw new Error(`Waiting on what? One of: a person (${engine.users().map((u) => u.id).join(', ')}), bot, a bot's name, ${types.join(', ')}.`)
-      const items = engine.listed(person?.id).filter((i) => !i.closed)
+      const items = engine.listed(person?.id)
       const waits = (i: (typeof items)[number]) =>
         person ? i.withYou
         : on === 'bot' ? i.assignees.some((x) => engine.info(x)?.type === 'bot')
@@ -370,7 +371,7 @@ export const itemActions: Action[] = [
       'Actions, as ops:',
       '- comment in a topic T: `set(id, type, "topic")`, `set(id, text, "…")`, `link(T, id, comments)`. A thing to be done: also `link(id, person, assignees)`. A note in its tree: `link(T, id, notes)`; `set(id, open, true)` draws it as a checkbox there (that is all `open` does on a topic).',
       '- assign X to B: `link(X, B, assignees)`; take it off: the same with `sort: "removed"`. Hand it on: both.',
-      '- close X: unlink its owner (`link(owner, X, owns, removed)`) and each assignee. That is all closing anything is: closed is only that nobody owns or has it (`open` is only a checkbox in notes). Only a person reopens.',
+      '- drop X: unlink its owner (`link(owner, X, owns, removed)`) and each assignee. There is no open or closed: an item is only who owns it and who has it (`open` is only a checkbox in notes).',
       '- own: `link(person, X, owns)`. Pin P to X: `link(X, P, pins)`. Move X into Y\'s notes: `link(Y, X, notes)`.',
       '- rename a topic: set its `text` (its first line is its name). Change how it opens: set `display`.',
       'get_item shows an item\'s owner and assignees, to unlink. Never: state keys (`state`…).',
@@ -412,34 +413,14 @@ export const itemActions: Action[] = [
     },
   },
   {
-    name: 'cancel_item',
+    name: 'drop_item',
     unsafe: false,
-    description: 'The old name for close_item.',
-    input: { item_id: z.string() },
-    run: async (a, ctx) => {
-      await ctx.engine.cancel(String(a.item_id), ctx.actor)
-      return 'Cancelled.'
-    },
-  },
-  {
-    name: 'disown_comments',
-    unsafe: true,
-    description:
-      'Once, for a store from before tasks were what someone owns: takes the owner off every topic that was no task then (never given a status, and nobody has it), so only tasks are owned; and the owner and assignees off every topic an older build closed (open false, outside a tree of notes) but left them on, so it stays done; and the same for every bot or script an older build closed by a value (open false, or resolved) but left owned. Says how many. Only when a person asks.',
-    input: {},
-    run: async (_a, ctx) => {
-      const n = await ctx.engine.disownComments(ctx.actor)
-      return `Took the owner off ${n.comments} comments, and the owner and assignees off ${n.closed} topics closed before.`
-    },
-  },
-  {
-    name: 'close_item',
-    unsafe: false,
-    description: 'Close any item. Closing means exactly this: its owner and every assignee are taken off it (a topic is then no task; a bot or script also has its open set to false). Nothing else changes: what is in it, and a topic\'s checkbox, stay as they are. A closed bot or script has no owner, so nothing runs it.',
+    description: 'Drop any item: its owner and every assignee are taken off it, and nothing else changes (what is in it, its values, a checkbox). There is no open or closed: a bot or script nobody owns never runs. (Old names: close_item, cancel_item.)',
     input: { item_id: itemId },
     run: async (a, ctx) => {
-      await ctx.engine.close(String(a.item_id), { actor: ctx.actor })
-      return 'Closed.'
+      await ctx.engine.drop(String(a.item_id), { actor: ctx.actor })
+      return 'Dropped.'
     },
   },
+
 ]

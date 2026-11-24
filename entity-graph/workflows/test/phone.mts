@@ -286,11 +286,11 @@ if (qrencode) {
   const fake = {
     overview: async () => structuredClone(server),
     setUser: () => {},
-    close: async (id: string) => {
+    drop: async (id: string) => {
       await gate
       if (mode === 'offline') throw new Offline('no network')
       if (mode === 'refuse') throw new Error('refused')
-      sent.push(['close', id])
+      sent.push(['drop', id])
     },
     create: async (title: string, parentId: string | null, id: string) => {
       sent.push(['create', title, parentId, id])
@@ -308,25 +308,25 @@ if (qrencode) {
   assert.equal(cache.get().overview, null, 'nothing kept yet')
   await cache.refresh()
   assert.equal(cache.get().overview?.me.id, 'human')
-  // A close: answered at once, while the backend is slow.
+  // A drop: answered at once, while the backend is slow.
   let open!: () => void
   gate = new Promise((r) => (open = r))
-  await api.close('b')
+  await api.drop('b')
   assert.equal(cache.get().unsent, 1, 'not sent yet')
   open()
   gate = null
   await settle()
-  assert.deepEqual(sent.at(-1), ['close', 'b'])
+  assert.deepEqual(sent.at(-1), ['drop', 'b'])
   assert.equal(cache.get().unsent, 0)
   // One the backend refuses says why.
   mode = 'refuse'
-  await api.close('a')
+  await api.drop('a')
   await settle()
   assert.deepEqual(errors, ['refused'])
   assert.equal(cache.get().unsent, 0, 'and is dropped')
   // Offline: kept, and kept across a reload, then sent once the backend is back.
   mode = 'offline'
-  await api.close('a')
+  await api.drop('a')
   const made = await api.create('New one', null)
   assert.match(made, /^[0-9a-f-]{36}$/, 'a new topic has its id at once')
   await settle()
@@ -339,7 +339,7 @@ if (qrencode) {
   reloaded.setUser('human')
   assert.equal(reloaded.get().overview?.me.id, 'human', 'opens onto what was kept')
   await settle(50)
-  assert.deepEqual(sent.slice(-2), [['close', 'a'], ['create', 'New one', null, made]], 'sent in order once back')
+  assert.deepEqual(sent.slice(-2), [['drop', 'a'], ['create', 'New one', null, made]], 'sent in order once back')
   assert.equal(reloaded.get().unsent, 0)
   const other = new Cache(() => fake, storage)
   other.setUser('someone')

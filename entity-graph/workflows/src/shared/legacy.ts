@@ -7,7 +7,7 @@ const num = (x: unknown): number | null => (typeof x === 'number' ? x : null)
  * An older build's `task` and `note` as the topic they are now, read and never rewritten (so the older build still reads
  * them): a task's `title` is its `text`, and it is open till its `resolved` turned true (unless an `open` was set since);
  * a note keeps its checkbox (`open`) and shows its notes. Anything else drops its `resolved`, which means nothing now:
- * whether an item is closed is only whether someone owns or has it (`isDone`).
+ * an item is only who owns it and who has it.
  */
 export function legacyValues(x: Values): Values {
   if (x.type === 'task') {

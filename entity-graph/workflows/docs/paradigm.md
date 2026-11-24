@@ -19,12 +19,13 @@ The text uses ASD-STE100 Simplified Technical English.
 - A **topic** is the one thing that people write. It can be a comment, a
   task or a note. The first line of its text is its title.
 - A topic is a **task** while it has an owner. The owner is the person who
-  must close it out. A topic is **blocked** while somebody has it (see below).
+  must see it through. A topic is **blocked** while somebody has it (see below).
   The people who have it must do something now. A topic that nobody owns or has
   is a comment or a note.
-- To close a topic is to remove its owner and the people who have it.
+- To drop an item is to remove its owner and the people who have it. There is
+  no open or closed: only who owns an item and who has it.
 - A topic's `open` only shows it as a checkbox in a tree of notes: true is not
-  ticked, false is ticked. It is not a status. Open notes show which parts of
+  ticked, false is ticked. It is not a status. Unticked notes show which parts of
   the notes still need work.
 - A topic has two lists of items:
   - Its **comments**. This is its chat: the history of the topic, in order.
@@ -98,11 +99,11 @@ The text uses ASD-STE100 Simplified Technical English.
 - The bot must do the work on its item, and then give the item to the next
   person or bot. It can also keep the item.
 - For its item, a bot can reply, add items, give the item to a person, a bot or
-  a script, or close the item.
+  a script, or drop the item.
 - If the bot does not give an item to somebody, the item goes back to its
   owner. A bot never keeps an item only to wait: it hands it to a script that
   gives it back.
-- A bot does not close a topic unless somebody tells it to close the topic.
+- A bot does not drop a topic unless somebody tells it to drop the topic.
 - The bot page shows the result of the last run of the bot.
 - When a bot asks you a question, the question must be short and direct.
 

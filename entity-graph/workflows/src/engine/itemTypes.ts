@@ -12,8 +12,8 @@ const firstItems = z.array(z.object({ type: z.string(), params: z.record(z.unkno
 
 export const TOPIC_DOC =
   'A topic: what is said, a thing to be done, or a note in a tree; one type for all of them. `text` is what it says (its first line is ' +
-  'its name). It is a task while someone owns it (who is to close it out); its `assignees` are who has it (who is ' +
-  'to action it now); closing it takes both off. `open` only makes it a checkbox in a tree of notes (true unticked, false ticked): open ' +
+  'its name). It is a task while someone owns it (who is to see it through); its `assignees` are who has it (who is ' +
+  'to action it now); dropping it takes both off. `open` only makes it a checkbox in a tree of notes (true unticked, false ticked): open ' +
   'notes mark what still needs working on. ' +
   'It holds two lists: its comments (its chat: what is said in it, in order) and its notes (a tree of topics); `display` says which its ' +
   'view shows. What you add in a topic goes in its comments. Pinned items show beside it. Its owner is who it goes back to: given to ' +
@@ -69,7 +69,7 @@ export const SCRIPT_DOC =
   'or a thread, a weekly chore; or an action a person runs on an item from its right pane. It costs nothing to run.\n' +
   '- `source` is the body of an async function of three arguments: `tools`, `item` and `focus`; it may await and return. ' +
   'tools.<name>(args) calls any MCP tool. item is the item it is run on, and focus the ' +
-  'item on screen when a person ran it (else null); each is { id, type, title, values, owner, assignees, parentId, closed }, or null. ' +
+  'item on screen when a person ran it (else null); each is { id, type, title, values, owner, assignees, parentId }, or null. ' +
   'Also in scope: mentions(topicId, who = itself), the notes in a topic that mention it, newest first, each with text (what ' +
   'follows the mention); refs(itemId, type?), the items in an item; and context, as older scripts had it (the script\'s id, name, ' +
   'values, state, runs, topics, now and trigger).\n' +
@@ -100,7 +100,7 @@ export const script: ItemType = {
 export const bot: ItemType = {
   type: 'bot',
   description:
-    'A bot: a name, instructions, and how it runs. It sits in no item, and is open while someone owns it (closing it takes its owner off, and it runs no more). ' +
+    'A bot: a name, instructions, and how it runs. It sits in no item, and runs while someone owns it (dropping it takes its owner off). ' +
     'Items are assigned to it (the assign action). Every minute, it is run on the first item assigned to it (the longest held first) ' +
     'that it has not run on in the last cycle_minutes (30), or that was assigned to it again or changed by someone else since: one item a run.',
   params: {

@@ -1,7 +1,7 @@
 // The outbox's changes as egdb ops (the `write` tool's "Actions, as ops"), so they go through the window's egdb and
 // are on its undo stack. Each is worked out from the window's egdb: the item's
 // type, owner and assignees, as the engine would read them. Null: this one goes to the backend's own call as before
-// (a bot closed, which stops its run; an owner that is an item type, an item not shown, a value only the engine sets).
+// (a bot dropped, which stops its run; an owner that is an item type, an item not shown, a value only the engine sets).
 
 import { op, type Egdb, type EntityView, type LinkPair, type Op, type Value } from 'egdb-client'
 import { GROUPS, infoOf, key } from '../../../shared/model'
@@ -23,7 +23,6 @@ interface Known {
   type: string
   owner: string | null
   assignees: string[]
-  closed: boolean
   /** A topic's whole text, when its detail is here. */
   text: string | null
 }
@@ -33,7 +32,7 @@ function known(_s: Shown, id: string, view: EntityView | null): Known | null {
   // Only once its links are loaded too: who owns it and has it are links.
   const r = view?.get(id)
   const d = view && r && (r.local || GROUPS.every((g) => r.links[key(g)])) ? infoOf(view, id) : undefined
-  return d ? { type: d.type, owner: d.owner, assignees: d.assignees ?? [], closed: d.closed, text: typeof d.params.text === 'string' ? d.params.text : null } : null
+  return d ? { type: d.type, owner: d.owner, assignees: d.assignees ?? [], text: typeof d.params.text === 'string' ? d.params.text : null } : null
 }
 
 /** Who may hold items (people, bots, scripts with tasks), as the overview lists them. */
@@ -79,19 +78,12 @@ export function opsFor(w: Write, s: Shown, me: string, view: EntityView | null =
         ...(parentId && parent?.type === 'topic' ? [op.link(parentId, id, 'pins')] : []),
       ]
     }
-    case 'close': {
+    case 'drop': {
       const [id] = a as [string]
       const item = known(s, id, view)
-      // Closing anything is only its owner and assignees off (AGENTS.md); a bot goes to the engine, which stops its run.
+      // Dropping is only its owner and assignees off (AGENTS.md); a bot goes to the engine, which stops its run.
       if (!item || item.type === 'bot') return null
       return [...item.assignees.map((x) => op.unlink(id, x, 'assignees')), ...(item.owner ? [op.unlink(item.owner, id, 'owns')] : [])]
-    }
-    case 'reopen': {
-      const [id] = a as [string]
-      const item = known(s, id, view)
-      if (!item || !me) return null
-      // Whoever reopens it has it, whatever its type.
-      return [...(item.owner !== me ? [op.link(me, id, 'owns')] : []), ...(!item.assignees.includes(me) ? [op.link(id, me, 'assignees')] : [])]
     }
     case 'assign': {
       const [id, who, on] = a as [string, string, boolean]
@@ -120,7 +112,7 @@ export function opsFor(w: Write, s: Shown, me: string, view: EntityView | null =
     case 'setValue': {
       const [id, key, value] = a as [string, string, unknown]
       const item = known(s, id, view)
-      // `open` is a value like any other (a checkbox in notes), never how an item is closed.
+      // `open` is a value like any other (a checkbox in notes).
       if (!item || NOT_WRITTEN.has(key)) return null
       return [op.set(id, key, (value ?? null) as Value)]
     }

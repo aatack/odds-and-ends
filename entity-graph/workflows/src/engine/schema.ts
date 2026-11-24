@@ -72,7 +72,7 @@ export function botOutputSchema(types: ItemType[]): Record<string, unknown> {
                 'Who has the item from now on: people by username, bots or scripts by name; yourself only if you will work on it ' +
                 'next run (to wait, give it to a script). Left out, the item goes back to the person who last had it.',
             },
-            close: { type: 'boolean', description: 'Close the task. Only when someone has explicitly asked you to close it.' },
+            drop: { type: 'boolean', description: 'Drop the item: take its owner and every assignee off. Only when someone has explicitly asked you to.' },
           },
           required: ['item'],
           additionalProperties: false,

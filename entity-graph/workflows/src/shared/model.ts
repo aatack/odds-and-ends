@@ -48,14 +48,6 @@ export const others = (view: EntityView, id: string, pair: LinkPair) => {
     .map((i) => (pair[1] === 'outbound' ? links[i].destination : links[i].source))
 }
 
-/**
- * Whether an item is done (closed): nobody owns it and nobody has it. The one rule, for every type (AGENTS.md, "Closed is
- * only ownership"): no value (`open`, `resolved`, `cancelled`) makes an item closed or open.
- */
-export function isDone(view: EntityView, id: string): boolean {
-  return !others(view, id, ['owns', 'inbound']).length && !others(view, id, ['assignees', 'outbound']).length
-}
-
 /** An item as the view reads it, from its record: undefined while its values aren't loaded, or for an entity that is no item (`notAnItem`). */
 export function infoOf(view: EntityView, id: string): ItemInfo | undefined {
   const raw = view.get(id)?.values
@@ -70,8 +62,6 @@ export function infoOf(view: EntityView, id: string): ItemInfo | undefined {
   const made = view.get(id)?.set?.type ?? (place ? view.get(id)?.links[key([place.via, 'inbound'])]?.[0]?.event : null)
   const owner = others(view, id, ['owns', 'inbound'])[0] ?? null
   const assignees = others(view, id, ['assignees', 'outbound'])
-  // Done (`isDone`): nobody owns or has it, whatever its type.
-  const closed = !owner && !assignees.length
   const cancelled = !topic && x.cancelled === true
   const data = topic ? null : x.data && typeof x.data === 'object' && !Array.isArray(x.data) ? (x.data as Record<string, unknown>) : null
   // A bot is its name (its id, without one).
@@ -79,7 +69,7 @@ export function infoOf(view: EntityView, id: string): ItemInfo | undefined {
   const message = topic ? summary : kind.blocking && !data && !cancelled ? null : cancelled ? `Cancelled: ${summary}` : kind.said ? kind.said(params, data ?? {}) : summary
   return {
     id, parentId: place?.parent ?? null, via: place?.via ?? null, owner, type, params,
-    createdBy: made?.author ?? '', createdAt: made?.timestamp ?? 0, closed,
+    createdBy: made?.author ?? '', createdAt: made?.timestamp ?? 0,
     cancelled, data, actor: made?.author ?? '', summary, message,
     nextCheckAt: null, lastError: null, runs: 0, pins: others(view, id, ['pins', 'outbound']), pinnedIn: others(view, id, ['pins', 'inbound']),
     comments: others(view, id, ['comments', 'outbound']).length, notes: others(view, id, ['notes', 'outbound']).length,
@@ -108,21 +98,19 @@ export function itemOf(view: EntityView, id: string, viewer: string, info: InfoR
   if (!it) return null
   const kids = others(view, id, ['comments', 'outbound']).flatMap((k) => info(k) ?? [])
   // Neither a script nor a topic sits in another as a dependency: a topic waits on something by being assigned to it.
-  const blockers = kids.filter((k) => !k.closed && k.type !== 'script' && kindOf(k.type).blocking)
+  const blockers = kids.filter((k) => (!!k.owner || !!k.assignees?.length) && k.type !== 'script' && kindOf(k.type).blocking)
   const given = (view.get(id)?.links[key(['assignees', 'outbound'])] ?? []).map((l) => l.event?.timestamp ?? Number(l.sort ?? 0))
   const touched = Math.max(it.createdAt, ...kids.map((k) => k.createdAt), ...given)
-  const closed = it.closed
   return {
     id,
     type: it.type,
     title: titleOf(it),
     parentId: it.parentId,
-    open: it.type === 'topic' ? (typeof it.params.open === 'boolean' ? it.params.open : null) : !closed,
-    closed,
+    open: typeof it.params.open === 'boolean' ? it.params.open : null,
     owner: it.owner,
     blockers,
     assignees: it.assignees ?? [],
-    withYou: !closed && !!it.assignees?.includes(viewer) && blockers.length === 0,
+    withYou: !!it.assignees?.includes(viewer) && blockers.length === 0,
     bot,
     since: touched,
     createdAt: it.createdAt,
@@ -203,7 +191,7 @@ export function inferredInfoOf(id: string, at = Date.now()): ItemInfo | null {
   const kind = kindOf(got.type)
   const summary = kind.describe(got.params)
   return {
-    id, parentId: null, via: null, owner: null, type: got.type as ItemKind, params: got.params, createdBy: 'system', createdAt: at, closed: false,
+    id, parentId: null, via: null, owner: null, type: got.type as ItemKind, params: got.params, createdBy: 'system', createdAt: at,
     cancelled: false, data: null, actor: 'system', summary, message: kind.blocking ? null : kind.said ? kind.said(got.params, {}) : summary,
     nextCheckAt: null, lastError: null, runs: 0, pins: [], pinnedIn: [], comments: 0, notes: 0, assignees: [],
   }

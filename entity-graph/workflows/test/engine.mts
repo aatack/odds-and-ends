@@ -25,6 +25,9 @@ import { others } from '../src/shared/model.ts'
 import { egdbStore, haveEgdb, stopEgdbStores } from './egdbStore.mts'
 import { EgdbSink } from '../src/engine/egdb.ts'
 
+/** Nobody owns it and nobody has it: what dropping leaves. */
+const dropped = (e: { owner: (id: string) => string | null; assignees: (id: string) => string[] }, id: string) => !e.owner(id) && !e.assignees(id).length
+
 /** An item and what is in its notes, each once, depth first: by egdb's walk, as the window reads a tree. */
 const notesTree = (e: Engine, id: string) =>
   [...new Set(walk({ values: (i) => e.egdb.view().get(i)?.values, out: (i) => e.notes(i).map((n) => n.id) }, id, { follow: ['notes'] }).map((r) => r.id))].map((i) => e.info(i)!)
@@ -156,7 +159,7 @@ assert.deepEqual(engine.itemTypes.map((t) => t.type), ['topic', 'script', 'link'
   const [n] = await engine.addItems(x, [{ type: 'topic', params: { text: 'Kept', colour: 'red', display: 'focus' } }, { type: 'topic', params: {} }])
   assert.deepEqual([engine.info(n)!.params.colour, engine.info(n)!.params.display], ['red', 'focus'])
 }
-for (const i of engine.listed().filter((i) => i.type === 'topic')) await engine.close(i.id)
+for (const i of engine.listed().filter((i) => i.type === 'topic')) await engine.drop(i.id)
 
 // The bots. Threepio does most things; a new bot runs on opus and waits a minute, unless it says otherwise.
 await assert.rejects(engine.send((await engine.create('Too soon'))!, 'note', '  '), /Nothing to send/)
@@ -164,7 +167,7 @@ const threepio = await engine.saveAgent({ name: 'Threepio', instructions: 'You s
 assert.deepEqual([engine.agent(threepio)!.model, DEFAULT_MODEL], ['opus', 'opus'])
 assert.equal(engine.info(threepio)!.type, 'bot')
 const toBot = (id: string, text: string) => engine.send(id, `assign:${threepio}`, text)
-for (const i of engine.listed().filter((i) => i.type === 'topic')) await engine.close(i.id)
+for (const i of engine.listed().filter((i) => i.type === 'topic')) await engine.drop(i.id)
 
 // ---- 1. A new item is its maker's, and their turn ----
 const id = (await engine.create('Answer the PR'))!
@@ -195,7 +198,7 @@ behaviours.push(async ({ call, prompt, full, system, schema, sessionId, resume, 
   const other = (await engine.create('Elsewhere'))!
   await call('add_items', { item_id: other, items: [{ type: 'note', params: { text: 'from a bot' } }] })
   assert.equal(engine.children(other)[0].createdBy, `bot:${threepio}`)
-  await engine.close(other)
+  await engine.drop(other)
   return out({
     item: id,
     message: 'Posted a reply.',
@@ -248,9 +251,9 @@ clock += 1000
 await tick()
 await settle()
 assert.deepEqual(item(id).assignees, ['human'])
-await engine.close(id)
-assert.ok(item(id).closed)
-assert.ok(!engine.info(ci)!.closed, 'a script lasts: neither handing its topics on nor its task closing ends it')
+await engine.drop(id)
+assert.ok(dropped(engine, id))
+assert.ok(!dropped(engine, ci), 'a script lasts: neither handing its topics on nor its task closing ends it')
 
 // ---- 5. Child tasks: a bot splits work off and gives it to itself; the child blocks nothing ----
 const parent = (await engine.create('Parent'))!
@@ -274,12 +277,12 @@ assert.ok(item(parent).withYou, 'so the parent went back to its owner')
 clock += CYCLE_MINUTES * MINUTE
 await settle()
 const kid = engine.children(parent).find((e) => e.type === 'topic')!.id
-assert.ok(item(kid).closed)
+assert.ok(dropped(engine, kid))
 // Closing a task leaves the tasks in it as they are.
 const [loose] = await engine.addItems(parent, [{ type: 'topic', params: { text: 'Still open', assignees: [engine.me()] } }])
-await engine.close(parent)
-assert.ok(item(parent).closed && !item(loose).closed)
-await engine.close(loose)
+await engine.drop(parent)
+assert.ok(dropped(engine, parent) && !dropped(engine, loose))
+await engine.drop(loose)
 // A bot can also add an item that sits in no item: it blocks nothing, and it is nobody's unless the bot says (given to
 // nobody, it is no task: not in the lists).
 {
@@ -293,7 +296,7 @@ await engine.close(loose)
   assert.equal(loose.owner, null)
   assert.ok(!engine.listed().some((i) => i.id === loose.id))
   assert.ok(item(host).withYou)
-  await engine.close(host)
+  await engine.drop(host)
 }
 
 // A bot can say something in a task it doesn't have: by its update, or by add_items. Who has that task is left alone.
@@ -311,8 +314,8 @@ await engine.close(loose)
     [['By the tool.', `bot:${threepio}`], ['By the update.', `bot:${threepio}`]],
   )
   assert.ok(item(other).withYou, 'a task the bot was not given stays with whoever had it')
-  await engine.close(host)
-  await engine.close(other)
+  await engine.drop(host)
+  await engine.drop(other)
 }
 
 // A bot that hands a task on with the assign tool, and says so in its update too, lets go of it: its own calls are not news.
@@ -327,7 +330,7 @@ await engine.close(loose)
   await settle()
   assert.equal(behaviours.length, 0)
   assert.deepEqual(engine.assignees(handed), [engine.me()], 'the bot did not give it back to itself')
-  await engine.close(handed)
+  await engine.drop(handed)
 }
 
 // What a person says while a run goes on isn't lost: the run's update can't hand that task away, and the bot wakes for it.
@@ -347,7 +350,7 @@ await engine.close(loose)
   await settle()
   assert.equal(behaviours.length, 0, 'what a person said while it ran is due at once: the run never saw it')
   assert.deepEqual(engine.assignees(busy), [engine.me()], 'with nothing new, its update hands the task on')
-  await engine.close(busy)
+  await engine.drop(busy)
 }
 
 // Limits: at most `bots.max_running` bots run at once, and `scripts.max_running` scripts; the rest wait their turn.
@@ -405,8 +408,8 @@ await engine.close(loose)
   await engine.idle()
   assert.equal(engine.info(s2)!.runs, 1)
   engine.settings.set('scripts.max_running', MAX_SCRIPTS)
-  await engine.close(t1)
-  await engine.close(t2)
+  await engine.drop(t1)
+  await engine.drop(t2)
 }
 
 // Closing is plain: owner and assignees off (a topic's open, its checkbox, untouched). Reopening: owned by and assigned to who did it.
@@ -414,16 +417,16 @@ await engine.close(loose)
   const t = (await engine.create('Reopen me'))!
   await engine.assign(t, threepio, true)
   const said = engine.children(t).length
-  await engine.close(t)
-  assert.ok(item(t).closed)
+  await engine.drop(t)
+  assert.ok(dropped(engine, t))
   assert.deepEqual([engine.owner(t), engine.assignees(t)], [null, []])
   assert.equal(engine.children(t).length, said, 'closing says nothing')
-  await engine.reopen(t)
-  assert.ok(!item(t).closed && item(t).withYou)
+  await engine.assign(t, 'human', true)
+  assert.ok(!dropped(engine, t) && item(t).withYou)
   assert.deepEqual([engine.owner(t), engine.assignees(t)], [engine.me(), [engine.me()]], 'whoever reopened it has it; not who had it before')
   assert.equal(engine.children(t).length, said, 'reopening says nothing')
   assert.equal((await engine.inspect(t)).values.open, undefined, 'a task has no checkbox unless given one')
-  await engine.close(t)
+  await engine.drop(t)
 }
 
 // Pins: what is useful in actioning an item is pinned to it. They show beside it, not in its chat, and stay where they sit.
@@ -464,8 +467,8 @@ await engine.close(loose)
   assert.equal(engine.info(detachedSub)!.parentId, null)
   assert.deepEqual(engine.info(detachedSub)!.pinnedIn, [from], 'a detached task added with pin is pinned where it was added')
   await engine.addItems(null, [{ type: 'link', params: { url: 'https://example.com/preview' } }])
-  await engine.close(from)
-  await engine.close(made)
+  await engine.drop(from)
+  await engine.drop(made)
 }
 
 // Notes: a set of notes is a topic in no item that shows its notes, pinned where it was made; its tree is its notes links.
@@ -502,17 +505,17 @@ await engine.close(loose)
   // A checkbox (open) is only that: one given to nobody is nobody's, and no task; ticking a task's keeps who owns and has it.
   const me = engine.me()
   const [box] = await engine.addItems(root, [{ type: 'topic', params: { text: 'Box', open: true } }], me, 'human', 'notes')
-  assert.deepEqual([engine.owner(box), engine.assignees(box), engine.info(box)!.closed], [null, [], true])
+  assert.deepEqual([engine.owner(box), engine.assignees(box), dropped(engine, box)], [null, [], true])
   const [owned] = await engine.addItems(root, [{ type: 'topic', params: { text: 'Owned', open: true, assignees: [me] } }], me, 'human', 'notes')
   assert.deepEqual([engine.owner(owned), engine.assignees(owned)], [me, [me]])
   await engine.setValue(owned, 'open', false, me)
-  assert.deepEqual([engine.info(owned)!.params.open, engine.info(owned)!.closed, engine.owner(owned), engine.assignees(owned)], [false, false, me, [me]])
+  assert.deepEqual([engine.info(owned)!.params.open, dropped(engine, owned), engine.owner(owned), engine.assignees(owned)], [false, false, me, [me]])
   await engine.setOpen(owned, null, me)
-  assert.deepEqual([engine.info(owned)!.params.open, engine.info(owned)!.closed, engine.owner(owned)], [undefined, false, me])
+  assert.deepEqual([engine.info(owned)!.params.open, dropped(engine, owned), engine.owner(owned)], [undefined, false, me])
   // Given to someone, a topic nobody owned becomes a task, owned by whoever gave it.
   await engine.assign(box, threepio, true, me)
-  assert.deepEqual([engine.owner(box), engine.info(box)!.closed], [me, false])
-  await engine.close(box)
+  assert.deepEqual([engine.owner(box), dropped(engine, box)], [me, false])
+  await engine.drop(box)
   await engine.moveItem(box, null, me)
   await engine.moveItem(owned, null, me)
   // Anything else in a note is a leaf of its tree.
@@ -557,8 +560,8 @@ await engine.close(loose)
   // A chat: the latest `limit` messages, the earlier ones said, to ask for with an offset.
   await engine.addItems(inner, [{ type: 'note', params: { text: 'later' } }], 'alex')
   assert.match(engine.view(inner, 'focus', { ids: false, limit: 1 })!, /\.\.\. 2 earlier messages, left out \(offset 1 for them\)\nalex: later$/)
-  await engine.close(inner)
-  await engine.close(t)
+  await engine.drop(inner)
+  await engine.drop(t)
 }
 
 // set_value: any param, checked; not how it stands, nor what the app keeps for itself.
@@ -571,7 +574,7 @@ await engine.close(loose)
   assert.deepEqual(engine.info(t)!.params.anything, { at: 1 }, 'duck typed: any key, any value')
   await engine.setValue(t, 'key', 'mine')
   assert.equal(engine.info(t)!.params.key, 'mine', "the app's own values may be set too")
-  await engine.close(t)
+  await engine.drop(t)
 }
 
 // Scripts: the loop runs only those reached from the person signed in along owns links (through bots); a script is
@@ -598,7 +601,7 @@ await engine.close(loose)
   const [old] = await engine.addItems(null, [{ type: 'script', params: { source: 'const item = 1; return { state: item }' } }])
   await engine.runNow(old)
   for (const id of [mine, loose, old]) await engine.cancel(id)
-  await engine.close(t)
+  await engine.drop(t)
 }
 
 // An id no item has is shown as what it looks like; an item whose type differs from that can be corrected.
@@ -624,7 +627,7 @@ await engine.close(loose)
   await engine.pin(engine.me(), [t])
   assert.deepEqual(others(engine.egdb.view(), engine.me(), ['pins', 'outbound']), [t])
   await engine.pin(engine.me(), [t], false)
-  await engine.close(t)
+  await engine.drop(t)
 }
 
 // Settings a bot may read and change: the counts and the integrations' setup values that are not secret; nothing else.
@@ -654,7 +657,7 @@ await engine.close(loose)
   assert.equal(posted.pop(), 'by hand')
   await assert.rejects(engine.runTool(t, 'nope', {}), /No action nope/)
   assert.match(String(last(t, 'topic').params.text), /it failed: No action nope/)
-  await engine.close(t)
+  await engine.drop(t)
 }
 
 // A handoff: a run done for now leaves one; the next run starts a fresh session, told it once, with each task in full.
@@ -679,7 +682,7 @@ await engine.close(loose)
   await settle()
   assert.equal(behaviours.length, 0)
   assert.equal(engine.agent(threepio)!.sessionId !== null, true)
-  await engine.close(t)
+  await engine.drop(t)
 }
 
 // Idle: woken more than half an hour after its last run ended, a bot starts a fresh session; sooner, it resumes.
@@ -710,14 +713,15 @@ await engine.close(loose)
   await toBot(t, 'back now')
   await settle()
   assert.equal(behaviours.length, 0)
-  await engine.close(t)
+  await engine.drop(t)
 }
 
 // A timer: a script runs every cycle while it holds a topic (here, the one it sits in); it makes a task for a bot, and a
-// new one only once the last is closed.
+// new one only once nobody owns or has the last.
 {
   const host = (await engine.create('Timer host'))!
-  const source = `if (context.state?.last && !(await tools.get_item({ item_id: context.state.last })).item.closed) return null
+  const source = `const last = context.state?.last && (await tools.get_item({ item_id: context.state.last })).item
+if (last && (last.owner || last.assignees.length)) return null
 const { ids } = await tools.add_items({ items: [{ type: 'task', params: { title: 'Weekly review', assignees: ['human'] } }] })
 return { state: { last: ids[0] } }`
   const [timer] = await engine.addItems(host, [{ type: 'script', params: { description: 'Weekly', cycle_minutes: 10080, source } }])
@@ -726,8 +730,8 @@ return { state: { last: ids[0] } }`
   clock += MINUTE
   await engine.checkDue()
   await engine.idle()
-  for (const r of engine.listed().filter((i) => i.title === 'Weekly review')) await engine.close(r.id)
-  const reviews = () => engine.listed().filter((i) => i.title === 'Weekly review' && !i.closed)
+  for (const r of engine.listed().filter((i) => i.title === 'Weekly review')) await engine.drop(r.id)
+  const reviews = () => engine.listed().filter((i) => i.title === 'Weekly review')
   await engine.checkDue()
   await engine.idle()
   assert.equal(reviews().length, 0, 'not before its first cycle')
@@ -739,13 +743,13 @@ return { state: { last: ids[0] } }`
   await engine.checkDue()
   await engine.idle()
   assert.equal(reviews().length, 1, 'the last one is still open')
-  await engine.close(reviews()[0].id)
+  await engine.drop(reviews()[0].id)
   clock += 10080 * MINUTE
   await engine.checkDue()
   await engine.idle()
   assert.equal(reviews().length, 1, 'closed, so a new one')
-  for (const r of reviews()) await engine.close(r.id)
-  await engine.close(host)
+  for (const r of reviews()) await engine.drop(r.id)
+  await engine.drop(host)
 }
 
 // A usage limit: the run is put back as if it never began (the task stays, what was new stays new), and the provider's
@@ -773,7 +777,7 @@ return { state: { last: ids[0] } }`
   clock += 30 * MINUTE
   await settle()
   assert.equal(behaviours.length, 0)
-  await engine.close(t)
+  await engine.drop(t)
 }
 
 // Offline: the run is put back, as a limited one is, and no bot runs for 10s, then (checking the internet first, and
@@ -811,7 +815,7 @@ return { state: { last: ids[0] } }`
   await settle()
   assert.equal(behaviours.length, 0, 'back online, it runs')
   assert.equal(engine.offlineUntil(), null)
-  await engine.close(t)
+  await engine.drop(t)
 }
 
 // The 30-minute rule: an item a bot ran on and still holds is due again only its cycle later, unless someone else
@@ -851,7 +855,7 @@ return { state: { last: ids[0] } }`
   await settle()
   assert.equal(behaviours.length, 0)
   assert.deepEqual(item(t).assignees, [engine.me()])
-  await engine.close(t)
+  await engine.drop(t)
 }
 
 // One answer to who can hold a task: a person, a bot or an open script, by any name for it.
@@ -866,7 +870,7 @@ return { state: { last: ids[0] } }`
   assert.ok(!onBots.some((i) => i.id === t), 'a topic a script holds is not waiting on a bot')
   const onScript = (await engine.callAction('items_waiting_on', { on: s }, ctx)) as { id: string }[]
   assert.deepEqual(onScript.map((i) => i.id), [t])
-  await engine.close(t)
+  await engine.drop(t)
 }
 
 // A script on its own, given topics as a bot is: "[snooze]() 2h" hands the topic to it; it keeps it till then (its state
@@ -895,12 +899,12 @@ return { state: { last: ids[0] } }`
   await engine.idle()
   assert.deepEqual(item(t).assignees, [engine.me()], 'and back after two hours')
   assert.equal(engine.info(t)!.params.sleepUntil, undefined)
-  await engine.close(t)
+  await engine.drop(t)
   await engine.cancel(snooze)
-  assert.ok(engine.info(snooze)!.closed)
+  assert.ok(dropped(engine, snooze))
   // A closed script can be reopened, as it was.
-  await engine.reopen(snooze)
-  assert.equal(engine.info(snooze)!.closed, false)
+  await engine.assign(snooze, 'human', true)
+  assert.equal(dropped(engine, snooze), false)
   assert.ok(engine.info(snooze)!.params.source)
   await engine.cancel(snooze)
 }
@@ -918,7 +922,7 @@ behaviours.push(async () => ({ updates: 'nonsense' }) as unknown as BotOutput)
 await toBot(bad, 'y')
 await settle()
 assert.match(String(last(bad, 'topic').params.text), /The bot's output was not usable/)
-await engine.close(bad)
+await engine.drop(bad)
 
 // ---- 7. Scripts: bots without a model. Given topics, they run on one at a time (state kept), say things, hand topics on;
 // they never end on their own ----
@@ -949,14 +953,14 @@ await engine.close(bad)
   await tick()
   await tick()
   assert.deepEqual([item(a).assignees, item(b).assignees], [['human'], ['human']], 'it hands its topics on')
-  assert.ok(!engine.info(watch)!.closed, 'and lasts (an old `done: true` is ignored)')
+  assert.ok(!dropped(engine, watch), 'and lasts (an old `done: true` is ignored)')
   // A run that throws says so in its chat, once till the error changes, and carries on.
   const [bad2] = await engine.addItems(null, [{ type: 'script', params: { name: 'Bad', source: 'throw new Error("nope " + Math.min(context.runs, 1))', cycle_minutes: 1 } }])
   await engine.assign(a, bad2, true)
   clock += 1
   await tick()
   const said = () => engine.children(bad2).filter((e) => e.type === 'topic').map((e) => String(e.params.text))
-  assert.ok(!engine.info(bad2)!.closed, 'a failing run does not end it')
+  assert.ok(!dropped(engine, bad2), 'a failing run does not end it')
   assert.equal(said().length, 1)
   assert.match(said()[0], /^Bad failed: The script failed: nope 0$/)
   clock += MINUTE
@@ -966,7 +970,7 @@ await engine.close(bad)
   assert.equal(engine.info(bad2)!.runs, 3, 'it runs again on its cycle')
   assert.equal(said().length, 2, 'a new error is said; the same one again is not')
   await engine.cancel(bad2)
-  assert.ok(engine.info(bad2)!.closed, 'closing is the only way it goes')
+  assert.ok(dropped(engine, bad2), 'closing is the only way it goes')
   // One that holds nothing runs only when pressed.
   const [manual] = await engine.addItems(null, [{ type: 'script', params: { source: 'return null' } }])
   clock += 60 * MINUTE
@@ -975,7 +979,7 @@ await engine.close(bad)
   await engine.runNow(manual)
   await engine.runNow(manual)
   assert.equal(engine.info(manual)!.runs, 2)
-  assert.ok(!engine.info(manual)!.closed)
+  assert.ok(!dropped(engine, manual))
   // Unsafe tools: a script has them, pressed or on its own, for now.
   const unsafeSource = `await tools.post_somewhere({ text: 'pressed' }); return null`
   const [press] = await engine.addItems(null, [{ type: 'script', params: { source: unsafeSource } }], 'bot', 'bot')
@@ -986,8 +990,8 @@ await engine.close(bad)
   // run_script: once, now, with the tools.
   const ran = (await engine.callAction('run_script', { source: 'return (await tools.list_items({})).length + context.n', context: { n: 1 } }, { engine, author: 'bot', actor: 'bot', itemId: null, runId: null })) as { result: number }
   assert.equal(typeof ran.result, 'number')
-  await engine.close(a)
-  await engine.close(b)
+  await engine.drop(a)
+  await engine.drop(b)
 }
 
 // ---- 8. Deleting a bot while it runs: what it returns doesn't land, and its items go back ----
@@ -1010,11 +1014,11 @@ await engine.close(bad)
   await engine.cancel(temp)
   release()
   await settle()
-  assert.ok(engine.info(temp)!.closed)
-  assert.ok(!item(taken).closed)
+  assert.ok(dropped(engine, temp))
+  assert.ok(!dropped(engine, taken))
   assert.equal(item(taken).bot, null, 'closing a bot stops it')
   assert.equal(engine.owner(taken), 'human', 'what it held stays where it was: still owned, so still listed')
-  await engine.close(taken)
+  await engine.drop(taken)
 }
 
 // ---- 9. What happens while a bot runs keeps the item with it: it is told all of it next time ----
@@ -1042,7 +1046,7 @@ await engine.close(bad)
   assert.match(prompts[1], /two[\s\S]*three/)
   assert.doesNotMatch(prompts[1], /\bone\b/)
   assert.deepEqual(item(queue).assignees, ['human'])
-  await engine.close(queue)
+  await engine.drop(queue)
 }
 
 // ---- 10. A bot's own chat: a note in it wakes the bot, which answers there ----
@@ -1103,7 +1107,7 @@ await engine.close(bad)
   assert.match(seen[0], new RegExp(`current topic ID: ${a}`))
   assert.doesNotMatch(seen[0], new RegExp(b))
   assert.match(seen[1], new RegExp(`current topic ID: ${b}`))
-  assert.ok(item(b).closed)
+  assert.ok(dropped(engine, b))
   // Changing its settings doesn't wake it; waking it by hand runs it on the first it holds, now.
   await engine.saveAgent({ id: r2, name: 'R2', instructions: 'Beep beep.', provider: 'claude', model: 'haiku', cycleMinutes: 5 })
   assert.ok(engine.agent(r2)!.wakesAt! > clock)
@@ -1117,11 +1121,11 @@ await engine.close(bad)
   // Deleting a bot closes it: what it had stays with it (closing touches nothing else), and nothing runs it.
   await engine.assign(a, r2, true)
   await engine.deleteAgent(r2)
-  assert.ok(engine.isClosed(r2))
+  assert.ok(dropped(engine, r2))
   // Given in the same millisecond: egdb's order says which came first, once it has them.
   await engine.db.flush()
   assert.deepEqual(item(a).assignees, ['human', r2])
-  await engine.close(a)
+  await engine.drop(a)
 }
 
 // ---- 12. People: signing in makes someone new; @ hands them the task; Next is theirs ----
@@ -1148,11 +1152,11 @@ await engine.close(bad)
   await engine.setValue(first, 'nudge', 2, 'human')
   assert.equal(engine.next([], 'sam', [], viewed), first, 'changed by someone else since they viewed it: it comes round')
   await engine.setValue(first, 'nudge', null, 'sam')
-  await engine.close(u)
+  await engine.drop(u)
   await engine.rename(t, '  Renamed for Sam ')
   assert.equal(item(t).title, 'Renamed for Sam')
   assert.deepEqual((await engine.inspect(t)).values, { type: 'topic', text: 'Renamed for Sam' }, 'a topic keeps its text')
-  await engine.close(t)
+  await engine.drop(t)
 }
 
 // ---- 14. The MCP endpoints: the same tools for a bot and anything else, the unsafe ones too ----
@@ -1176,7 +1180,7 @@ await engine.close(bad)
   await assert.rejects(outside.call('assign', { item_id: probe, to: 'Nobody' }), /Nobody is called Nobody/)
   assert.deepEqual(JSON.parse(await outside.call('list_people')).map((p: { id: string }) => p.id), ['human', 'sam'])
   const onHuman = JSON.parse(await outside.call('items_waiting_on', { on: 'human' }))
-  assert.deepEqual(onHuman.map((i: { id: string }) => i.id).sort(), engine.listed().filter((i) => !i.closed && i.withYou).map((i) => i.id).sort())
+  assert.deepEqual(onHuman.map((i: { id: string }) => i.id).sort(), engine.listed().filter((i) => i.withYou).map((i) => i.id).sort())
   await assert.rejects(outside.call('items_waiting_on', { on: 'nobody' }), /One of: a person/)
   assert.match(await outside.call('paradigm'), /Most items are \*\*topics\*\*/)
   const types = JSON.parse(await outside.call('item_types'))
@@ -1195,13 +1199,13 @@ await engine.close(bad)
   assert.deepEqual(engine.info(linkedTo)!.pins, [said], 'link_events pins, as link_items does')
   const { ids: [waiting] } = JSON.parse(await outside.call('add_items', { item_id: probe, items: [{ type: 'script', params: { source: 'return null' } }] }))
   await outside.call('cancel_event', { event_id: waiting })
-  assert.ok(engine.isClosed(waiting), 'cancel_event, with event_id')
+  assert.ok(dropped(engine, waiting), 'cancel_event, with event_id')
   const { ids: [again] } = JSON.parse(await outside.call('add_items', { item_id: probe, items: [{ type: 'script', params: { source: 'return null' } }] }))
   await outside.call('cancel_item', { event_id: again })
-  assert.ok(engine.isClosed(again), 'cancel_item takes event_id too')
-  await engine.close(linkedTo)
+  assert.ok(dropped(engine, again), 'cancel_item takes event_id too')
+  await engine.drop(linkedTo)
   await outside.client.close()
-  await engine.close(probe)
+  await engine.drop(probe)
 }
 
 // ---- 15. What egdb holds; a run cut short hands its tasks back ----
@@ -1290,7 +1294,7 @@ assert.deepEqual(unexpected, [], 'no bot ran that no test expected')
   assert.ok(engine.info(t)!.pins.includes(pinned))
   const holder = await engine.paste({ pinIn: t }, { text: 'Holds it' })
   assert.ok(engine.info(holder)!.pins.includes(t))
-  await engine.close(t)
+  await engine.drop(t)
 }
 
 // Trusting bot folders: the folder, the repos in it, a worktree's main repo; kept in Claude Code's config with all else.
@@ -1324,33 +1328,32 @@ assert.deepEqual(unexpected, [], 'no bot ran that no test expected')
   const t = (await engine.create('Float free'))!
   await engine.assign(t, 'sam', true)
   assert.equal(engine.owner(t), 'human')
-  await engine.close(t)
-  assert.ok(item(t).closed)
+  await engine.drop(t)
+  assert.ok(dropped(engine, t))
   assert.equal(engine.owner(t), null)
   assert.deepEqual(item(t).assignees, [])
-  await engine.reopen(t)
-  assert.ok(!item(t).closed)
+  await engine.assign(t, 'human', true)
+  assert.ok(!dropped(engine, t))
   assert.equal(engine.owner(t), 'human')
   assert.deepEqual(item(t).assignees, ['human'])
-  await engine.close(t)
+  await engine.drop(t)
   const [link] = await engine.addItems(null, [{ type: 'link', params: { url: 'https://example.com/closable' } }])
   await engine.assign(link, 'sam', true)
-  await engine.close(link)
-  assert.ok(engine.isClosed(link), 'anything closes, not just a topic')
+  await engine.drop(link)
+  assert.ok(dropped(engine, link), 'anything closes, not just a topic')
   assert.deepEqual(engine.assignees(link), [])
   await engine.setValue(link, 'open', true)
-  assert.ok(engine.isClosed(link), '`open` is a value like any other: it opens nothing')
-  await engine.reopen(link)
-  assert.ok(!engine.isClosed(link))
+  assert.ok(dropped(engine, link), '`open` is a value like any other: it opens nothing')
+  await engine.assign(link, 'human', true)
+  assert.ok(!dropped(engine, link))
   assert.deepEqual(engine.assignees(link), ['human'])
-  await engine.close(link)
-  // Closed is only ownership (AGENTS.md): a value never closes anything. An older build's script closed by `open: false`
-  // but left owned is open, and listed, till the migration takes its owner off.
+  await engine.drop(link)
+  // Ownership and assignment are the whole state (AGENTS.md): a value changes nothing of it.
   const [old] = await engine.addItems(null, [{ type: 'script', params: { name: 'Old snooze', source: 'return {}' } }])
   await engine.setValue(old, 'open', false)
-  assert.ok(!engine.isClosed(old) && engine.listed().some((i) => i.id === old), 'an owned script is open, whatever its `open`')
-  assert.ok((await engine.disownComments()).closed >= 1)
-  assert.ok(engine.isClosed(old) && !engine.listed().some((i) => i.id === old), 'the migration takes its owner off')
+  assert.ok(engine.listed().some((i) => i.id === old), 'an owned script is listed, whatever its `open`')
+  await engine.drop(old)
+  assert.ok(dropped(engine, old) && !engine.listed().some((i) => i.id === old), 'dropped, it is not')
 }
 
 // The raw write: egdb ops, checked and applied through the store. Closing is three of them.
@@ -1375,7 +1378,7 @@ assert.deepEqual(unexpected, [], 'no bot ran that no test expected')
     { link: { source: engine.me(), destination: t, link_type: 'owns', sort: 'removed' } },
     { link: { source: t, destination: 'sam', link_type: 'assignees', sort: 'removed' } },
   ])
-  assert.ok(engine.info(t)!.closed)
+  assert.ok(dropped(engine, t))
   assert.deepEqual([engine.owner(t), engine.assignees(t)], [null, []])
   await assert.rejects(engine.write([{ set: { entity: t, key: 'cancelled', value: true } }]), /can't be written/)
   await assert.rejects(engine.write([{ set: { entity: 'wf.setting.x', key: 'value', value: 1 } }]), /No item/, 'a settings entity is no different: there is no item there')
@@ -1383,21 +1386,6 @@ assert.deepEqual(unexpected, [], 'no bot ran that no test expected')
   await engine.write([{ link: { source: t, destination: 'https://example.com/elsewhere', link_type: 'relates_to' } }])
   await engine.write([{ set: { entity: c, key: 'type', value: null } }])
   assert.equal(engine.info(c), null, 'an archived item is no item')
-}
-
-// A store from before: whoever wrote a topic owned it. disown_comments takes the owner off those that were no task.
-{
-  const me = engine.me()
-  const [said, task, held, shut] = await engine.addItems(null, [{ type: 'topic', params: { text: 'Said' } }, { type: 'topic', params: { text: 'A task', open: true } }, { type: 'topic', params: { text: 'Held' } }, { type: 'topic', params: { text: 'Shut long ago', open: false } }], me)
-  for (const id of [said, task, held, shut]) await engine.setOwner(id, me, me)
-  engine.setAssignee(held, 'sam', true, me)
-  engine.setAssignee(shut, 'sam', true, me)
-  assert.ok(!engine.info(shut)!.closed, 'closed by an older build, its links left on: it reads as a task again')
-  assert.match(String(await engine.callAction('disown_comments', {}, { engine, author: 'human', actor: me, itemId: null, runId: null })), /Took the owner off \d+ comments, and the owner and assignees off \d+ topics closed before/)
-  assert.deepEqual([engine.owner(said), engine.owner(task), engine.owner(held)], [null, me, me])
-  assert.deepEqual([engine.owner(shut), engine.assignees(shut), engine.info(shut)!.closed], [null, [], true])
-  await engine.close(task)
-  await engine.close(held)
 }
 
 // Settings are a file beside the store (`<data>/settings.json`), not in it. The first time, an older store's are copied

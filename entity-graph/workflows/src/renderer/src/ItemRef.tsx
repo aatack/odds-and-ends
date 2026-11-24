@@ -7,7 +7,7 @@ import { inferredInfoOf, infoOf } from '../../shared/model'
 
 /**
  * A reference to an item in text (`[itemId]()`, as `@` inserts): its pill (`Pill`), its icon and
- * title, which open it. An item the overview doesn't have (closed a while ago)
+ * title, which open it. An item the overview doesn't have (nobody owns or has it)
  * is looked up for its title.
  */
 export function ItemRef({ id, item, label, onOpen }: { id: string; item: Item | undefined; label?: string; onOpen: (id: string) => void }) {

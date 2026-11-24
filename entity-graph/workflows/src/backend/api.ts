@@ -26,8 +26,7 @@ export function handlers(engine: Engine, admin: Admin, me: string, source = '', 
     send: (id, preset, text, commentId) => engine.send(id, preset, text, me, commentId),
     cancel: (itemId) => engine.cancel(itemId, me),
     runNow: (itemId, given) => engine.runNow(itemId, me, given ?? {}),
-    close: (id) => engine.close(id, { actor: me }),
-    reopen: (id) => engine.reopen(id, me),
+    drop: (id) => engine.drop(id, { actor: me }),
     write: (ops) => engine.write(ops, me),
     egdb: (route, body) => {
       if (!egdb) throw new Error('This backend has no egdb.')

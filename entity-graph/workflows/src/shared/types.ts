@@ -57,8 +57,6 @@ export interface ItemInfo {
   createdBy: string
   createdAt: number
 
-  /** Done (`isDone`): nobody owns or has it, whatever its type. No value changes it. */
-  closed: boolean
   /** An older build's: ended without happening. Never written now. */
   cancelled: boolean
   /** What an older build's blocker ended with, as its type's data says (a script's logs); else null. */
@@ -94,9 +92,8 @@ export interface Item {
   title: string
   /** The item it sits in, if any. */
   parentId: string | null
-  /** A topic's checkbox in the notes: unticked (true), ticked (false), or none (null); no status. Anything else: open while someone owns or has it (not done). */
+  /** Its checkbox in a tree of notes: unticked (true), ticked (false), or none (null). Nothing else. */
   open: boolean | null
-  closed: boolean
   /** Who owns it: who it goes back to when a bot lets go of it. */
   owner: string | null
   /** Its open children, oldest first. */
@@ -161,8 +158,8 @@ export interface Agent {
   /** How its last run went, as the runner remembers it (in memory: null after a restart, or before it has run). */
   lastRun: LastRun | null
   createdAt: number
-  /** Closed: nobody owns or has it, so the loop never reaches it (`done`). */
-  deleted: boolean
+  /** Who owns it: only a bot someone owns runs. */
+  owner: string | null
   /** The run going now, if any. */
   runId: string | null
   /** When it runs next, on the first item it holds that is due (it may already be due); null with none. */
@@ -410,9 +407,8 @@ export interface WorkflowsAPI {
   /** Runs an open script that has no schedule, once. */
   /** Runs a script now: on `item` (left out, the first topic it holds), with `focus` the item on screen. */
   runNow: (itemId: string, given?: { item?: string | null; focus?: string | null }) => Promise<void>
-  close: (id: string) => Promise<void>
-  /** Opens a done item again: whoever reopens it owns it and has it. */
-  reopen: (id: string) => Promise<void>
+  /** Drops an item: its owner and every assignee off it, nothing else. */
+  drop: (id: string) => Promise<void>
   /**
    * Raw egdb ops (`Engine.write`): the one write, as the `write` tool is for agents. Set values (a `type` on a new id
    * makes an item), and add or remove `comments`, `notes`, `assignees`, `owns` and `pins` links. Answers the ids made.
@@ -575,7 +571,7 @@ export interface LogEntry {
 
 /** WorkflowsAPI's calls (all but the subscriptions), by name: each goes to the backend as it is. */
 export const API_METHODS = [
-  'overview', 'inspect', 'catalog', 'create', 'send', 'cancel', 'runNow', 'close', 'reopen', 'write', 'egdb', 'addItems', 'uploadFile', 'paste', 'keepFile', 'fileData', 'fileText', 'saveFileText', 'runTool', 'pin', 'setValue', 'setOpen', 'moveItem', 'newNotes', 'setInferredType', 'setOwner', 'editLog',
+  'overview', 'inspect', 'catalog', 'create', 'send', 'cancel', 'runNow', 'drop', 'write', 'egdb', 'addItems', 'uploadFile', 'paste', 'keepFile', 'fileData', 'fileText', 'saveFileText', 'runTool', 'pin', 'setValue', 'setOpen', 'moveItem', 'newNotes', 'setInferredType', 'setOwner', 'editLog',
   'typeScripts', 'rename', 'saveBot', 'deleteBot',
   'assign', 'wakeBot', 'users', 'saveUser', 'signIn', 'integrations', 'addSlack', 'removeSlack', 'setIntegrationValue', 'integrationStatus', 'clearSlackCache', 'trustBotFolders', 'slackView', 'slackConversations', 'setDeepgramKey', 'deepgramKey', 'hasDeepgram', 'mcp', 'regenerateMcpToken', 'setMcpPort',
   'source', 'phone', 'setPhoneTailnet', 'setPhonePort', 'setPhoneTailnetPort', 'regeneratePhoneToken',

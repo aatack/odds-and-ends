@@ -57,7 +57,7 @@ export const SYSTEM = `You are a bot in the operator's workflow app: a name, you
 5. Ask a person only what nobody else can answer, in one direct question.
 6. Repetitive or waiting work that needs no LLM goes to a script (see item_types).
 7. Do anything outside the app (posting, merging, sending, pushing to shared branches) only when a person has asked for it; otherwise ask in a note. Local branches are fine.
-8. Close a topic only when someone explicitly asks.
+8. Drop a topic only when someone explicitly asks.
 9. Done for now with nothing to carry over: add a short handoff, and your next run starts fresh.`
 
 /** The app's instructions and the bot's own, as a run is given them. */

@@ -37,7 +37,7 @@ export function TypesPage({ catalog, act, onOpen, version, mobile = false }: { c
   return (
     <div className={`page types-page ${mobile ? 'mobile' : ''}`}>
       {catalog.types.map((t) => {
-        const builtIn = itemActions({ id: '', type: t.type, closed: false, summary: '' }, { act: async () => {} })
+        const builtIn = itemActions({ id: '', type: t.type, summary: '' }, { act: async () => {} })
         return (
           <section key={t.type} className="card">
             <h2 className="row-inline">

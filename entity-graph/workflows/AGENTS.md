@@ -10,6 +10,25 @@ bots. What each workflow must achieve is in
 [`workflow-descriptions/`](./workflow-descriptions): read the relevant one before
 building anything for it.
 
+## TOP-LEVEL RULE: ownership and assignment are the whole state
+
+**This is core, top-level logic. Change it only with aatack's very explicit approval** (decided in topics
+fb114a46 "Remove closed restrictions" and bde479d1 "Tidy up unused scripts").
+
+- **There is no open or closed, done or not done, anywhere in the code.** An item's standing is exactly two things:
+  who owns it (its `owns` link in) and who has it (its `assignees` links out). Everything that asks "is this live?"
+  asks one of those directly: the lists and search show what someone owns or has (`LISTED`); a bot runs only while
+  someone owns it, a script only while reached along `owns` from the person signed in (`runnableScripts`); a topic is a
+  task card while someone owns or has it (`isTask`).
+- **No value means open or closed.** `open` is only a checkbox in a tree of notes (on any type); an older build's
+  `resolved`, `resolved_at` and `cancelled` mean nothing. Never add a `closed`/`done`/`ended`/`deleted` flag, field,
+  check or helper, and never filter on a value to decide whether an item counts.
+- **Drop** (the top-right button, `drop`, the `drop_item` tool, a bot update's `drop`) takes its owner and every
+  assignee off, and changes nothing else. There is no Close and no Reopen: to take something on, assign it or own it.
+  The old names (`close_item`, `cancel_item`, a bot's `close`) are still answered, as drop.
+- A new bot or script is owned as it is made (by the person signed in when nobody else would own it); unowned, it would
+  never run.
+
 ## Never run the app
 
 Do not start the app (`npm start`, `npm run dev`, `electron-vite`, `electron`)
@@ -88,8 +107,8 @@ window: there `window.workflows` is the preload's, as always.
   it (`useEntityView`, ops through `Egdb.write`); a note made by a write is bare (nobody owns it or has it). The
   outbox's changes go through it too, as ops (`state/ops.ts`'s `opsFor`, worked out from what was shown before the
   change: `cache.writeVia`, set by `WithEgdb`): a comment (and handing on), a new task (given to its maker, pinned in
-  the topic it is made in), closing and reopening a topic, assigning, owning, renaming, a value, pinning. What has no ops
-  (a bot closed, which stops its run; an item type owning a script; an item not shown) is the backend's own call, as
+  the topic it is made in), dropping, assigning, owning, renaming, a value, pinning. What has no ops
+  (a bot dropped, which stops its run; an item type owning a script; an item not shown) is the backend's own call, as
   before. So is a paste (`pasteThrough`): the window infers it (`inferPasted`), a file's bytes kept first by the
   backend (`keepFile`), and writes it; an item whose id is its web address is made by ops too. The
   screenshot script runs on an egdb-server of its own (a temp file) so these screens have data.
@@ -115,7 +134,7 @@ window: there `window.workflows` is the preload's, as always.
   the person signed in along `assignees` links backwards, the last given first, that the overview says is with them,
   is not on screen, and was not viewed here in the last half hour unless someone else has since given it again or said
   something in it. So it opens at once. The backend's `next` is asked only while that walk is not loaded yet.
-- **Changes go in an outbox.** `api()` is `withOptimism`: `send`, `create`, `close`, `reopen`, `assign`,
+- **Changes go in an outbox.** `api()` is `withOptimism`: `send`, `create`, `drop`, `assign`,
   `setOwner`, `rename`, `setValue`, `pin` are drawn at once (a patch over the cache), answer at once (`create` with
   its id), and are sent behind, in order. Refused by the backend: taken off, and the error shown (`cache.onError`).
   Not reaching it (`Offline` from the transport: no network, a 5xx that is not the backend's, a refused token): kept
@@ -169,33 +188,14 @@ its commit (`__BUILD__`, defined in `electron.vite.config.ts`).
 The store is event sourced and untyped (egdb), and its data model changes over time. So the app accepts what it is
 given and checks it where it is used, not where it is written:
 
-- **Don't refuse a write** for its shape, its type, its values, what it links to, or how its target stands (closed,
-  done, cancelled): any item may have any values, any type, any links, sit anywhere and be assigned or owned by
+- **Don't refuse a write** for its shape, its type, its values, what it links to, or who owns or has its target: any item may have any values, any type, any links, sit anywhere and be assigned or owned by
   anyone. A type's params are advice (docs, and the bots' schemas), never a check.
 - **Validate when reading**, as far as that use needs: a file path that is no file says so where the file is read; a
   URL that is not a web page, where the page is opened; a name, where it is resolved to an id. Values nothing uses are
   ignored, not stripped. egdb's walk cuts a loop along the path that makes it, rather than writes preventing loops.
-- **No special cases for how an item stands** in views and lists ("closed" is only "nobody owns or has it").
+- **No special cases for how an item stands** in views and lists: there is only who owns it and who has it (see the
+  top-level rule).
 
-### Closed is only ownership (an invariant: don't undo it)
-
-aatack decided this (topic "Remove closed restrictions", fb114a46; again in "Tidy up unused scripts", bde479d1):
-
-- **An item is closed (done) exactly when nobody owns it and nobody has it**: no `owns` link into it and no
-  `assignees` link out of it. Open is the opposite. One rule for every type (topic, bot, script, link, file…), worked
-  out in one place: `isDone` in `src/shared/model.ts` (the engine's `done`/`isClosed`, `ItemInfo.closed` and the lists'
-  `LISTED` filter all read it).
-- **No value opens or closes anything.** Not `open` (only a checkbox in a tree of notes, on any type), not an older
-  build's `resolved`/`resolved_at`, not `cancelled`. Never add a check like `params.open === false`, `ended(values)` or
-  a type-specific "is it closed?" again; if something needs to know, call `isDone`.
-- **Closing writes links only**: take the owner and every assignee off. Reopening gives it an owner and assignee. Neither
-  writes a value.
-- **What follows from it**: the loop runs only scripts reached along `owns` (so a closed one never runs); the lists,
-  search and pickers show only items someone owns or has; a new bot or script is owned as it is made (by the person
-  signed in when nobody else would own it), or it would be closed from the start.
-- **Data from older builds** that closed a bot or script by a value and left it owned is fixed by the data, not by a
-  read rule: `disown_comments` (a person's, once) takes those owners off. People are never owned; they are listed by
-  type, not by being open.
 - **The exceptions** are where the app meets the outside world and skipping a check would do real, irrecoverable
   damage (a Slack write, a port, a token, the phone's access), and the contracts of runtime interfaces (a tool's
   arguments, a script's return value). egdb's own rules (undo only your newest change) stay.
@@ -240,10 +240,9 @@ shrink.
   links. A **topic** is the one type people write (a comment, a task, a note: the old `task` and `note`): `text` (its
   first line its title), `open` (only its checkbox in a tree of notes: true unticked, false ticked, absent none; no
   status), `section`, and `display` (which view it opens on: see **Views** under UI). Its comments are its history; its notes a tree of topics. A topic is a
-  **task** while someone owns it (who is to close it out), **blocked** while someone has it (who is to action it now),
-  and done with neither (`Engine.done`; `isTask` in `shared/views.ts`); closing a topic takes both off and writes
-  nothing else. Open notes mark what still needs working on. **Blockers** (scripts, bots, people) stay open while they
-  last (until closed: nobody owns or has them), though none blocks a topic in practice now (a script never does; bots and people
+  **task** while someone owns it (who is to see it through) or has it (who is to action it now) (`isTask` in
+  `shared/views.ts`); dropping it takes both off and writes nothing else. Unticked notes mark what still needs working
+  on. **Blockers** (bots, people) count while someone owns or has them, though none blocks a topic in practice now (a script never does; bots and people
   sit in no item): to wait, a topic is given to a script. Topics don't depend on, or attach to, each other: a task in another is
   a card in its chat, and blocks nothing. There are nine types: `topic`, `script`, `link`, `github_pr`, `file`, `slack_message`,
   `slack_channel`, `bot` and `user` (a person). An older build's `widget`, `process`, `search` and `approval` items are left out on load.
@@ -276,9 +275,9 @@ shrink.
   its item and give it a new assignee, and told what is new in it since it last ran on it (`promptFor` in
   `workers.ts`: people's comments as written, after their name; anything else in [brackets]; `[current topic ID: …]`
   every ten lines). It answers with
-  `{ updates: [{ item, message?, items?, assign?, close? }] }` as structured output. An item it says
+  `{ updates: [{ item, message?, items?, assign?, drop? }] }` as structured output (`close` is drop's old name). An item it says
   nothing of who has goes back to its owner, unless it is left waiting on something (`Engine.settle`).
-  It is told never to close a topic unless someone explicitly asked it to. The runner remembers, in memory
+  It is told never to drop a topic unless someone explicitly asked it to. The runner remembers, in memory
   only, how its last run went, which items its session has seen, and where it last ran on each item; none of it is
   written to the store, and a restart forgets it (what a bot still holds is then due again).
 - A `script` is a bot without a model: it can sit on its own (with a `name`), is given topics as a bot is (`@` it,
@@ -290,9 +289,9 @@ shrink.
   may be owned by an **item type** (`set_owner` to `topic`, `bot`…): every item of that type offers it in its right
   pane, under its actions (`typeScripts`, in `ItemInfoDetail`), as a card that runs it on that item. A script's card
   (`ScriptCard`: in a chat, pinned in the right pane) has a play button that runs it on the item it is in, with the
-  item on screen as focus (`runNow`'s `item` and `focus`). Like a bot, it lasts till
-  someone cancels it: it can't end itself, a run that throws says so in its chat (once per new error) and it runs
-  again on its cycle, and closing a topic it sits in leaves it be. `mentions(topic)` and
+  item on screen as focus (`runNow`'s `item` and `focus`). Like a bot, it runs while
+  someone owns it: it can't drop itself, a run that throws says so in its chat (once per new error) and it runs
+  again on its cycle, and dropping a topic it sits in leaves it be. `mentions(topic)` and
   `refs(item, type)` help it read what it was asked. See `SCRIPT_DOC` in `itemTypes.ts`. Useful scripts (Snooze, Slack wait, Merge) are
   made in the app, not written into the code; the default actions hand topics to them by name. There are no custom actions any more: a script
   owned by an item type does their job (an older build's `wf.custom_action` entities are skipped); `run_script` runs code once.
@@ -329,7 +328,7 @@ merging, sending, deploying and deleting, in any integration.
 An item sits in at most one topic (its `comments` or `notes` link: `parent_id`, `via`). Anything can also be **pinned** to any item: a `pins` link
 from it, saying the pinned item is useful in actioning it (a subtask, a pull request, a preview link, a file). Followed
 backwards, pins say where an item is referenced. `ItemInfo.pins` / `pinnedIn` list the ids; `ItemInfoDetail.pins` /
-`pinnedIn` the items. Pinning moves nothing and counts for nothing else (blockers, runs, closing).
+`pinnedIn` the items. Pinning moves nothing and counts for nothing else (blockers, runs, dropping).
 
 - **Made**: the `pin` tool (`link_items`, its old name, still answers; `unpin: true` takes them off), `pin: true` on an
   item in `add_items`, a task as it is made in another's comments (pinned to it), a person's right-click: *Pin to
@@ -556,15 +555,15 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
   chat keeps only the items whose *displayed* text (`shows`, markdown stripped) has the phrase, marked in yellow
   (`Markdown`'s `highlight`). The phrase (`findAtom`) belongs to the view and is cleared when the view changes.
 - **A task is a card** (`TaskCard`, for a topic `isTask` says is one: someone owns or has it): its first line, with
-  a pending ring. Clicking it opens it. Once done, it shows as its words, as a comment does.
+  a pending ring. Clicking it opens it. Once nobody owns or has it, it shows as its words, as a comment does.
 - **A topic's chat is its comments** (`Chat`: its `comments` links, in the order they were added), each as its
-  card: a comment (or a done task) its words; a task its `TaskCard`; a script (`ScriptCard`) its name, what it does, how it stands, and a play button;
+  card: a comment (or a topic nobody owns or has) its words; a task its `TaskCard`; a script (`ScriptCard`) its name, what it does, how it stands, and a play button;
   There is no separate blockers panel. Agents are told that what should show
   in the chat must be an item in the topic.
-- **The app never moves on by itself.** Whatever the human does to the topic on screen (sends, closes,
-  hands on) leaves it on screen; they press Next (or Ctrl+Enter) when they are ready; Ctrl+Shift+Enter closes the item
+- **The app never moves on by itself.** Whatever the human does to the topic on screen (sends, drops,
+  hands on) leaves it on screen; they press Next (or Ctrl+Enter) when they are ready; Ctrl+Shift+Enter drops the item
   on screen, then is Next. Both are caught in the capture phase (App.tsx), before a text box's own Enter. Moving on automatically when a topic
-  closed confused people (and, misfiring, stopped voice recordings), so it was taken out.
+  was dropped confused people (and, misfiring, stopped voice recordings), so it was taken out.
 - **A view's title opens its item's menu** when right-clicked: Open, Debug, Rename (for the topic on
   screen: its first line becomes a text box, `renameAtom`) and its actions. `[id]()` references in text (topics, bots,
   people) have the same menu on right-click.
@@ -595,16 +594,15 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
   links: **Pin to**, **Assign to**, **Set owner**, each pressed opening Choose… (the picker, a multiselect but for the
   owner) and on hover offering a few suggestions (for pins, the item on screen and what was viewed lately; for people,
   you, whoever things went to lately, the bots), Choose…, and under Unlink the links it has, each taken off when
-  pressed. Last, what can be done to it (`itemActions.ts`: Close for anything not done; for anything done, Reopen, or *Take it on* for a topic; its
+  pressed. Last, what can be done to it (`itemActions.ts`: Drop, for anything; its
   type's own, `TYPE_ACTIONS`, none yet). The right pane
   draws the same list as buttons (on a phone, the header's ⋯ menu), so they never differ. The keys work it as
   Windows' do (`menuKey`): each option underlines its access key (`mnemonics.ts`: the first letter of its label no
   option before it took, the fixed options choosing before the dynamic ones, so theirs never move; W, A, S and D are
   never taken), and typing it presses the option (or opens its submenu); up/down or W/S move, Enter presses, right or D
   opens a submenu, left or A leaves it (or the menu), Escape closes. It has no tooltips. There are no thumbs-ups:
-  stored `reactions` values are left as they are, and read by nothing. Closing anything is plain changes and
-  nothing else: its owner and assignees off, whatever its type (see "Closed is only ownership"). Reopen (a person's, not
-  an agent tool) makes whoever reopened it the owner and assignee. Spread
+  stored `reactions` values are left as they are, and read by nothing. Dropping anything is plain changes and
+  nothing else: its owner and assignees off, whatever its type (see the top-level rule). Spread
   it on anything that stands for an item. Clicking an item does nothing else.
 
 ## Rules
@@ -614,8 +612,7 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
   (`serial`).
 - **egdb is the history.** Every write is an egdb event, with its author and time, and egdb keeps every value an
   entity had and every state a link had. So the app keeps no trace, runs or transcripts of its own:
-  - An item's values are its params (`open` is only a checkbox in notes, on any type; no value closes anything: see
-    "Closed is only ownership"), and a script's `state`. An older build's `resolved` is dropped as it is read
+  - An item's values are its params (`open` is only a checkbox in notes, on any type: see the top-level rule), and a script's `state`. An older build's `resolved` is dropped as it is read
     (`legacyValues`). Who
     made it and when is egdb's event for its `type`; who has it, its `assignees` links; who owns it, its `owns` link.
   - A bot keeps only its `session_id` and `handoff` as values. Its last run (`{ id, startedAt, endedAt, items, costUsd,

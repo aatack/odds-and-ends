@@ -223,11 +223,11 @@ export const uuid = (): string =>
     : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, (c) => (Number(c) ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (Number(c) / 4)))).toString(16))
 
 /** The calls that go through the outbox: answered at once, sent behind. */
-const OUTBOX = ['send', 'create', 'close', 'reopen', 'assign', 'setOwner', 'rename', 'setValue', 'pin'] as const
+const OUTBOX = ['send', 'create', 'drop', 'assign', 'setOwner', 'rename', 'setValue', 'pin'] as const
 
 /**
  * WorkflowsAPI with its common changes answered at once and sent behind (through `cache`'s outbox): sending in a chat,
- * making a topic, closing and reopening, assigning, owning, renaming, picking a view, pinning. Each answers at once
+ * making a topic, dropping, assigning, owning, renaming, picking a view, pinning. Each answers at once
  * (`create` with the id it will have); what the backend refuses comes back through `cache.onError`. Everything else
  * is as it was.
  */

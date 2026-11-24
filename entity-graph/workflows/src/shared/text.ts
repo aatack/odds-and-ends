@@ -51,7 +51,7 @@ export function pillText(i: ItemInfo, { ids = false }: TextOptions = {}): string
   return ids ? `[${i.type}] ${title} (${i.id})` : title
 }
 
-/** An item's checkbox, by its `open`: `[ ]` open, `[x]` closed, nothing for none. */
+/** An item's checkbox, by its `open`: `[ ]` unticked, `[x]` ticked, nothing for none. */
 const mark = (i: ItemInfo): string => (i.params.open === true ? '[ ] ' : i.params.open === false ? '[x] ' : '')
 
 /**

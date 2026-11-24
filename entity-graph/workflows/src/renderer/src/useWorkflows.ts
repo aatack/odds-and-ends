@@ -78,9 +78,9 @@ export function useWorkflows() {
       void cache.refresh()
     })
   }, [])
-  // On the phone, the open items in the person's lists are loaded into egdb's cache ahead, so opening one is instant.
+  // On the phone, the items in the person's lists are loaded into egdb's cache ahead, so opening one is instant.
   const ahead = useMemo(
-    () => (inBrowser ? overview.items.filter((i) => !i.closed && (i.withYou || i.assignees.includes(overview.me.id) || i.owner === overview.me.id)).slice(0, 40).map((i) => i.id) : []),
+    () => (inBrowser ? overview.items.filter((i) => (i.withYou || i.assignees.includes(overview.me.id) || i.owner === overview.me.id)).slice(0, 40).map((i) => i.id) : []),
     [overview],
   )
   useEffect(() => {

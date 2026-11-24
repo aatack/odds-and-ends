@@ -22,7 +22,7 @@ import type { EgdbSink } from './egdb'
 import { viewText, type Size, type Who } from './views'
 import { assignedTo, byTouched, changesTo, LISTED, ofType, runnableScripts, seqOf, type Stamp } from '../shared/reads'
 import { genericKind } from '../shared/kinds'
-import { detailOf, inferredInfoOf, isDone, infoOf, itemOf, key, notAnItem, others, placeOf } from '../shared/model'
+import { detailOf, inferredInfoOf, infoOf, itemOf, key, notAnItem, others, placeOf } from '../shared/model'
 import { legacyValues } from '../shared/legacy'
 import { focusKind, titleKey } from '../shared/views'
 import { inferPasted, inferType, inferUrl } from '../shared/infer'
@@ -48,6 +48,8 @@ export interface BotUpdate {
   items?: ItemSpec[]
   /** Who has the task from now on: people by username, bots by name or id. Left out: see Engine.settle. */
   assign?: string[]
+  /** Drop it: its owner and every assignee off. `close` is the old name. */
+  drop?: boolean
   close?: boolean
 }
 
@@ -356,12 +358,12 @@ export class Engine extends EventEmitter {
     return this.infoIn(this.cached(), id)
   }
 
-  /** The comments in an item (its chat), oldest first; only the open blockers among them with `open`. From egdb's cache. */
+  /** The comments in an item (its chat), oldest first; only the blockers among them someone owns or has, with `open`. From egdb's cache. */
   children(itemId: string, open = false): ItemInfo[] {
     const view = this.cached()
     return others(view, itemId, ['comments', 'outbound'])
       .flatMap((k) => this.infoIn(view, k) ?? [])
-      .filter((i) => !open || (!isDone(view, i.id) && this.blocking(i.type)))
+      .filter((i) => !open || ((!!i.owner || !!i.assignees?.length) && this.blocking(i.type)))
   }
 
   /** The notes in an item (its tree's first level), oldest first. From egdb's cache. */
@@ -376,21 +378,6 @@ export class Engine extends EventEmitter {
     if (type === 'script') return String(params.name ?? params.description ?? 'Script')
     if (type === 'topic') return String(params.text ?? '').split('\n')[0]
     return type ? this.type(type).describe(params).split('\n')[0] : id
-  }
-
-  /** Whether an item is closed: `done`, or not there at all. */
-  isClosed(id: string): boolean {
-    return !this.row(id) || this.done(id)
-  }
-
-  /**
-   * Whether an item is done, as the lists and views show it (`closed`): a topic when nobody owns it (it is no task left
-   * to close out) and nobody has it (nobody is to action it); anything else when it is closed.
-   */
-  done(id: string): boolean {
-    const r = this.row(id)
-    if (!r) return true
-    return isDone(this.cached(), id)
   }
 
   /** Who owns an item (its `owns` link), or null. */
@@ -420,7 +407,7 @@ export class Engine extends EventEmitter {
 
   /** What someone owns: their tasks (topics they are to close out), and bots and scripts that last. */
   ownedBy(owner: string): string[] {
-    return others(this.cached(), owner, ['owns', 'outbound']).filter((id) => this.row(id) && !this.isClosed(id))
+    return others(this.cached(), owner, ['owns', 'outbound']).filter((id) => !!this.row(id))
   }
 
   /** The open scripts an item type owns: offered in the right pane of every item of that type. */
@@ -474,7 +461,7 @@ export class Engine extends EventEmitter {
   overview(viewer = this.me()): BackendOverview {
     const scripts = this
       .rowsOf('script')
-      .filter((r) => !this.done(r.id) && (r.params.name || this.assignedTo(r.id).length))
+      .filter((r) => !!this.owner(r.id) && (r.params.name || this.assignedTo(r.id).length))
       .map((r) => ({ id: r.id, named: !!r.params.name, name: String(r.params.name ?? r.params.description ?? 'Script'), wakesAt: r.nextCheckAt, running: this.checking.has(r.id) }))
     const running = Object.fromEntries([...this.running.values()].flatMap((run) => run.itemIds.map((i) => [i, run.agentId] as const)))
     const scriptRuns = Object.fromEntries(
@@ -591,8 +578,8 @@ export class Engine extends EventEmitter {
   }
 
   /**
-   * Sets a topic's status (open, closed, or none) and nothing else: unlike `close` and `reopen`, its owner and who has
-   * it stay as they are, and nothing is cancelled or said. The notes view's, where a status is a checkbox.
+   * Sets an item's checkbox in a tree of notes (`open`: true unticked, false ticked, null none) and nothing else: its
+   * owner and who has it stay as they are. The notes view's.
    */
   async setOpen(id: string, open: boolean | null, actor = this.me()): Promise<void> {
     const row = this.row(id)
@@ -655,16 +642,16 @@ export class Engine extends EventEmitter {
     const kind = this.row(ref.trim())?.type
     if (kind === 'script' || kind === 'bot') return ref.trim()
     const named = (x: ItemInfo) => String(x.params.name ?? '').toLowerCase() === r.toLowerCase()
-    // A name the open ones have first; else a closed one's. With what the batch running made: an update names a script
+    // A name an owned one has first; else any's. With what the batch running made: an update names a script
     // it makes in the same batch.
     const all = [...this.rowsOf('bot'), ...this.rowsOf('script')].filter(named)
-    return (all.find((x) => !this.done(x.id)) ?? all[0])?.id ?? null
+    return (all.find((x) => !!this.owner(x.id)) ?? all[0])?.id ?? null
   }
 
   resolveAssignee(ref: string): string {
     const id = this.holder(ref)
     if (id) return id
-    throw new Error(`Nobody is called ${ref}, to assign. People: ${this.users().map((u) => u.id).join(', ') || 'none'}; bots: ${this.agents().map((a) => a.name).join(', ') || 'none'}; scripts: ${this.rowsOf('script').filter((x) => !this.done(x.id) && x.params.name).map((x) => String(x.params.name)).join(', ') || 'none'}.`)
+    throw new Error(`Nobody is called ${ref}, to assign. People: ${this.users().map((u) => u.id).join(', ') || 'none'}; bots: ${this.agents().map((a) => a.name).join(', ') || 'none'}; scripts: ${this.rowsOf('script').filter((x) => !!this.owner(x.id) && x.params.name).map((x) => String(x.params.name)).join(', ') || 'none'}.`)
   }
 
   /**
@@ -675,7 +662,7 @@ export class Engine extends EventEmitter {
     if (!this.row(itemId)) throw new Error(`No item ${itemId}.`)
     if (on && this.holder(to) !== to) throw new Error(`Nobody is ${to}, to assign.`)
     if (!on && !this.assignees(itemId).includes(to)) return
-    // Given to someone, a topic nobody owns becomes a task: whoever gave it (a person; a bot's, its owner) is to close it out.
+    // Given to someone, a topic nobody owns becomes a task: whoever gave it (a person; a bot's, its owner) is to see it through.
     // Not with `own` false (Ctrl+U in the window): that only sets or unsets the assignee.
     const r = this.row(itemId)!
     if (own && on && r.type === 'topic' && !this.owner(itemId)) {
@@ -759,19 +746,19 @@ export class Engine extends EventEmitter {
       sessionId: (p.session_id as string) ?? null,
       lastRun: this.lastRuns.get(id) ?? null,
       createdAt: r.createdAt,
-      deleted: this.done(id),
+      owner: this.owner(id),
       runId: this.running.get(id)?.id ?? null,
-      wakesAt: this.done(id) ? null : (this.due(id)?.at ?? null),
+      wakesAt: this.owner(id) ? (this.due(id)?.at ?? null) : null,
       pausedUntil: this.pausedUntil(String(p.provider ?? 'claude')),
       offlineUntil: this.offlineUntil(),
       assigned: this.assignedTo(id),
     }
   }
 
-  /** Every bot that lasts, the oldest first. */
+  /** Every bot someone owns (only those run), the oldest first. */
   agents(): Agent[] {
     return this.rowsOf('bot')
-      .filter((r) => !this.done(r.id))
+      .filter((r) => !!this.owner(r.id))
       .sort((a, b) => a.createdAt - b.createdAt)
       .map((r) => this.agent(r.id)!)
   }
@@ -801,7 +788,7 @@ export class Engine extends EventEmitter {
       return id
     }
     const now = this.agentParams(a.id)
-    if (!this.agent(a.id) || this.agent(a.id)!.deleted) throw new Error(`No bot ${a.id}.`)
+    if (!this.agent(a.id)) throw new Error(`No bot ${a.id}.`)
     const changed = Object.fromEntries(Object.entries(params).filter(([k, v]) => String(now[k] ?? '') !== String(v ?? '')))
     if (Object.keys(changed).length) {
       this.putValues(a.id, changed, actor)
@@ -810,11 +797,10 @@ export class Engine extends EventEmitter {
     return a.id
   }
 
-  /** Deletes a bot: closes it (see `close`). */
+  /** Deletes a bot: drops it (see `drop`), so it runs no more. */
   async deleteAgent(id: string, actor = this.me()): Promise<void> {
-    const agent = this.agent(id)
-    if (!agent || agent.deleted) throw new Error(`No bot ${id}.`)
-    await this.close(id, { actor })
+    if (!this.agent(id)) throw new Error(`No bot ${id}.`)
+    await this.drop(id, { actor })
   }
 
   /** Runs a bot now, on the first item it holds, whatever it last saw. */
@@ -879,7 +865,7 @@ export class Engine extends EventEmitter {
    */
   claim(agentId: string): { agent: Agent; items: PromptItem[]; resume: boolean; handoff: string | null; recap: boolean } | null {
     const agent = this.agent(agentId)
-    if (!agent || agent.deleted || this.running.has(agentId)) return null
+    if (!agent || !agent.owner || this.running.has(agentId)) return null
     const due = this.due(agentId)
     if (!due || due.at > this.now()) return null
     const itemId = due.item
@@ -1078,6 +1064,8 @@ export class Engine extends EventEmitter {
                   // The old name (from when items were called items).
                   events: z.array(z.object({ type: z.string(), params: z.record(z.unknown()), ref: z.string().optional(), pin: z.boolean().optional() })).optional(),
                   assign: z.array(z.string()).optional(),
+                  drop: z.boolean().optional(),
+                  // The old name for drop.
                   close: z.boolean().optional(),
                 }),
               )
@@ -1092,9 +1080,9 @@ export class Engine extends EventEmitter {
         error = `The bot's output was not usable: ${(e as Error).message}`
       }
     }
-    const closing: string[] = []
-    // A bot deleted while it ran: what it returns doesn't land.
-    if (this.isClosed(agentId)) {
+    const dropping: string[] = []
+    // A bot dropped while it ran (nobody owns it): what it returns doesn't land.
+    if (!this.owner(agentId)) {
       this.emit('change')
       return
     }
@@ -1103,7 +1091,7 @@ export class Engine extends EventEmitter {
     this.db.batch(() => {
       // A failure is said in each task the bot has, which go back to their owners.
       const failed = (itemId: string, why: string) => {
-        if (this.isClosed(itemId) || !this.assignees(itemId).includes(agentId)) return
+        if (!this.row(itemId) || !this.assignees(itemId).includes(agentId)) return
         this.add(itemId, [{ type: 'topic', params: { text: `@${this.agentName(agentId)} failed: ${why}` } }], 'system')
         this.handBack(itemId, agentId, runId)
       }
@@ -1136,7 +1124,7 @@ export class Engine extends EventEmitter {
           const specs: ItemSpec[] = [...(u.message ? [{ type: 'topic' as const, params: { text: u.message } }] : []), ...this.prepare(u.items ?? [], 'bot')]
           if (specs.length) this.add(u.item, specs, actor)
           const to = u.assign ? new Set(u.assign.map((a) => this.resolveAssignee(a))) : null
-          if (to && !to.has(agentId) && !u.close && heard(u.item)) {
+          if (to && !to.has(agentId) && !(u.drop || u.close) && heard(u.item)) {
             to.add(agentId)
             this.setMark(agentId, u.item, { ...mark, again: true })
           }
@@ -1145,7 +1133,7 @@ export class Engine extends EventEmitter {
             for (const a of to) if (!now.includes(a)) this.setAssignee(u.item, a, true, actor, runId)
             for (const a of now) if (!to.has(a)) this.setAssignee(u.item, a, false, actor, runId)
           }
-          if (u.close && this.row(u.item)?.type === 'topic') closing.push(u.item)
+          if ((u.drop || u.close) && this.row(u.item)) dropping.push(u.item)
         } catch (e) {
           broken.add(u.item)
           failed(u.item, `its update could not be applied: ${(e as Error).message}`)
@@ -1153,15 +1141,15 @@ export class Engine extends EventEmitter {
       }
       // A task it said who has is settled; the rest are settled here.
       const said = new Set([...updates.filter((u) => u.assign).map((u) => u.item), ...broken])
-      for (const itemId of run.itemIds) if (!closing.includes(itemId) && !said.has(itemId) && this.row(itemId) && !this.isClosed(itemId)) this.settle(itemId, run)
+      for (const itemId of run.itemIds) if (!dropping.includes(itemId) && !said.has(itemId) && this.row(itemId)) this.settle(itemId, run)
     })
     // Done for now: its next run starts a fresh session (with the handoff said once), rather than carrying this one on.
-    if (handoff && !error && !this.isClosed(agentId)) {
+    if (handoff && !error && this.owner(agentId)) {
       this.setParam(agentId, 'handoff', handoff, actor)
       this.setParam(agentId, 'session_id', null, actor)
       this.sessionSeen.set(agentId, [])
     }
-    for (const itemId of closing) await this.close(itemId, { actor })
+    for (const itemId of dropping) await this.drop(itemId, { actor })
     this.emit('change')
     await this.idle()
   }
@@ -1264,12 +1252,12 @@ export class Engine extends EventEmitter {
       const { assignees, comments, notes, detached: _d, ...params } = spec.params
       const topic = spec.type === 'topic'
       this.putItem(id, spec.type, params, parentId ? { parent: parentId, via, seq: seq + i } : null, createdBy, at)
-      // A topic given to someone as it is made is a task: owned (by whoever is to close it out) and theirs to action.
+      // A topic given to someone as it is made is a task: owned (by whoever is to see it through) and theirs to action.
       // Anything else a person or a bot may own (a bot, a script) is owned as it is made. A topic given to nobody (a
       // comment, a note) is owned by nobody.
       const given = topic && Array.isArray(assignees) && assignees.length && !spec.bare ? (assignees as string[]) : []
       if (!spec.bare && (topic ? given.length > 0 : OWNED.includes(spec.type))) {
-        // A bot or script nobody would own (made from outside, say) is the person signed in's: unowned, it would be closed.
+        // A bot or script nobody would own (made from outside, say) is the person signed in's: unowned, it would never run.
         const owner = this.ownerFor(createdBy, parentId) ?? (!topic && this.isUser(this.me()) ? this.me() : null)
         if (owner) this.putOwner(id, owner, createdBy, at)
       }
@@ -1308,7 +1296,7 @@ export class Engine extends EventEmitter {
   private scriptItem(id: string | null | undefined): Record<string, unknown> | null {
     const r = id ? this.row(id) : null
     if (!r) return null
-    return { id: r.id, type: r.type, title: this.title(r.id, r.params), values: r.params, owner: this.owner(r.id), assignees: this.assignees(r.id), parentId: r.parentId, closed: this.isClosed(r.id) }
+    return { id: r.id, type: r.type, title: this.title(r.id, r.params), values: r.params, owner: this.owner(r.id), assignees: this.assignees(r.id), parentId: r.parentId }
   }
 
   /** Writes one param of an item: for the app's own bookkeeping, such as a bot's session and last run. */
@@ -1536,61 +1524,14 @@ export class Engine extends EventEmitter {
     this.emit('change')
   }
 
-  /** The old name for `close`: ends a blocker without it happening, closes a topic, deletes a bot. */
+  /** The old name for `drop`. */
   async cancel(itemId: string, actor = this.me()): Promise<void> {
-    return this.close(itemId, { actor })
+    return this.drop(itemId, { actor })
   }
 
-  /**
-   * Once, for a store from before tasks were what someone owns: an older build made whoever wrote a topic its owner, so
-   * every comment and note was owned. Takes the owner off each topic that was no task then (never given a status, its
-   * `open`, and nobody has it), so only tasks are owned. And an older build's close was `open: false`, and could leave
-   * its owner and assignees on: each topic closed so (one not in a tree of notes, where `open: false` is a ticked box)
-   * has them taken off, so it stays done. Likewise a bot or script an older build closed by a value (`open: false`, or
-   * `resolved`) but left owned or assigned: closed is only ownership now (AGENTS.md), so those links come off and it
-   * stays closed. The lists stay as they were. Answers how many of each. A person's.
-   */
-  async disownComments(actor = this.me()): Promise<{ comments: number; closed: number }> {
-    const topics = this.rowsOf('topic')
-    const comments = topics.filter((r) => typeof r.params.open !== 'boolean' && this.owner(r.id) && !this.assignees(r.id).length)
-    const view = this.cached()
-    const closedByValue = (id: string) => {
-      const v = view.get(id)?.values ?? {}
-      return v.open === false || v.resolved === true || typeof v.resolved_at === 'number'
-    }
-    const closed = [
-      ...topics.filter((r) => r.params.open === false && r.via !== 'notes'),
-      ...[...this.rowsOf('bot'), ...this.rowsOf('script')].filter((r) => closedByValue(r.id)),
-    ].filter((r) => this.owner(r.id) || this.assignees(r.id).length)
-    this.db.batch(() => {
-      for (const r of comments) this.putOwner(r.id, null, actor)
-      for (const r of closed) {
-        for (const a of this.assignees(r.id)) this.putAssigned(r.id, a, false, actor)
-        if (this.owner(r.id)) this.putOwner(r.id, null, actor)
-      }
-    })
-    this.emit('change')
-    return { comments: comments.length, closed: closed.length }
-  }
 
-  /**
-   * Opens a done item again: owned by and assigned to whoever reopened it (a topic becomes their task again). No value
-   * is written. Who had it before is in the log, not brought back. A person's action: agents
-   * aren't given it as a tool.
-   */
-  async reopen(itemId: string, actor = this.me()): Promise<void> {
-    const row = this.row(itemId)
-    if (!row) throw new Error(`No item ${itemId}.`)
-    if (!this.done(itemId)) return
-    this.db.batch(() => {
-      if (this.isUser(actor)) {
-        if (this.owner(itemId) !== actor) this.putOwner(itemId, actor, actor)
-        if (!this.assignees(itemId).includes(actor)) this.setAssignee(itemId, actor, true, actor)
-      }
-    })
-    this.emit('change')
-    if (actor !== 'script') await this.idle()
-  }
+
+
 
   /**
    * Pins items to an item (`pins` links), or unpins them: what is pinned to an item is what is useful in actioning it
@@ -1664,16 +1605,15 @@ export class Engine extends EventEmitter {
   }
 
   /**
-   * Closes any item, and that is all it does: its owner and its assignees are taken off it (a topic is then no task:
-   * done), whatever its type, and no value is written (`open` is only a checkbox in the notes). Nothing in
-   * it, nothing it holds and nobody's work is touched beyond that: a closed bot or script has no owner, so nothing runs
-   * it (one running now is stopped).
+   * Drops any item: its owner and its assignees are taken off it, and that is all (AGENTS.md, "Ownership and
+   * assignment are the whole state"). Nothing in it, nothing it holds and no value changes. A bot or script nobody owns
+   * never runs (a bot running now is stopped).
    */
-  async close(itemId: string, opts: { actor?: string } = {}): Promise<void> {
+  async drop(itemId: string, opts: { actor?: string } = {}): Promise<void> {
     const actor = opts.actor ?? this.me()
     const row = this.row(itemId)
     if (!row) throw new Error(`No item ${itemId}.`)
-    if (this.done(itemId)) return
+    if (!this.owner(itemId) && !this.assignees(itemId).length) return
     this.db.batch(() => {
       for (const a of this.assignees(itemId)) this.setAssignee(itemId, a, false, actor)
       if (this.owner(itemId)) this.putOwner(itemId, null, actor)

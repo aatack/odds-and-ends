@@ -187,7 +187,7 @@ return out`
   clock += 60_000
   await engine.checkDue()
   await engine.idle()
-  assert.equal(engine.info(w)!.closed, false, String(engine.info(w)!.data?.error ?? ''))
+  assert.ok(!!engine.info(w)!.owner, String(engine.info(w)!.data?.error ?? ''))
   assert.ok((engine.info(waiting)!.params.slackWait as { since?: unknown }).since, 'its state is on the topic')
   // Something new in the thread.
   eng.push({ ts: '1700000170.000600', user: 'USAM', text: 'Any news?', thread_ts: '1700000100.000200' })

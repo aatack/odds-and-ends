@@ -26,7 +26,7 @@ const snooze = (label: string, short: string) => ({ detail, overview }: Ctx): De
 const assignToLastBot = ({ detail, overview }: Ctx): DefaultAction[] => {
   const wrote = detail.children.map((e) => e.createdBy).reverse().find((by) => by.startsWith('bot:'))?.slice(4)
   const id = wrote ?? overview.recentAssignees.find((a) => overview.bots.some((b) => b.id === a))
-  const bot = overview.bots.find((b) => b.id === id && !b.deleted)
+  const bot = overview.bots.find((b) => b.id === id)
   if (!bot) return []
   return [{ id: `assign:${bot.id}`, name: `Assign to @${bot.name}`, hint: `hand this task to @${bot.name}`, icon: 'bot', run: () => api().send(detail.item.id, `assign:${bot.id}`, '') }]
 }

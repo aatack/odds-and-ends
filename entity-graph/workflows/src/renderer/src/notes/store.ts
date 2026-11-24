@@ -45,7 +45,7 @@ export function createNote(parent: string, params: Record<string, unknown>): str
 /** Sets one value on an item (null clears it). */
 export const setNoteValue = (id: string, key: string, value: unknown) => write([op.set(id, key, (value ?? null) as Value)])
 
-/** Sets a note's status (open, closed, or none: null) and nothing else: its owner and who has it stay as they are. */
+/** Sets a note's checkbox (true unticked, false ticked, null none) and nothing else: its owner and who has it stay as they are. */
 export const setNoteOpen = (id: string, value: boolean | null) => write([op.set(id, 'open', value)])
 
 /** Moves an item into another's notes (null: into none), out of wherever it sits now. */

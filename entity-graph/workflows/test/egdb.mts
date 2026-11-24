@@ -20,6 +20,9 @@ import { egdbServerPath, loadStore, LOADED_GROUPS, startEgdb, storeBranch } from
 import { Engine } from '../src/engine/engine.ts'
 import { walk } from '../src/shared/walk.ts'
 
+/** Nobody owns it and nobody has it: what dropping leaves. */
+const dropped = (e: { owner: (id: string) => string | null; assignees: (id: string) => string[] }, id: string) => !e.owner(id) && !e.assignees(id).length
+
 /** An item and what is in its notes, each once, depth first: by egdb's walk, as the window reads a tree. */
 const notesTree = (e: Engine, id: string) =>
   [...new Set(walk({ values: (i) => e.egdb.view().get(i)?.values, out: (i) => e.notes(i).map((n) => n.id) }, id, { follow: ['notes'] }).map((r) => r.id))].map((i) => e.info(i)!)
@@ -83,7 +86,7 @@ const file = join(dir, 'round-trip.egdb')
   assert.ok(!unassigned.includes(still), 'not what was never taken off')
   engine.settings.set('mcp.port', 1234)
   const done = (await engine.create('Done'))!
-  await engine.close(done)
+  await engine.drop(done)
   await sink.flush()
   // Every write went through egdb's cache (`Egdb`), which holds what the store holds.
   const cached = sink.egdb.view()
@@ -107,15 +110,15 @@ const file = join(dir, 'round-trip.egdb')
   const again = await open(file)
   const engine2 = new Engine({ db: again.sink, now, dataDir: dir })
   const after = { items: engine2.listed(), overview: engine2.overview(), detail: engine2.detail(id)!, bot: engine2.agent(bot)! }
-  const listed = (items: typeof before.items) => items.map((i) => [i.id, i.title, i.closed, i.assignees, i.blockers.map((b) => b.type)]).sort((a, b) => String(a[0]).localeCompare(String(b[0])))
+  const listed = (items: typeof before.items) => items.map((i) => [i.id, i.title, i.owner, i.assignees, i.blockers.map((b) => b.type)]).sort((a, b) => String(a[0]).localeCompare(String(b[0])))
   assert.deepEqual(listed(after.items), listed(before.items))
   assert.deepEqual(after.overview.bots.map((b) => [b.id, b.name, b.instructions, b.model, b.cycleMinutes, b.sessionId]),
     before.overview.bots.map((b) => [b.id, b.name, b.instructions, b.model, b.cycleMinutes, b.sessionId]))
   assert.equal(after.overview.bots[0].instructions, 'Be very polite.')
   // Items keep their params, data, memo and order; waits are checked again at once.
-  assert.deepEqual(after.detail.children.map((e) => [e.id, e.type, e.params, e.data, e.closed, e.createdBy]),
-    before.detail.children.map((e) => [e.id, e.type, e.params, e.data, e.closed, e.createdBy]))
-  assert.ok(after.detail.children.filter((e) => !e.closed && e.type !== 'topic' && e.type !== 'script').every((e) => e.nextCheckAt === clock))
+  assert.deepEqual(after.detail.children.map((e) => [e.id, e.type, e.params, e.data, e.owner, e.createdBy]),
+    before.detail.children.map((e) => [e.id, e.type, e.params, e.data, e.owner, e.createdBy]))
+  assert.ok(after.detail.children.filter((e) => (e.owner || e.assignees?.length) && e.type !== 'topic' && e.type !== 'script').every((e) => e.nextCheckAt === clock))
   assert.equal(again.sink.view().get(after.detail.children.filter((e) => e.type === 'script').at(-1)!.id)!.values!.state, 41)
   assert.equal(after.detail.children.find((e) => e.id === hi)!.params.colour, 'blue')
   assert.deepEqual([engine2.info('https://example.com/a?b=1#c')!.type, engine2.info('https://example.com/a?b=1#c')!.parentId], ['link', null], 'an item whose id is a URL reads back, in no task')
@@ -149,12 +152,12 @@ const file = join(dir, 'round-trip.egdb')
   // A closed topic is one nobody owns or has: its `owns` and `assignees` links taken off; its `open` (a checkbox) untouched.
   const closed = await engine2.inspect(done)
   assert.ok(!('open' in closed.values))
-  assert.deepEqual([engine2.owner(done), engine2.assignees(done), engine2.info(done)!.closed], [null, [], true])
+  assert.deepEqual([engine2.owner(done), engine2.assignees(done), dropped(engine2, done)], [null, [], true])
   assert.equal(engine2.settings.mcpPort(), 1234)
   const branch = (await again.client.branches())[0].id
   await again.sink.flush()
   // Reopened, a task is open when read back too.
-  await engine2.reopen(done, 'alex')
+  await engine2.assign(done, 'alex', true, 'alex')
   await again.sink.flush()
   // A pin is a `pins` link, not a move: read back, the comment still sits where it was made, and is pinned. A later
   // `contains` link (an older build's link_items) is read in as a pin, once: unpinned, it stays unpinned.
@@ -229,13 +232,13 @@ const file = join(dir, 'round-trip.egdb')
   const engine = new Engine({ db: first.sink, now: () => Date.now(), dataDir: dir })
   await engine.signIn('alex')
   assert.deepEqual(['old-task', 'old-comment', 'old-done', 'old-plan', 'old-step', 'old-sub'].map((i) => engine.info(i)!.type), Array(6).fill('topic'), 'tasks and notes are topics, by the same ids')
-  assert.deepEqual([engine.get('old-task')!.title, engine.get('old-task')!.closed, engine.get('old-done')!.closed], ['Old task', false, true])
+  assert.deepEqual([engine.get('old-task')!.title, dropped(engine, 'old-task'), dropped(engine, 'old-done')], ['Old task', false, true])
   assert.deepEqual(engine.children('old-task').map((c) => c.id), ['old-comment', 'old-sub'], "a task's items are its comments")
   assert.deepEqual(notesTree(engine, 'old-plan').map((c) => c.id), ['old-plan', 'old-step'], "a note's are its notes")
   assert.equal(engine.info('old-plan')!.params.display, 'notes', 'and a note shows them')
   assert.equal(engine.info('old-step')!.params.open, true, 'its checkbox is its status')
   assert.deepEqual(engine.assignees('old-task'), ['old-bot'])
-  assert.deepEqual([engine.isClosed('old-gone'), engine.info('old-gone')!.params.open, 'resolved' in engine.info('old-gone')!.params], [true, undefined, false], 'a script nobody owns is closed; an older build\'s `resolved` means nothing')
+  assert.deepEqual([dropped(engine, 'old-gone'), engine.info('old-gone')!.params.open, 'resolved' in engine.info('old-gone')!.params], [true, undefined, false], 'a script nobody owns is closed; an older build\'s `resolved` means nothing')
   assert.deepEqual(['old-task', 'old-sub', 'old-bot', 'old-plan', 'old-done'].map((i) => engine.owner(i)), ['alex', 'alex', 'alex', null, null], "owners, by the older build's rule, of what is still a task (a note, or a done task, is none)")
   assert.deepEqual(await olds(), before, "the older build's values and links are as they were")
   const added = { comments: await count('comments'), notes: await count('notes'), assignees: await count('assignees'), owns: await count('owns') }
@@ -441,7 +444,7 @@ const file = join(dir, 'round-trip.egdb')
     // Closing, undone: its owner and who had it come back.
     await cache.refresh()
     await cache.refresh()
-    await opt.close(task)
+    await opt.drop(task)
     await sent()
     d = await detail(task)
     assert.deepEqual([d.info.owner, d.info.assignees], [null, []], 'closed: nobody owns it or has it')

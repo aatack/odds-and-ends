@@ -45,7 +45,7 @@ Then you give it to the next person, bot or script, and go on to your next thing
 1. **Get the next thing.**
 2. **Read what you need.**
 3. **Act.**
-4. **Hand it on, or close it.**
+4. **Hand it on, or drop it.**
 
 New work comes into the loop from outside: see *Start something new*.`,
       ),
@@ -114,7 +114,7 @@ Changes outside the app (a post, a merge, a message) happen only when a person a
       ),
     },
     {
-      title: 'Hand it on, or close it',
+      title: 'Hand it on, or drop it',
       step: 4,
       body: say(
         `Give it to:
@@ -123,7 +123,7 @@ Changes outside the app (a post, a merge, a message) happen only when a person a
 - a **bot**, to work on it;
 - a **script**, to wait for something: a Slack message, a merged PR.
 
-Write @name in the chat, or use the top right. Nothing left to do? Press *Close*, or \`Ctrl+Shift+Enter\` to close it and go Next.
+Write @name in the chat, or use the top right. Nothing left to do? Press *Drop*, or \`Ctrl+Shift+Enter\` to drop it and go Next.
 
 More: [Bots](#bots).`,
         `When your part is done, give it to the next person, bot or script. Don't keep what someone else can move on. Ask a person only what nobody else can answer, in one direct question.
@@ -136,9 +136,9 @@ Assign with the assign action, or \`assign\` in your update (list_people, list_b
 
 **When bots and scripts wake.** Each minute, each runs on its first due item, oldest first. An item is due when it was just given to them, someone wrote in it while they ran, their cycle has passed (30 minutes by default), or a person woke them. With no \`assign\` in your update, it goes back to its owner; assign it to yourself to keep it.
 
-**Owners.** The owner closes it out. A topic gets one when it is first given to someone: whoever gave it (a bot's: the owner of the topic it is in, or the bot's own). A bot or script is owned by whoever made it. It goes back to the owner when a bot lets it go.
+**Owners.** The owner sees it through. A topic gets one when it is first given to someone: whoever gave it (a bot's: the owner of the topic it is in, or the bot's own). A bot or script is owned by whoever made it. It goes back to the owner when a bot lets it go.
 
-**Close it** when nothing is left to do. close_item, only when a person asks. Closing takes off its owner and assignees; nothing in it changes.`,
+**Drop it** when nothing is left to do: drop_item, only when a person asks. Dropping takes off its owner and assignees; nothing in it changes. There is no open or closed: only who owns it and who has it.`,
       ),
     },
     {
@@ -168,7 +168,7 @@ Give it to someone, and it is in the loop.`,
 | Keys | What they do |
 | --- | --- |
 | \`Ctrl+Enter\` | Next |
-| \`Ctrl+Shift+Enter\` | Close, then Next |
+| \`Ctrl+Shift+Enter\` | Drop, then Next |
 | \`Ctrl+L\` | Inbox |
 | \`Ctrl+W\` | Back |
 | Right-click | Act on any item |`,
@@ -274,7 +274,7 @@ function types(say: Say): string {
 
 ## Items and their types
 
-Everything in the app is an item, and every item has a type. What is the same for all of them: who made it and when, who owns it and who has it, whether it is done, its comments, notes and pins, and the views it can be seen in. What differs is what it holds, how it is shown, and what can be done to it.
+Everything in the app is an item, and every item has a type. What is the same for all of them: who made it and when, who owns it and who has it, its comments, notes and pins, and the views it can be seen in. What differs is what it holds, how it is shown, and what can be done to it.
 
 ## The types
 
@@ -288,11 +288,11 @@ Everything in the app is an item, and every item has a type. What is the same fo
 - **slack_message**: a Slack message, from its link, shown with its thread.
 - **slack_channel**: a Slack channel over a stretch of time.
 
-Any item is open while someone owns or has it, and closed (done) when nobody does: that is the one rule, for every type, and no value changes it. A bot or script is owned as it is made, so it is open till closed; a topic is a task only while someone owns or has it.
+There is no open or closed: an item is only who owns it and who has it, for every type, and no value changes that. A bot runs while someone owns it, and a script while the person signed in owns it (or a bot they own does); both are owned as they are made. A topic is a task while someone owns or has it.
 
 ## What can be done to each
 
-Every type has the app's own actions (Close or Reopen, and the type's own), and then the scripts it owns: ${say(
+Every type has the app's own actions (Drop, and the type's own), and then the scripts it owns: ${say(
   `each is offered in the right pane of every item of that type, to press. *New script* below makes one for a type.`,
   `set_owner a script to a type's name ("topic", "bot"…) and it is offered in the right pane of every item of that type, and run on that item when pressed, with it as \`item\`.`,
 )}

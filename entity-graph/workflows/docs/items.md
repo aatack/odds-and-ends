@@ -6,17 +6,17 @@ and *item* is the general word for one; *topic* is the `topic` type.
 - A **topic** is what people write: something said, a thing to be done, a note in
   a tree; one type for all of them (an older build's `task` and `note`). Its
   `text`'s first line is its title. It is a **task** while someone owns it (an
-  `owns` link: who is to close it out), **blocked** while someone has it
-  (`assignees`: who is to action it now), and done when neither; a topic nobody
-  owns or has is a comment or a note. Its `open` is only its checkbox in a tree
+  `owns` link: who is to see it through), **blocked** while someone has it
+  (`assignees`: who is to action it now); a topic nobody owns or has is a
+  comment or a note. There is no open or closed (AGENTS.md, top-level rule). Its `open` is only its checkbox in a tree
   of notes (true unticked, false ticked, left out none), and says nothing of how
-  it stands: open notes mark what still needs working on.
+  it stands: unticked notes mark what still needs working on.
 - A topic holds two lists: its **comments** (its chat, its history: `comments`
   links) and its **notes** (a tree of topics: `notes` links). Its `display` says
   which its view shows (`comments`, the default, or `notes`). A bot's or script's
   own chat is its comments too. The items form one tree.
-- A **blocker** is an item, among another's comments, that stays open while it
-  lasts (until it is closed: nobody owns or has it). Nothing blocks a topic in practice now: topics don't block
+- A **blocker** is an item, among another's comments, that counts while someone
+  owns or has it. Nothing blocks a topic in practice now: topics don't block
   each other (a task in another is a card in its chat), a script never does, and
   bots and people, the other blocking types, sit in no item. To wait, a topic is
   given to a script.
@@ -24,13 +24,12 @@ and *item* is the general word for one; *topic* is the `topic` type.
   not items). A person is a `user` item and a bot a `bot` item, each in no item.
   Tasks, bots and scripts also have an **owner** (an `owns` link). See
   [People, and who has what](#people-and-who-has-what) and [Bots](#bots).
-- An item not done is **a person's turn** when it is assigned to them and
+- An item is **a person's turn** when it is assigned to them and
   nothing blocks it.
 - There are no top-level items as such. An item may sit in none, but every list
   shows every item, at any depth.
 
-A blocker is closed when nobody owns or has it (a bot deleted). People are
-never owned. An older build's kept **data** when it ended; nothing writes it now.
+People are never owned. An older build's kept **data** when it ended; nothing writes it now.
 
 ## The interface
 
@@ -48,7 +47,6 @@ how it reads (`summary`, `message`), and whether it blocks.
 | `type` | Its type: one of the table below. |
 | `params` | What it was given, as its type's params schema says. |
 | `createdBy`, `createdAt` | Who added it, and when (the author and time of the write that set its `type`; a move changes neither): a person's username, `bot:<id>` (a bot's run), `bot` (an agent acting as a bot), `system`, `script`, `script:bot`, or `mcp`. |
-| `closed` | Done, as the lists show it (`isDone`): nobody owns it and nobody has it, whatever its type. No value (`open`, `resolved`) changes it. |
 | `cancelled` | An older build's: ended without happening. Never written now. |
 | `data` | What an older build's blocker ended with, as its type's data says (a script's logs). Never written now; else null. |
 | `actor` | Who made it: `createdBy`. The chat puts the signed-in person's on the right. |
@@ -60,7 +58,7 @@ Items are ordered within their topic by when they were added. Items added
 together keep the order they were given in.
 
 An item's summary as the lists read it (`Item`) is read from its values: its title, its
-checkbox (`open`) and whether it is done, its open blockers, who has it (`assignees`) and who owns it (`owner`),
+checkbox (`open`), its blockers, who has it (`assignees`) and who owns it (`owner`),
 and whether it is the turn of the person looking (`withYou`). Which bot is running on it is held in
 memory, not stored, so a crash leaves nothing to clean up.
 
@@ -88,7 +86,7 @@ Defined in `src/engine/integrations.ts` and written in `src/engine/itemTypes.ts`
 | `type`, `description` | Its name, and what it is for (shown to bots by `item_types`, and on the MCP page). |
 | `params` | A zod shape: advice, for the docs and the bots' schemas. Nothing is checked against it: an item keeps whatever values it is given. |
 | `data` | What an older build's item of it ended with, in words. |
-| `blocking` | True: it stays open while it lasts (a script, bot or person), until it is closed. |
+| `blocking` | True: it counts as a blocker while someone owns or has it (a script, bot or person). |
 | `describe(params)` | Its `summary`. |
 | `said(params, data)` | Its `message`; null for nothing. Left out, it says its summary. Not called when the item is cancelled. |
 | `expand(params, author)` | Optional: turns it into the items actually added. |
@@ -187,20 +185,20 @@ An older build's `widget`, `process`, `search` and `approval` items are left out
   "nothing new"; the item's whole history the first time its session sees it
   (`seen`). People's comments are given as they wrote them, after their name;
   anything else in brackets; `[current topic ID: …]` every ten lines.
-- **Output:** `{ updates: [{ item, message?, items?, assign?, close? }] }`, as
+- **Output:** `{ updates: [{ item, message?, items?, assign?, drop? }] }`, as
   structured output: for its item, what to say, items to add, who has it from now on
-  (usernames, bots' names; itself to keep it), and whether it is done. An update
+  (usernames, bots' names; itself to keep it), and whether to drop it (`close`, its old name). An update
   for its own id is its reply in its own chat.
 - **After a run**, the item it said nothing of who has goes back to its owner,
   unless the run changed who has it, it waits on a blocker the bot added, or a
   person wrote in it while it ran. A run that
   fails says so in the item, and gives it back to its owner. A bot
-  deleted while it runs lands nothing.
+  dropped while it runs (nobody owns it) lands nothing.
 - The runner remembers (in memory) how a bot's last run went: when it started
   and ended, its item, cost, turns, error and the bot's own words. A run cut
   short (the app stopped) is simply gone: the item is still the bot's, and runs
   again.
-- **It is told never to close a topic unless someone explicitly asked it to**;
+- **It is told never to drop a topic unless someone explicitly asked it to**;
   finishing the work is not being asked, so it hands the topic back instead.
 
 ## The chat input
@@ -225,7 +223,7 @@ What a person types goes through a **preset**, which turns the text into items
   egdb-server (`egdb.ts`, `EgdbSink`), each write with its author and time: an
   entity per item, setting and custom action. An item's values are its `type`
   and its params (a comment's are just `type` and `text`; a topic's `open` is only
-  its checkbox in the notes, on any type; nothing is closed by a value), and a script has the `state` it hands on. It is linked from the topic it
+  its checkbox in the notes, on any type), and a script has the `state` it hands on. It is linked from the topic it
   sits in by a `comments` or `notes` link (sorted by its place; an item in none
   has none), and who made it and when is the author and time of its `type`. Who
   has an item is an `assignees` link per assignee, and its owner an `owns` link
@@ -239,12 +237,12 @@ What a person types goes through a **preset**, which turns the text into items
   as before. A stored task or note reads as a topic, keeping its id
   (`legacyValues` in `store.ts`: a task's `title` is its text, open till its
   `resolved` turned true; a note shows its notes; anything else's `resolved` is
-  dropped: closed is only ownership). Its links are read in by
+  dropped: it means nothing). Its links are read in by
   `migrate` (`egdb.ts`) as the store loads, adding links only: an item's first
   `contains` becomes a `comments` link (`notes` if the parent was a note), a later
   one (the old `link_items`) a `pins` link, each `assigned_to` an `assignees`
   link, each written as the original's author; and each task still open, bot and script
-  gets an `owns` link (by `system`) by the old owner rule (a note or a done task
+  gets an `owns` link (by `system`) by the old owner rule (a note or a resolved task
   is no task, so nobody's). The setting
   `migration.links_until` (the newest old link read) keeps it idempotent: a
   later load reads only what the older build added since. The older build doesn't

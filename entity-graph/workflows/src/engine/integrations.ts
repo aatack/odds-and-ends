@@ -56,8 +56,8 @@ export interface Action {
  * One kind of item: everything that differs from one kind to the next. The
  * rest (who, when) is the same for all; see ItemInfo.
  *
- * A blocker (`blocking`: a script, bot or person) is open while someone owns
- * or has it, and closed (done) once nobody does.
+ * A blocker (`blocking`: a script, bot or person) counts while someone owns
+ * or has it.
  *
  * To add one: write it in itemTypes.ts, add its name to ItemKind, give it an
  * icon in the renderer's icons.tsx, and a row in docs/items.md.

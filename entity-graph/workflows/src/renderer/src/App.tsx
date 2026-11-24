@@ -208,9 +208,9 @@ export function App({ mobile, onSignOut, onCloseSource }: { mobile: boolean; onS
       if (e.key !== 'Enter' || !e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return
       e.preventDefault()
       e.stopPropagation()
-      const closing = e.shiftKey ? selected : null
+      const dropping = e.shiftKey ? selected : null
       void (async () => {
-        if (closing) await act(() => api().close(closing))
+        if (dropping) await act(() => api().drop(dropping))
         await next()
       })()
     }

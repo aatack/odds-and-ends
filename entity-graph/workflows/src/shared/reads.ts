@@ -36,8 +36,8 @@ export async function loadNotes(egdb: Egdb, root: string): Promise<{ notes: (id:
 
 /**
  * The scripts the loop runs, from a cache that holds them (the backend's, which holds everything): those `me` owns, or a
- * bot they own does, or a bot that bot owns, and so on. egdb's walk along `owns`, into people and bots only: a closed bot
- * or script has no owner, so the walk never reaches it.
+ * bot they own does, or a bot that bot owns, and so on. egdb's walk along `owns`, into people and bots only: a bot or
+ * script nobody owns is never reached.
  */
 export function runnableScripts(view: EntityView, me: string): Set<string> {
   const query: WalkQuery = { follow: { [WILDCARD]: [['owns', 'outbound', null]] }, descend: { in: { key: 'type', values: ['user', 'bot'] } } }
@@ -125,10 +125,7 @@ export function unassignedFrom(events: readonly Change[], who: readonly string[]
 /** egdb's log read `unassignedFrom` reads: the removed `assignees` links into any of `who`. */
 export const unassignedLog = (who: readonly string[]): LogFilter => ({ entities: [...who], keys: ['assignees'], kind: 'links', removed: true, limit: 5000 })
 
-/**
- * What the lists show, as egdb's `find` asks for it: every item that isn't done, i.e. anything someone has or owns
- * (`isDone`; AGENTS.md, "Closed is only ownership"). No value is read.
- */
+/** What the lists show, as egdb's `find` asks for it: anything someone owns or has. No value is read. */
 export const LISTED: Filter = {
   or: [{ has_link: { link_type: 'assignees', direction: 'outbound' } }, { has_link: { link_type: 'owns', direction: 'inbound' } }],
 }
