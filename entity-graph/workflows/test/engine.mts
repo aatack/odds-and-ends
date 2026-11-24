@@ -1338,9 +1338,18 @@ assert.deepEqual(unexpected, [], 'no bot ran that no test expected')
   assert.ok(engine.isClosed(link), 'anything closes, not just a topic')
   assert.deepEqual(engine.assignees(link), [])
   await engine.setValue(link, 'open', true)
+  assert.ok(engine.isClosed(link), '`open` is a value like any other: it opens nothing')
+  await engine.reopen(link)
   assert.ok(!engine.isClosed(link))
   assert.deepEqual(engine.assignees(link), ['human'])
   await engine.close(link)
+  // Closed is only ownership (AGENTS.md): a value never closes anything. An older build's script closed by `open: false`
+  // but left owned is open, and listed, till the migration takes its owner off.
+  const [old] = await engine.addItems(null, [{ type: 'script', params: { name: 'Old snooze', source: 'return {}' } }])
+  await engine.setValue(old, 'open', false)
+  assert.ok(!engine.isClosed(old) && engine.listed().some((i) => i.id === old), 'an owned script is open, whatever its `open`')
+  assert.ok((await engine.disownComments()).closed >= 1)
+  assert.ok(engine.isClosed(old) && !engine.listed().some((i) => i.id === old), 'the migration takes its owner off')
 }
 
 // The raw write: egdb ops, checked and applied through the store. Closing is three of them.

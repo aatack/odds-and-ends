@@ -20,9 +20,9 @@ import type { Egdb, EntityView, Op, Value } from 'egdb-client'
 import { STATE_KEYS, type Inspection, type Landed, type Via } from './store'
 import type { EgdbSink } from './egdb'
 import { viewText, type Size, type Who } from './views'
-import { assignedTo, byTouched, changesTo, isListed, LISTED, ofType, runnableScripts, seqOf, type Stamp } from '../shared/reads'
+import { assignedTo, byTouched, changesTo, LISTED, ofType, runnableScripts, seqOf, type Stamp } from '../shared/reads'
 import { genericKind } from '../shared/kinds'
-import { detailOf, ended, inferredInfoOf, infoOf, itemOf, key, notAnItem, others, placeOf } from '../shared/model'
+import { detailOf, inferredInfoOf, isDone, infoOf, itemOf, key, notAnItem, others, placeOf } from '../shared/model'
 import { legacyValues } from '../shared/legacy'
 import { focusKind, titleKey } from '../shared/views'
 import { inferPasted, inferType, inferUrl } from '../shared/infer'
@@ -361,7 +361,7 @@ export class Engine extends EventEmitter {
     const view = this.cached()
     return others(view, itemId, ['comments', 'outbound'])
       .flatMap((k) => this.infoIn(view, k) ?? [])
-      .filter((i) => !open || (!ended(view.get(i.id)?.values) && this.blocking(i.type)))
+      .filter((i) => !open || (!isDone(view, i.id) && this.blocking(i.type)))
   }
 
   /** The notes in an item (its tree's first level), oldest first. From egdb's cache. */
@@ -378,21 +378,9 @@ export class Engine extends EventEmitter {
     return type ? this.type(type).describe(params).split('\n')[0] : id
   }
 
-  /**
-   * Whether an item is closed for good: a bot, script or person closed (gone). A topic never is: anyone may write in
-   * it, assign it or own it again. Whether a topic is still to be done is `done`.
-   */
+  /** Whether an item is closed: `done`, or not there at all. */
   isClosed(id: string): boolean {
-    const r = this.row(id)
-    return !r || this.ended(r)
-  }
-
-  /**
-   * Whether an item other than a topic is closed: `open: false`. A topic's `open` is only whether the
-   * notes draw it as a checkbox.
-   */
-  private ended(r: Pick<ItemInfo, 'type' | 'params'>): boolean {
-    return r.type !== 'topic' && r.params.open === false
+    return !this.row(id) || this.done(id)
   }
 
   /**
@@ -402,7 +390,7 @@ export class Engine extends EventEmitter {
   done(id: string): boolean {
     const r = this.row(id)
     if (!r) return true
-    return r.type === 'topic' ? !this.owner(id) && !this.assignees(id).length : this.ended(r)
+    return isDone(this.cached(), id)
   }
 
   /** Who owns an item (its `owns` link), or null. */
@@ -439,7 +427,7 @@ export class Engine extends EventEmitter {
   typeScripts(type: string): ItemInfo[] {
     return others(this.cached(), type, ['owns', 'outbound']).flatMap((id) => {
       const r = this.row(id)
-      return r?.type === 'script' && !this.ended(r) ? [r] : []
+      return r?.type === 'script' ? [r] : []
     })
   }
 
@@ -478,7 +466,6 @@ export class Engine extends EventEmitter {
     const view = this.cached()
     return this.egdb
       .findLoaded(LISTED)
-      .filter((id) => isListed(view, id))
       .flatMap((id) => this.itemIn(view, id, viewer) ?? [])
       .sort(byTouched)
   }
@@ -487,7 +474,7 @@ export class Engine extends EventEmitter {
   overview(viewer = this.me()): BackendOverview {
     const scripts = this
       .rowsOf('script')
-      .filter((r) => !this.ended(r) && (r.params.name || this.assignedTo(r.id).length))
+      .filter((r) => !this.done(r.id) && (r.params.name || this.assignedTo(r.id).length))
       .map((r) => ({ id: r.id, named: !!r.params.name, name: String(r.params.name ?? r.params.description ?? 'Script'), wakesAt: r.nextCheckAt, running: this.checking.has(r.id) }))
     const running = Object.fromEntries([...this.running.values()].flatMap((run) => run.itemIds.map((i) => [i, run.agentId] as const)))
     const scriptRuns = Object.fromEntries(
@@ -596,10 +583,7 @@ export class Engine extends EventEmitter {
     const row = this.row(id)
     if (!row) throw new Error(`No item ${id}.`)
     if (STATE_KEYS.has(key)) throw new Error(`${key} can't be set this way.`)
-    // A topic's `open` is only its checkbox in the notes. Anything else closed (`false`) or reopened (`true`) is
-    // `close` or `reopen`, and the rest of what each does. Any other value is stored as it is.
-    if (key === 'open' && row.type !== 'topic' && value === false && !this.isClosed(id)) return this.close(id, { actor })
-    if (key === 'open' && row.type !== 'topic' && value === true && this.isClosed(id)) return this.reopen(id, actor)
+    // `open` is only a checkbox in a tree of notes, on any type: closing is `close` (ownership), never a value.
     // Duck typed: any key, any value. A type's params are advice, not a check.
     if (JSON.stringify(row.params[key] ?? null) === JSON.stringify(value ?? null)) return
     this.putValues(id, { [key]: value ?? null }, actor)
@@ -623,7 +607,6 @@ export class Engine extends EventEmitter {
   /** Every person, the first made first. */
   users(): User[] {
     return this.rowsOf('user')
-      .filter((r) => !this.ended(r))
       .sort((a, b) => a.createdAt - b.createdAt)
       .map((r) => this.user(r.id)!)
   }
@@ -631,7 +614,7 @@ export class Engine extends EventEmitter {
   /** A person by their username; null if there is none. */
   user(id: string): User | null {
     const r = this.row(id)
-    return r?.type === 'user' && !this.ended(r) ? { id, name: String(r.params.name || id) } : null
+    return r?.type === 'user' ? { id, name: String(r.params.name || id) } : null
   }
 
   /** Whether an actor is a person. */
@@ -641,7 +624,7 @@ export class Engine extends EventEmitter {
 
   /** Who the engine acts as when nobody says: the first person, else NOBODY. The app always says. */
   me(): string {
-    return this.rowsOf('user').sort((a, b) => a.createdAt - b.createdAt).find((r) => !this.ended(r))?.id ?? NOBODY
+    return this.rowsOf('user').sort((a, b) => a.createdAt - b.createdAt)[0]?.id ?? NOBODY
   }
 
   /** Adds a person (or names one anew). Their username is their id, and stays. */
@@ -675,13 +658,13 @@ export class Engine extends EventEmitter {
     // A name the open ones have first; else a closed one's. With what the batch running made: an update names a script
     // it makes in the same batch.
     const all = [...this.rowsOf('bot'), ...this.rowsOf('script')].filter(named)
-    return (all.find((x) => !this.ended(x)) ?? all[0])?.id ?? null
+    return (all.find((x) => !this.done(x.id)) ?? all[0])?.id ?? null
   }
 
   resolveAssignee(ref: string): string {
     const id = this.holder(ref)
     if (id) return id
-    throw new Error(`Nobody is called ${ref}, to assign. People: ${this.users().map((u) => u.id).join(', ') || 'none'}; bots: ${this.agents().map((a) => a.name).join(', ') || 'none'}; scripts: ${this.rowsOf('script').filter((x) => !this.ended(x) && x.params.name).map((x) => String(x.params.name)).join(', ') || 'none'}.`)
+    throw new Error(`Nobody is called ${ref}, to assign. People: ${this.users().map((u) => u.id).join(', ') || 'none'}; bots: ${this.agents().map((a) => a.name).join(', ') || 'none'}; scripts: ${this.rowsOf('script').filter((x) => !this.done(x.id) && x.params.name).map((x) => String(x.params.name)).join(', ') || 'none'}.`)
   }
 
   /**
@@ -776,9 +759,9 @@ export class Engine extends EventEmitter {
       sessionId: (p.session_id as string) ?? null,
       lastRun: this.lastRuns.get(id) ?? null,
       createdAt: r.createdAt,
-      deleted: this.ended(r),
+      deleted: this.done(id),
       runId: this.running.get(id)?.id ?? null,
-      wakesAt: this.ended(r) ? null : (this.due(id)?.at ?? null),
+      wakesAt: this.done(id) ? null : (this.due(id)?.at ?? null),
       pausedUntil: this.pausedUntil(String(p.provider ?? 'claude')),
       offlineUntil: this.offlineUntil(),
       assigned: this.assignedTo(id),
@@ -788,7 +771,7 @@ export class Engine extends EventEmitter {
   /** Every bot that lasts, the oldest first. */
   agents(): Agent[] {
     return this.rowsOf('bot')
-      .filter((r) => !this.ended(r))
+      .filter((r) => !this.done(r.id))
       .sort((a, b) => a.createdAt - b.createdAt)
       .map((r) => this.agent(r.id)!)
   }
@@ -1286,7 +1269,8 @@ export class Engine extends EventEmitter {
       // comment, a note) is owned by nobody.
       const given = topic && Array.isArray(assignees) && assignees.length && !spec.bare ? (assignees as string[]) : []
       if (!spec.bare && (topic ? given.length > 0 : OWNED.includes(spec.type))) {
-        const owner = this.ownerFor(createdBy, parentId)
+        // A bot or script nobody would own (made from outside, say) is the person signed in's: unowned, it would be closed.
+        const owner = this.ownerFor(createdBy, parentId) ?? (!topic && this.isUser(this.me()) ? this.me() : null)
         if (owner) this.putOwner(id, owner, createdBy, at)
       }
       if (topic) {
@@ -1562,13 +1546,22 @@ export class Engine extends EventEmitter {
    * every comment and note was owned. Takes the owner off each topic that was no task then (never given a status, its
    * `open`, and nobody has it), so only tasks are owned. And an older build's close was `open: false`, and could leave
    * its owner and assignees on: each topic closed so (one not in a tree of notes, where `open: false` is a ticked box)
-   * has them taken off, so it stays done. The lists stay as they were. Answers how many
-   * of each. A person's.
+   * has them taken off, so it stays done. Likewise a bot or script an older build closed by a value (`open: false`, or
+   * `resolved`) but left owned or assigned: closed is only ownership now (AGENTS.md), so those links come off and it
+   * stays closed. The lists stay as they were. Answers how many of each. A person's.
    */
   async disownComments(actor = this.me()): Promise<{ comments: number; closed: number }> {
     const topics = this.rowsOf('topic')
     const comments = topics.filter((r) => typeof r.params.open !== 'boolean' && this.owner(r.id) && !this.assignees(r.id).length)
-    const closed = topics.filter((r) => r.params.open === false && r.via !== 'notes' && (this.owner(r.id) || this.assignees(r.id).length))
+    const view = this.cached()
+    const closedByValue = (id: string) => {
+      const v = view.get(id)?.values ?? {}
+      return v.open === false || v.resolved === true || typeof v.resolved_at === 'number'
+    }
+    const closed = [
+      ...topics.filter((r) => r.params.open === false && r.via !== 'notes'),
+      ...[...this.rowsOf('bot'), ...this.rowsOf('script')].filter((r) => closedByValue(r.id)),
+    ].filter((r) => this.owner(r.id) || this.assignees(r.id).length)
     this.db.batch(() => {
       for (const r of comments) this.putOwner(r.id, null, actor)
       for (const r of closed) {
@@ -1581,8 +1574,8 @@ export class Engine extends EventEmitter {
   }
 
   /**
-   * Opens a done item again: owned by and assigned to whoever reopened it (a topic becomes their task again; anything
-   * else closed is `open: true` again). Who had it before is in the log, not brought back. A person's action: agents
+   * Opens a done item again: owned by and assigned to whoever reopened it (a topic becomes their task again). No value
+   * is written. Who had it before is in the log, not brought back. A person's action: agents
    * aren't given it as a tool.
    */
   async reopen(itemId: string, actor = this.me()): Promise<void> {
@@ -1590,7 +1583,6 @@ export class Engine extends EventEmitter {
     if (!row) throw new Error(`No item ${itemId}.`)
     if (!this.done(itemId)) return
     this.db.batch(() => {
-      if (row.type !== 'topic' && row.params.open === false) this.putValues(itemId, { open: true }, actor)
       if (this.isUser(actor)) {
         if (this.owner(itemId) !== actor) this.putOwner(itemId, actor, actor)
         if (!this.assignees(itemId).includes(actor)) this.setAssignee(itemId, actor, true, actor)
@@ -1673,7 +1665,7 @@ export class Engine extends EventEmitter {
 
   /**
    * Closes any item, and that is all it does: its owner and its assignees are taken off it (a topic is then no task:
-   * done); anything but a topic is also `open: false` (a topic's `open` is only its checkbox in the notes). Nothing in
+   * done), whatever its type, and no value is written (`open` is only a checkbox in the notes). Nothing in
    * it, nothing it holds and nobody's work is touched beyond that: a closed bot or script has no owner, so nothing runs
    * it (one running now is stopped).
    */
@@ -1685,7 +1677,6 @@ export class Engine extends EventEmitter {
     this.db.batch(() => {
       for (const a of this.assignees(itemId)) this.setAssignee(itemId, a, false, actor)
       if (this.owner(itemId)) this.putOwner(itemId, null, actor)
-      if (row.type !== 'topic') this.putValues(itemId, { open: false }, actor)
     })
     if (row.type === 'bot' && this.running.has(itemId)) this.onCancel(itemId)
     this.emit('change')
@@ -1706,7 +1697,7 @@ export class Engine extends EventEmitter {
   async checkDue(): Promise<void> {
     const now = this.now()
     const runnable = this.runnableScripts()
-    const open = this.rowsOf('script').filter((r) => !this.ended(r) && runnable.has(r.id))
+    const open = this.rowsOf('script').filter((r) => runnable.has(r.id))
     for (const r of open) this.ran(r.id).nextCheckAt = this.due(r.id)?.at ?? null
     const nextAt = (id: string) => this.ran(id).nextCheckAt
     // Due at the same time: the one given its item first goes first.
@@ -1732,7 +1723,7 @@ export class Engine extends EventEmitter {
     this.checking.add(id)
     return this.serial(id, async () => {
       const row = this.row(id)
-      if (!row || this.ended(row)) return null
+      if (!row) return null
       const pressedBy = this.pressed.get(id) ?? null
       this.pressed.delete(id)
       const pressed = !!pressedBy && this.isUser(pressedBy)

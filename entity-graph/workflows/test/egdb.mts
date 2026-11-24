@@ -19,7 +19,6 @@ import { API_METHODS, type WorkflowsAPI } from '../src/shared/types.ts'
 import { egdbServerPath, loadStore, LOADED_GROUPS, startEgdb, storeBranch } from '../src/engine/egdb.ts'
 import { Engine } from '../src/engine/engine.ts'
 import { walk } from '../src/shared/walk.ts'
-import { ended } from '../src/shared/model.ts'
 
 /** An item and what is in its notes, each once, depth first: by egdb's walk, as the window reads a tree. */
 const notesTree = (e: Engine, id: string) =>
@@ -236,8 +235,7 @@ const file = join(dir, 'round-trip.egdb')
   assert.equal(engine.info('old-plan')!.params.display, 'notes', 'and a note shows them')
   assert.equal(engine.info('old-step')!.params.open, true, 'its checkbox is its status')
   assert.deepEqual(engine.assignees('old-task'), ['old-bot'])
-  assert.deepEqual([engine.isClosed('old-gone'), engine.info('old-gone')!.params.open, 'resolved' in engine.info('old-gone')!.params], [true, false, false], 'a script an older build ended (`resolved`) is closed')
-  assert.deepEqual([ended({ type: 'script', resolved: true }), ended({ type: 'script', resolved: true, open: true }), ended({ type: 'task', resolved: true })], [true, false, false], 'and the lists leave it out (`ended`, which `isListed` reads)')
+  assert.deepEqual([engine.isClosed('old-gone'), engine.info('old-gone')!.params.open, 'resolved' in engine.info('old-gone')!.params], [true, undefined, false], 'a script nobody owns is closed; an older build\'s `resolved` means nothing')
   assert.deepEqual(['old-task', 'old-sub', 'old-bot', 'old-plan', 'old-done'].map((i) => engine.owner(i)), ['alex', 'alex', 'alex', null, null], "owners, by the older build's rule, of what is still a task (a note, or a done task, is none)")
   assert.deepEqual(await olds(), before, "the older build's values and links are as they were")
   const added = { comments: await count('comments'), notes: await count('notes'), assignees: await count('assignees'), owns: await count('owns') }

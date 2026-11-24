@@ -89,7 +89,7 @@ window: there `window.workflows` is the preload's, as always.
   outbox's changes go through it too, as ops (`state/ops.ts`'s `opsFor`, worked out from what was shown before the
   change: `cache.writeVia`, set by `WithEgdb`): a comment (and handing on), a new task (given to its maker, pinned in
   the topic it is made in), closing and reopening a topic, assigning, owning, renaming, a value, pinning. What has no ops
-  (a bot or script closed or reopened, an item type owning a script, an item not shown) is the backend's own call, as
+  (a bot closed, which stops its run; an item type owning a script; an item not shown) is the backend's own call, as
   before. So is a paste (`pasteThrough`): the window infers it (`inferPasted`), a file's bytes kept first by the
   backend (`keepFile`), and writes it; an item whose id is its web address is made by ops too. The
   screenshot script runs on an egdb-server of its own (a temp file) so these screens have data.
@@ -176,6 +176,26 @@ given and checks it where it is used, not where it is written:
   URL that is not a web page, where the page is opened; a name, where it is resolved to an id. Values nothing uses are
   ignored, not stripped. egdb's walk cuts a loop along the path that makes it, rather than writes preventing loops.
 - **No special cases for how an item stands** in views and lists ("closed" is only "nobody owns or has it").
+
+### Closed is only ownership (an invariant: don't undo it)
+
+aatack decided this (topic "Remove closed restrictions", fb114a46; again in "Tidy up unused scripts", bde479d1):
+
+- **An item is closed (done) exactly when nobody owns it and nobody has it**: no `owns` link into it and no
+  `assignees` link out of it. Open is the opposite. One rule for every type (topic, bot, script, link, file…), worked
+  out in one place: `isDone` in `src/shared/model.ts` (the engine's `done`/`isClosed`, `ItemInfo.closed` and the lists'
+  `LISTED` filter all read it).
+- **No value opens or closes anything.** Not `open` (only a checkbox in a tree of notes, on any type), not an older
+  build's `resolved`/`resolved_at`, not `cancelled`. Never add a check like `params.open === false`, `ended(values)` or
+  a type-specific "is it closed?" again; if something needs to know, call `isDone`.
+- **Closing writes links only**: take the owner and every assignee off. Reopening gives it an owner and assignee. Neither
+  writes a value.
+- **What follows from it**: the loop runs only scripts reached along `owns` (so a closed one never runs); the lists,
+  search and pickers show only items someone owns or has; a new bot or script is owned as it is made (by the person
+  signed in when nobody else would own it), or it would be closed from the start.
+- **Data from older builds** that closed a bot or script by a value and left it owned is fixed by the data, not by a
+  read rule: `disown_comments` (a person's, once) takes those owners off. People are never owned; they are listed by
+  type, not by being open.
 - **The exceptions** are where the app meets the outside world and skipping a check would do real, irrecoverable
   damage (a Slack write, a port, a token, the phone's access), and the contracts of runtime interfaces (a tool's
   arguments, a script's return value). egdb's own rules (undo only your newest change) stay.
@@ -223,7 +243,7 @@ shrink.
   **task** while someone owns it (who is to close it out), **blocked** while someone has it (who is to action it now),
   and done with neither (`Engine.done`; `isTask` in `shared/views.ts`); closing a topic takes both off and writes
   nothing else. Open notes mark what still needs working on. **Blockers** (scripts, bots, people) stay open while they
-  last (until closed: `open` false), though none blocks a topic in practice now (a script never does; bots and people
+  last (until closed: nobody owns or has them), though none blocks a topic in practice now (a script never does; bots and people
   sit in no item): to wait, a topic is given to a script. Topics don't depend on, or attach to, each other: a task in another is
   a card in its chat, and blocks nothing. There are nine types: `topic`, `script`, `link`, `github_pr`, `file`, `slack_message`,
   `slack_channel`, `bot` and `user` (a person). An older build's `widget`, `process`, `search` and `approval` items are left out on load.
@@ -583,8 +603,8 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
   never taken), and typing it presses the option (or opens its submenu); up/down or W/S move, Enter presses, right or D
   opens a submenu, left or A leaves it (or the menu), Escape closes. It has no tooltips. There are no thumbs-ups:
   stored `reactions` values are left as they are, and read by nothing. Closing anything is plain changes and
-  nothing else: its owner and assignees off (a bot or script also `open` false). Reopen (a person's, not an agent
-  tool) makes whoever reopened it the owner and assignee (a bot or script: `open` true again). Spread
+  nothing else: its owner and assignees off, whatever its type (see "Closed is only ownership"). Reopen (a person's, not
+  an agent tool) makes whoever reopened it the owner and assignee. Spread
   it on anything that stands for an item. Clicking an item does nothing else.
 
 ## Rules
@@ -594,8 +614,9 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
   (`serial`).
 - **egdb is the history.** Every write is an egdb event, with its author and time, and egdb keeps every value an
   entity had and every state a link had. So the app keeps no trace, runs or transcripts of its own:
-  - An item's values are its params (a topic's `open` is only its checkbox; a script, bot or person is closed by `open`
-    false), and a script's `state`. An older build's `resolved` is read once, as `open` false (`legacyValues`). Who
+  - An item's values are its params (`open` is only a checkbox in notes, on any type; no value closes anything: see
+    "Closed is only ownership"), and a script's `state`. An older build's `resolved` is dropped as it is read
+    (`legacyValues`). Who
     made it and when is egdb's event for its `type`; who has it, its `assignees` links; who owns it, its `owns` link.
   - A bot keeps only its `session_id` and `handoff` as values. Its last run (`{ id, startedAt, endedAt, items, costUsd,
     turns, error, output }`) is the runner's, in memory (`lastRuns`); what happened in each run is egdb's edit log.

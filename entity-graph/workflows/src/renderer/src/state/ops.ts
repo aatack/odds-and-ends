@@ -1,7 +1,7 @@
 // The outbox's changes as egdb ops (the `write` tool's "Actions, as ops"), so they go through the window's egdb and
 // are on its undo stack. Each is worked out from the window's egdb: the item's
 // type, owner and assignees, as the engine would read them. Null: this one goes to the backend's own call as before
-// (a bot or script closed or reopened, an owner that is an item type, an item not shown, a value only the engine sets).
+// (a bot closed, which stops its run; an owner that is an item type, an item not shown, a value only the engine sets).
 
 import { op, type Egdb, type EntityView, type LinkPair, type Op, type Value } from 'egdb-client'
 import { GROUPS, infoOf, key } from '../../../shared/model'
@@ -82,14 +82,15 @@ export function opsFor(w: Write, s: Shown, me: string, view: EntityView | null =
     case 'close': {
       const [id] = a as [string]
       const item = known(s, id, view)
-      if (!item || item.type !== 'topic') return null
+      // Closing anything is only its owner and assignees off (AGENTS.md); a bot goes to the engine, which stops its run.
+      if (!item || item.type === 'bot') return null
       return [...item.assignees.map((x) => op.unlink(id, x, 'assignees')), ...(item.owner ? [op.unlink(item.owner, id, 'owns')] : [])]
     }
     case 'reopen': {
       const [id] = a as [string]
       const item = known(s, id, view)
-      if (!item || item.type !== 'topic' || !me) return null
-      // Whoever reopens it has it.
+      if (!item || !me) return null
+      // Whoever reopens it has it, whatever its type.
       return [...(item.owner !== me ? [op.link(me, id, 'owns')] : []), ...(!item.assignees.includes(me) ? [op.link(id, me, 'assignees')] : [])]
     }
     case 'assign': {
@@ -119,8 +120,8 @@ export function opsFor(w: Write, s: Shown, me: string, view: EntityView | null =
     case 'setValue': {
       const [id, key, value] = a as [string, string, unknown]
       const item = known(s, id, view)
-      // Anything but a topic is closed and reopened by `open`: the engine's.
-      if (!item || NOT_WRITTEN.has(key) || (key === 'open' && item.type !== 'topic')) return null
+      // `open` is a value like any other (a checkbox in notes), never how an item is closed.
+      if (!item || NOT_WRITTEN.has(key)) return null
       return [op.set(id, key, (value ?? null) as Value)]
     }
     case 'pin': {

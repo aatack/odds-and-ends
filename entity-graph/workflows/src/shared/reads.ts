@@ -4,7 +4,7 @@
 
 import { computeWindow, pathKey, WILDCARD, type Change, type LogFilter, type Egdb, type Filter, type EntityView, type EventRef, type WalkQuery } from 'egdb-client'
 import type { Item, ItemInfo, ItemInfoDetail } from './types'
-import { detailNeeds, detailOf, ended, GROUPS, inferredDetailOf, infoOf, itemNeeds, itemOf, key, others } from './model'
+import { detailNeeds, detailOf, GROUPS, inferredDetailOf, infoOf, itemNeeds, itemOf, key, others } from './model'
 
 /** The walk down a tree of notes: `notes` links out of any item. */
 export const NOTES_FOLLOW = { [WILDCARD]: [['notes', 'outbound', null]] } as const
@@ -36,13 +36,13 @@ export async function loadNotes(egdb: Egdb, root: string): Promise<{ notes: (id:
 
 /**
  * The scripts the loop runs, from a cache that holds them (the backend's, which holds everything): those `me` owns, or a
- * bot they own does, or a bot that bot owns, and so on. egdb's walk along `owns`, into people and bots only; a script
- * under an ended bot, or ended itself, is not run.
+ * bot they own does, or a bot that bot owns, and so on. egdb's walk along `owns`, into people and bots only: a closed bot
+ * or script has no owner, so the walk never reaches it.
  */
 export function runnableScripts(view: EntityView, me: string): Set<string> {
   const query: WalkQuery = { follow: { [WILDCARD]: [['owns', 'outbound', null]] }, descend: { in: { key: 'type', values: ['user', 'bot'] } } }
   const { rows } = computeWindow(view, { root: [me], query, offset: 0, limit: 100_000, lookahead: 0, maxSteps: 1_000_000 })
-  const live = (id: string) => !!view.get(id)?.values?.type && !ended(view.get(id)?.values)
+  const live = (id: string) => !!view.get(id)?.values?.type
   return new Set(rows.filter((r) => r.values?.type === 'script' && r.path.every(live)).map((r) => r.id))
 }
 
@@ -54,12 +54,12 @@ export const seqOf = (s: Stamp) => (s.seq === 0 ? Infinity : s.seq)
 
 /**
  * The items assigned to someone (their `assignees` links, inbound), with the event that gave each: the longest held
- * first (by time, then the branch's order, then id). Only items that are there and not ended (`ended`).
+ * first (by time, then the branch's order, then id). Only items that are there (an item someone has is never done).
  */
 export function assignedTo(view: EntityView, who: string): { item: string; given: Stamp }[] {
   const links = view.get(who)?.links[key(['assignees', 'inbound'])] ?? []
   return links
-    .filter((l) => !!view.get(l.source)?.values?.type && !ended(view.get(l.source)?.values))
+    .filter((l) => !!view.get(l.source)?.values?.type)
     .map((l) => ({ item: l.source, given: l.event ?? { seq: 0, timestamp: l.sort, author: '' } }))
     .sort((a, b) => a.given.timestamp - b.given.timestamp || seqOf(a.given) - seqOf(b.given) || (a.item < b.item ? -1 : a.item > b.item ? 1 : 0))
 }
@@ -126,25 +126,12 @@ export function unassignedFrom(events: readonly Change[], who: readonly string[]
 export const unassignedLog = (who: readonly string[]): LogFilter => ({ entities: [...who], keys: ['assignees'], kind: 'links', removed: true, limit: 5000 })
 
 /**
- * What the lists show, as egdb's `find` asks for it: anything someone has; a topic someone owns (a task); a bot or script
- * someone owns that isn't closed. Anything else that is ended (`ended`) is left out after (`isListed`).
+ * What the lists show, as egdb's `find` asks for it: every item that isn't done, i.e. anything someone has or owns
+ * (`isDone`; AGENTS.md, "Closed is only ownership"). No value is read.
  */
 export const LISTED: Filter = {
-  or: [
-    { has_link: { link_type: 'assignees', direction: 'outbound' } },
-    { and: [{ eq: { key: 'type', value: 'topic' } }, { has_link: { link_type: 'owns', direction: 'inbound' } }] },
-    {
-      and: [
-        { in: { key: 'type', values: ['bot', 'script'] } },
-        { has_link: { link_type: 'owns', direction: 'inbound' } },
-        { not: { eq: { key: 'open', value: false } } },
-      ],
-    },
-  ],
+  or: [{ has_link: { link_type: 'assignees', direction: 'outbound' } }, { has_link: { link_type: 'owns', direction: 'inbound' } }],
 }
-
-/** Whether an item `LISTED` finds is listed: not ended. */
-export const isListed = (view: EntityView, id: string) => !ended(view.get(id)?.values)
 
 /** The lists' order: the most recently touched first, so what is moving stays on top. */
 export const byTouched = (a: Item, b: Item) => b.since - a.since

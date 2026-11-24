@@ -5,7 +5,7 @@
 import { useEgdb, useEntityView, useFind, useLog } from 'egdb-client/react'
 import { useEffect, useMemo, useRef } from 'react'
 import { GROUPS, infoOf, itemNeeds, itemOf, others } from '../../../shared/model'
-import { byTouched, isListed, LISTED, unassignedFrom, unassignedLog } from '../../../shared/reads'
+import { byTouched, LISTED, unassignedFrom, unassignedLog } from '../../../shared/reads'
 import type { BackendOverview, Item, Overview } from '../../../shared/types'
 import { withRuntime } from './detail'
 
@@ -47,8 +47,7 @@ export function useItemsOf(ids: readonly string[], viewer: string, overview: Bac
 
 /**
  * What the finder shows for whoever it is for (any of `who`): what is pinned to them, and what was assigned to them
- * and no longer is, the latest first, at most `limit`. Not a topic an older build closed (`open: false` outside a
- * tree of notes): its leftover assignees were taken off it all at once, which is no news.
+ * and no longer is, the latest first, at most `limit`.
  */
 export function useFinderItems(who: readonly string[], viewer: string, overview: BackendOverview | null, on = true, limit = 16): { pinned: Item[]; unassigned: Item[] } {
   const egdb = useEgdb()
@@ -65,16 +64,7 @@ export function useFinderItems(who: readonly string[], viewer: string, overview:
   const takenIds = useMemo(() => (whoKey ? unassignedFrom(log.events, whoKey.split(','), limit * 2) : []), [log.events, whoKey, limit])
   const pinned = useItemsOf(pinnedIds, viewer, overview)
   const taken = useItemsOf(takenIds, viewer, overview)
-  const unassigned = useMemo(
-    () =>
-      taken
-        .filter((i) => {
-          const info = infoOf(view, i.id)
-          return !(info?.type === 'topic' && info.params.open === false && info.via !== 'notes')
-        })
-        .slice(0, limit),
-    [taken, view, limit],
-  )
+  const unassigned = useMemo(() => taken.slice(0, limit), [taken, limit])
   return { pinned, unassigned }
 }
 
@@ -99,7 +89,7 @@ export function useListed(viewer: string, overview: BackendOverview | null, chan
   }, [changed, refresh])
   const held = useRef<string[]>([])
   if (found.done || found.rows.length) held.current = found.rows.map((r) => r.id)
-  const idKey = held.current.filter((id) => isListed(view, id)).join(',')
+  const idKey = held.current.join(',')
   const ids = useMemo(() => (idKey ? idKey.split(',') : []), [idKey])
   const items = useItemsOf(ids, viewer, overview)
   return useMemo(() => [...items].sort(byTouched), [items])

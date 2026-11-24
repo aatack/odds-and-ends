@@ -57,7 +57,7 @@ export interface ItemInfo {
   createdBy: string
   createdAt: number
 
-  /** Done (`Engine.done`): a topic nobody owns or has; anything else closed (`open` false). */
+  /** Done (`isDone`): nobody owns or has it, whatever its type. No value changes it. */
   closed: boolean
   /** An older build's: ended without happening. Never written now. */
   cancelled: boolean
@@ -94,7 +94,7 @@ export interface Item {
   title: string
   /** The item it sits in, if any. */
   parentId: string | null
-  /** A topic's checkbox in the notes: unticked (true), ticked (false), or none (null); no status. Anything but a topic: open while it lasts. */
+  /** A topic's checkbox in the notes: unticked (true), ticked (false), or none (null); no status. Anything else: open while someone owns or has it (not done). */
   open: boolean | null
   closed: boolean
   /** Who owns it: who it goes back to when a bot lets go of it. */
@@ -161,7 +161,7 @@ export interface Agent {
   /** How its last run went, as the runner remembers it (in memory: null after a restart, or before it has run). */
   lastRun: LastRun | null
   createdAt: number
-  /** Deleted (its agent item cancelled): it is assigned nothing more and never runs again. */
+  /** Closed: nobody owns or has it, so the loop never reaches it (`done`). */
   deleted: boolean
   /** The run going now, if any. */
   runId: string | null

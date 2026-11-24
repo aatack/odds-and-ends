@@ -370,7 +370,7 @@ export const itemActions: Action[] = [
       'Actions, as ops:',
       '- comment in a topic T: `set(id, type, "topic")`, `set(id, text, "…")`, `link(T, id, comments)`. A thing to be done: also `link(id, person, assignees)`. A note in its tree: `link(T, id, notes)`; `set(id, open, true)` draws it as a checkbox there (that is all `open` does on a topic).',
       '- assign X to B: `link(X, B, assignees)`; take it off: the same with `sort: "removed"`. Hand it on: both.',
-      '- close X: unlink its owner (`link(owner, X, owns, removed)`) and each assignee. That is all closing a topic is (a bot or script: also `set(X, open, false)`). Only a person reopens.',
+      '- close X: unlink its owner (`link(owner, X, owns, removed)`) and each assignee. That is all closing anything is: closed is only that nobody owns or has it (`open` is only a checkbox in notes). Only a person reopens.',
       '- own: `link(person, X, owns)`. Pin P to X: `link(X, P, pins)`. Move X into Y\'s notes: `link(Y, X, notes)`.',
       '- rename a topic: set its `text` (its first line is its name). Change how it opens: set `display`.',
       'get_item shows an item\'s owner and assignees, to unlink. Never: state keys (`state`…).',
@@ -425,7 +425,7 @@ export const itemActions: Action[] = [
     name: 'disown_comments',
     unsafe: true,
     description:
-      'Once, for a store from before tasks were what someone owns: takes the owner off every topic that was no task then (never given a status, and nobody has it), so only tasks are owned; and the owner and assignees off every topic an older build closed (open false, outside a tree of notes) but left them on, so it stays done. Says how many. Only when a person asks.',
+      'Once, for a store from before tasks were what someone owns: takes the owner off every topic that was no task then (never given a status, and nobody has it), so only tasks are owned; and the owner and assignees off every topic an older build closed (open false, outside a tree of notes) but left them on, so it stays done; and the same for every bot or script an older build closed by a value (open false, or resolved) but left owned. Says how many. Only when a person asks.',
     input: {},
     run: async (_a, ctx) => {
       const n = await ctx.engine.disownComments(ctx.actor)

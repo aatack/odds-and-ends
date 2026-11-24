@@ -100,7 +100,7 @@ export const script: ItemType = {
 export const bot: ItemType = {
   type: 'bot',
   description:
-    'A bot: a name, instructions, and how it runs. It sits in no item, and is open while it lasts (cancelling it deletes it). ' +
+    'A bot: a name, instructions, and how it runs. It sits in no item, and is open while someone owns it (closing it takes its owner off, and it runs no more). ' +
     'Items are assigned to it (the assign action). Every minute, it is run on the first item assigned to it (the longest held first) ' +
     'that it has not run on in the last cycle_minutes (30), or that was assigned to it again or changed by someone else since: one item a run.',
   params: {
@@ -119,7 +119,7 @@ export const bot: ItemType = {
 export const user: ItemType = {
   type: 'user',
   description:
-    'A person who uses the app: its id is their username, which they sign in with. It sits in no item, and is open while it lasts. ' +
+    'A person who uses the app: its id is their username, which they sign in with. It sits in no item, and is never owned. ' +
     'Items are assigned to people as to bots.',
   params: {
     username: z.string().optional().describe('Their username: the id of this item.'),

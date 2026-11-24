@@ -288,7 +288,7 @@ Everything in the app is an item, and every item has a type. What is the same fo
 - **slack_message**: a Slack message, from its link, shown with its thread.
 - **slack_channel**: a Slack channel over a stretch of time.
 
-A bot, a script and a person stay open for as long as they last (removing one closes it); every other item is done as it is added, and a topic is a task only while someone owns or has it.
+Any item is open while someone owns or has it, and closed (done) when nobody does: that is the one rule, for every type, and no value changes it. A bot or script is owned as it is made, so it is open till closed; a topic is a task only while someone owns or has it.
 
 ## What can be done to each
 

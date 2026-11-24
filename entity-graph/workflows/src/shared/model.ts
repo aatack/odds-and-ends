@@ -49,13 +49,11 @@ export const others = (view: EntityView, id: string, pair: LinkPair) => {
 }
 
 /**
- * Whether an item other than a topic is closed (`open: false`): it never runs, and lists leave it out. A topic's `open` is
- * only a checkbox. Read through `legacyValues`, so a bot or script an older build ended (`resolved`) is closed here too.
+ * Whether an item is done (closed): nobody owns it and nobody has it. The one rule, for every type (AGENTS.md, "Closed is
+ * only ownership"): no value (`open`, `resolved`, `cancelled`) makes an item closed or open.
  */
-export function ended(values: Record<string, unknown> | undefined): boolean {
-  if (!values) return false
-  const x = legacyValues(values)
-  return x.type !== 'topic' && x.open === false
+export function isDone(view: EntityView, id: string): boolean {
+  return !others(view, id, ['owns', 'inbound']).length && !others(view, id, ['assignees', 'outbound']).length
 }
 
 /** An item as the view reads it, from its record: undefined while its values aren't loaded, or for an entity that is no item (`notAnItem`). */
@@ -72,8 +70,8 @@ export function infoOf(view: EntityView, id: string): ItemInfo | undefined {
   const made = view.get(id)?.set?.type ?? (place ? view.get(id)?.links[key([place.via, 'inbound'])]?.[0]?.event : null)
   const owner = others(view, id, ['owns', 'inbound'])[0] ?? null
   const assignees = others(view, id, ['assignees', 'outbound'])
-  // Done as the engine says (`done`): a topic nobody owns or has; anything else closed.
-  const closed = topic ? !owner && !assignees.length : x.open === false
+  // Done (`isDone`): nobody owns or has it, whatever its type.
+  const closed = !owner && !assignees.length
   const cancelled = !topic && x.cancelled === true
   const data = topic ? null : x.data && typeof x.data === 'object' && !Array.isArray(x.data) ? (x.data as Record<string, unknown>) : null
   // A bot is its name (its id, without one).
@@ -110,7 +108,7 @@ export function itemOf(view: EntityView, id: string, viewer: string, info: InfoR
   if (!it) return null
   const kids = others(view, id, ['comments', 'outbound']).flatMap((k) => info(k) ?? [])
   // Neither a script nor a topic sits in another as a dependency: a topic waits on something by being assigned to it.
-  const blockers = kids.filter((k) => !ended(view.get(k.id)?.values) && k.type !== 'script' && kindOf(k.type).blocking)
+  const blockers = kids.filter((k) => !k.closed && k.type !== 'script' && kindOf(k.type).blocking)
   const given = (view.get(id)?.links[key(['assignees', 'outbound'])] ?? []).map((l) => l.event?.timestamp ?? Number(l.sort ?? 0))
   const touched = Math.max(it.createdAt, ...kids.map((k) => k.createdAt), ...given)
   const closed = it.closed
@@ -162,7 +160,7 @@ export function detailOf(view: EntityView, id: string, viewer: string, info: Inf
   const infos = (ids: string[]) => ids.flatMap((i) => info(i) ?? [])
   const typeScripts = others(view, it.type, ['owns', 'outbound']).flatMap((s) => {
     const x = info(s)
-    return x?.type === 'script' && !ended(view.get(s)?.values) ? [x] : []
+    return x?.type === 'script' ? [x] : []
   })
   return {
     info: it,
