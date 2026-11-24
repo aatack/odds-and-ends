@@ -217,13 +217,13 @@ When in doubt, remove the check and handle the bad value where it is read.
   what egdb doesn't (marks, runs going, a script's run count and last error).
 - **Missing in egdb?** Add it to egdb (ask Chromie, who builds it) rather than working around it here: the `*` follow
   key and `includeAncestors` came about this way.
-- **Known exceptions, to remove, not to copy:**
-  - The window reads everything it shows of items from egdb's hooks and reads: the lists (`useListed`: `useFind`
-    with shared/reads.ts `LISTED`), an item's details, the notes view, the finder, History, Next, the item menu,
-    pills and "copy as text". Only the backend's `overview` remains, for what egdb doesn't hold: who is signed in,
-    the bots and people (`agents`, `users`), `recentAssignees`, scripts with tasks, and what the backend's memory
-    holds (the bot running on each item, a script's runs). The bots, people and `recentAssignees` could move to
-    egdb's reads too.
+- **Sync or async.** A sync read inside an action (`Egdb.batch`: name lookup, assigning, a type's scripts) uses
+  `findLoaded` over the cache, which sees the batch's own pending writes. An async read calls egdb's `find` directly
+  (`findIds` in shared/reads.ts), after the backend's writes so far have landed (`EgdbSink.flush`): the backend's
+  `overview` finds its bots, people, scripts and `recentAssignees` so. In the window, `useFind` shows the cache's
+  matches first and fills in from the server.
+- **No known exceptions.** `overview` carries only what egdb doesn't hold besides: who is signed in, and the backend's
+  memory (the bot running on each item, a bot's last run, a script's runs).
 
 ## Special rules
 

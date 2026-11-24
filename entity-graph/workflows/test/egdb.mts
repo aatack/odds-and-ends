@@ -102,14 +102,14 @@ const file = join(dir, 'round-trip.egdb')
   assert.equal(sink.egdb.view().get('from-elsewhere')?.values?.text, 'hello')
   unfollow()
   await client.write({ branch: sink.egdb.branch, author: 'elsewhere', ops: [{ set: { entity: 'from-elsewhere', key: 'type', value: null } }] })
-  const before = { items: engine.listed(), overview: engine.overview(), detail: engine.detail(id)!, bot: engine.agent(bot)! }
+  const before = { items: engine.listed(), overview: await engine.overview(), detail: engine.detail(id)!, bot: engine.agent(bot)! }
   egdb.stop()
   await new Promise((r) => setTimeout(r, 300))
 
   // A new server on the same file, and a new engine.
   const again = await open(file)
   const engine2 = new Engine({ db: again.sink, now, dataDir: dir })
-  const after = { items: engine2.listed(), overview: engine2.overview(), detail: engine2.detail(id)!, bot: engine2.agent(bot)! }
+  const after = { items: engine2.listed(), overview: await engine2.overview(), detail: engine2.detail(id)!, bot: engine2.agent(bot)! }
   const listed = (items: typeof before.items) => items.map((i) => [i.id, i.title, i.owner, i.assignees, i.blockers.map((b) => b.type)]).sort((a, b) => String(a[0]).localeCompare(String(b[0])))
   assert.deepEqual(listed(after.items), listed(before.items))
   assert.deepEqual(after.overview.bots.map((b) => [b.id, b.name, b.instructions, b.model, b.cycleMinutes, b.sessionId]),

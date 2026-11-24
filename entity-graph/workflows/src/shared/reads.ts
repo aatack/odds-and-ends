@@ -82,6 +82,21 @@ export function changesTo(view: EntityView, id: string): Stamp[] {
 }
 
 /** The items of a type the cache holds, by id. */
+/**
+ * Every id egdb's `find` gives for `filter`, page by page, from the server: for an async caller (AGENTS.md, "Read the
+ * store only through egdb's primitives"). A sync caller inside a batch uses `findLoaded`, which sees pending writes.
+ */
+export async function findIds(egdb: Pick<Egdb, 'client' | 'branch'>, filter: Filter, pageSize = 1000): Promise<string[]> {
+  const ids: string[] = []
+  let cursor: string | null = null
+  do {
+    const page = await egdb.client.find(egdb.branch, filter, { limit: pageSize, cursor, values: false })
+    ids.push(...page.rows.map((r) => r.id))
+    cursor = page.next
+  } while (cursor)
+  return ids
+}
+
 export const ofType = (egdb: Egdb, type: string): string[] => egdb.findLoaded({ eq: { key: 'type', value: type } })
 
 /**

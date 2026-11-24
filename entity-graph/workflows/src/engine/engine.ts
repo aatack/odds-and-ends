@@ -16,11 +16,11 @@ import { execCli, type Action, type ActionContext, type Author, type ItemType, t
 import { PRESETS, type Preset } from './presets'
 import { IDLE_MINUTES, MAX_SCRIPTS, plainSecrets, Settings, type Secrets } from './settings'
 export { IDLE_MINUTES, MAX_SCRIPTS } from './settings'
-import type { Egdb, EntityView, Op, Value } from 'egdb-client'
+import type { Egdb, EntityView, Filter, Op, Value } from 'egdb-client'
 import { STATE_KEYS, type Inspection, type Landed, type Via } from './store'
 import type { EgdbSink } from './egdb'
 import { viewText, type Size, type Who } from './views'
-import { assignedTo, byTouched, changesTo, LISTED, ofType, runnableScripts, seqOf, type Stamp } from '../shared/reads'
+import { assignedTo, byTouched, changesTo, findIds, LISTED, ofType, runnableScripts, seqOf, type Stamp } from '../shared/reads'
 import { genericKind } from '../shared/kinds'
 import { detailOf, inferredInfoOf, infoOf, itemOf, key, notAnItem, others, placeOf } from '../shared/model'
 import { legacyValues } from '../shared/legacy'
@@ -457,31 +457,45 @@ export class Engine extends EventEmitter {
       .sort(byTouched)
   }
 
-  /** What only the backend knows, as `viewer` sees it: who they are, the bots and people, and what its memory holds. The lists are `listed`. */
-  overview(viewer = this.me()): BackendOverview {
-    const scripts = this
-      .rowsOf('script')
-      .filter((r) => !!this.owner(r.id) && (r.params.name || this.assignedTo(r.id).length))
+  /**
+   * What only the backend knows, as `viewer` sees it: who they are, the bots and people, and what its memory holds. The
+   * lists are `listed`. Async, so it asks egdb's `find` (the server) which bots, people and scripts there are, and
+   * reads each from the cache.
+   */
+  async overview(viewer = this.me()): Promise<BackendOverview> {
+    // What was written here before lands first, so the server's `find` has it (a bot just made, say).
+    await this.db.flush()
+    const owned = (type: string): Filter => ({ and: [{ eq: { key: 'type', value: type } }, { has_link: { link_type: 'owns', direction: 'inbound' } }] })
+    const [botIds, userIds, scriptIds, givenIds] = await Promise.all([
+      findIds(this.egdb, owned('bot')),
+      findIds(this.egdb, { eq: { key: 'type', value: 'user' } }),
+      findIds(this.egdb, owned('script')),
+      findIds(this.egdb, { has_link: { link_type: 'assignees', direction: 'outbound' } }),
+    ])
+    const byMade = (a: { createdAt: number }, b: { createdAt: number }) => a.createdAt - b.createdAt
+    const bots = botIds.flatMap((id) => this.agent(id) ?? []).sort(byMade)
+    const users = userIds.flatMap((id) => (this.row(id) ? [this.row(id)!] : [])).sort(byMade).flatMap((r) => this.user(r.id) ?? [])
+    const scripts = scriptIds
+      .flatMap((id) => this.row(id) ?? [])
+      .filter((r) => r.params.name || this.assignedTo(r.id).length)
       .map((r) => ({ id: r.id, named: !!r.params.name, name: String(r.params.name ?? r.params.description ?? 'Script'), wakesAt: r.nextCheckAt, running: this.checking.has(r.id) }))
     const running = Object.fromEntries([...this.running.values()].flatMap((run) => run.itemIds.map((i) => [i, run.agentId] as const)))
-    const scriptRuns = Object.fromEntries(
-      this.rowsOf('script').map((r) => [r.id, { runs: r.runs, lastError: r.lastError, nextCheckAt: r.nextCheckAt }] as const),
-    )
+    // A script's runs are only in the backend's memory.
+    const scriptRuns = Object.fromEntries([...this.scriptRuns].map(([id, r]) => [id, { runs: r.runs, lastError: r.lastError, nextCheckAt: r.nextCheckAt }] as const))
     return {
-      me: this.user(viewer) ?? { id: viewer, name: viewer }, bots: this.agents(), users: this.users(), recentAssignees: this.recentAssignees(viewer), scripts,
+      me: this.user(viewer) ?? { id: viewer, name: viewer }, bots, users, recentAssignees: this.recentAssignees(viewer, givenIds), scripts,
       running, scriptRuns,
     }
   }
 
-  /** Whoever `viewer` gave the tasks they have now, the most recently first. */
-  private recentAssignees(viewer: string): string[] {
+  /** Whoever `viewer` gave the tasks they have now (of `given`, the items someone has), the most recently first. */
+  private recentAssignees(viewer: string, given: string[]): string[] {
     const view = this.cached()
-    const given = this.egdb
-      .findLoaded({ not_null: { key: 'type' } })
+    const gave = given
       .flatMap((id) => view.get(id)?.links[key(['assignees', 'outbound'])] ?? [])
       .flatMap((l) => (l.event && l.event.author === viewer && l.destination !== viewer ? [{ to: l.destination, given: l.event }] : []))
       .sort((a, b) => b.given.timestamp - a.given.timestamp || seqOf(b.given) - seqOf(a.given))
-    return [...new Set(given.map((a) => a.to))]
+    return [...new Set(gave.map((a) => a.to))]
   }
 
   /** Any item in full, its comments being its chat (a bot's or script's own chat; a person's, a file's: any item has one). */
