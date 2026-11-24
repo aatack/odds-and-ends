@@ -63,6 +63,18 @@ describe('localize', () => {
     expect(localize(view, { ids: ['a', 'b'], done: false, filter, written: new Set(['d']) })).toEqual(['a', 'b'])
   })
 
+  it('shows the cache\'s own matches where the server has not answered yet', () => {
+    const none = new Set<string>()
+    // No page yet: the cache's matches, as they are.
+    expect(localize(view, { ids: [], done: false, filter, written: none, loaded: ['a', 'b', 'd'] })).toEqual(['a', 'b', 'd'])
+    // Past the last row fetched, a cached match shows in order; before it, the server's answer stands.
+    expect(localize(view, { ids: ['b'], done: false, filter, written: none, loaded: ['a', 'd'] })).toEqual(['b', 'd'])
+    // Once done, only the server's answer and local writes.
+    expect(localize(view, { ids: ['b'], done: true, filter, written: none, loaded: ['a', 'd'] })).toEqual(['b'])
+    // A cached id that the cache itself doesn't match is left out.
+    expect(localize(view, { ids: [], done: false, filter, written: none, loaded: ['c'] })).toEqual([])
+  })
+
   it('decides has_link from the loaded link groups, and keeps the server\'s answer where a group is not loaded', () => {
     const link = (source: string, destination: string): CachedLink => ({ source, destination, link_type: 'assignees', sort: 1, event: null })
     const out = groupKey('assignees', 'outbound')

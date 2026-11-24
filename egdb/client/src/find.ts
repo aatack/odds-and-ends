@@ -22,10 +22,18 @@ export interface LocalizeInput {
   includeArchived?: boolean
   /** Entities written locally since the query was asked. */
   written: ReadonlySet<EntityId>
+  /**
+   * What the cache finds for the same query (`Egdb.findLoaded`), if wanted.
+   * Those the server hasn't reached yet (all of them, before its first page;
+   * after it, those past the last row it gave) show at their place in the
+   * order. Where the server has answered, its answer stands, except for
+   * entities written here.
+   */
+  loaded?: readonly EntityId[]
 }
 
 export function localize(view: EntityView, input: LocalizeInput): EntityId[] {
-  const { ids, done, filter, order = 'entity_id', includeArchived = false, written } = input
+  const { ids, done, filter, order = 'entity_id', includeArchived = false, written, loaded = [] } = input
   // `undefined`: the cache can't tell (values, or a link group that a
   // `has_link` reads, not loaded), so the server's answer stands: a listed
   // row stays and an unlisted one stays out.
@@ -37,15 +45,22 @@ export function localize(view: EntityView, input: LocalizeInput): EntityId[] {
     return decide(filter, id, values, linkTestOf(view, record))
   }
   const out = ids.filter((id) => !written.has(id) || ok(id) !== false)
-  if (written.size === 0) return out
+  if (written.size === 0 && loaded.length === 0) return out
   const listed = new Set(ids)
+  const fromCache = new Set(loaded)
   const compare = comparer(view, order)
   const last = ids[ids.length - 1]
-  for (const id of written) {
+  const seen = new Set<EntityId>()
+  for (const id of [...written, ...loaded]) {
+    if (seen.has(id)) continue
+    seen.add(id)
     if (listed.has(id) || ok(id) !== true) continue
-    // Past the last row fetched, it belongs to a page not read yet; the
-    // server gives it then.
-    if (!done && (order === 'insertion' || last === undefined || compare(id, last) > 0)) continue
+    // Past the last row fetched, it belongs to a page not read yet: it shows
+    // now only if the cache's own find has it, and the server gives it later
+    // anyway. Before that row, the server has said no, so only a local write
+    // brings it in.
+    const ahead = !done && (order === 'insertion' || last === undefined || compare(id, last) > 0)
+    if (ahead ? !fromCache.has(id) : !written.has(id)) continue
     if (order === 'insertion') {
       out.push(id)
       continue

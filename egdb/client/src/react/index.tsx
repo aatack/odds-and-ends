@@ -363,6 +363,11 @@ export interface UseFindParams extends FindQueryOptions {
   offset?: number
   /** Rows wanted. Default 100. Pages are fetched until `offset + limit` rows are in. */
   limit?: number
+  /**
+   * Show what the cache already finds (`Egdb.findLoaded`) before the server
+   * answers, and past the last row it has given so far. Default true.
+   */
+  fromCache?: boolean
 }
 
 export interface UseFindResult {
@@ -378,15 +383,17 @@ export interface UseFindResult {
 }
 
 /**
- * Rows [offset, offset + limit) of entities that match `filter`. The server
- * gives the list; values come from the cache, so edits show at once, and an
- * entity written here moves in or out of the list as soon as it is written.
+ * Rows [offset, offset + limit) of entities that match `filter`. What the
+ * cache already holds shows at once; the server then gives the list, and
+ * fills in what the cache lacks. Values come from the cache, so edits show at
+ * once, and an entity written here moves in or out of the list as soon as it
+ * is written.
  */
 export function useFind(params: UseFindParams): UseFindResult {
   const egdb = useEgdb()
   const view = useEntityView()
   const finds = useAtomValue(egdb.findsAtom, { store: egdb.store })
-  const { filter, order, include_archived, scan_limit, pageSize } = params
+  const { filter, order, include_archived, scan_limit, pageSize, fromCache = true } = params
   const offset = params.offset ?? 0
   const limit = params.limit ?? 100
   const key = stableJson([filter, order ?? null, include_archived ?? false, scan_limit ?? null])
@@ -397,7 +404,8 @@ export function useFind(params: UseFindParams): UseFindResult {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [egdb, key, want, state?.ids.length, state?.loading])
   const ids = useMemo(() => {
-    if (!state) return []
+    const loaded = fromCache ? egdb.findLoaded(filter, { order, include_archived }) : []
+    if (!state) return loaded
     return localize(view, {
       ids: state.ids,
       done: state.done,
@@ -405,9 +413,10 @@ export function useFind(params: UseFindParams): UseFindResult {
       order,
       includeArchived: include_archived,
       written: egdb.writtenSince(state.since),
+      loaded,
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view, state, key])
+  }, [view, state, key, fromCache])
   const rows = useMemo(() => rowsOf(view, ids.slice(offset, offset + limit)), [view, ids, offset, limit])
   const refresh = useCallback(() => egdb.resetFind(key), [egdb, key])
   return {

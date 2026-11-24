@@ -332,4 +332,18 @@ describe.skipIf(!haveServer)('hooks', () => {
     expect(result.current.find.rows[0]!.id).toBe('!first')
     expect(result.current.find.rows.some((r) => r.id === first)).toBe(false)
   })
+
+  it('useFind shows what the cache holds before the server answers, then fills in', async () => {
+    const egdb = fresh()
+    const all = await egdb.loadAll(f.eq('type', 'list'), [], { order: 'entity_id' })
+    const held = all.slice(0, 3)
+    const cached = fresh()
+    await cached.load(held)
+    const { result } = renderHook(() => useFind({ filter: f.eq('type', 'list'), limit: 100_000 }), { wrapper: wrapper(cached) })
+    expect(result.current.rows.map((r) => r.id)).toEqual(held)
+    await waitFor(() => expect(result.current.done).toBe(true))
+    expect(result.current.rows.map((r) => r.id)).toEqual(all)
+    const { result: off } = renderHook(() => useFind({ filter: f.eq('type', 'list'), fromCache: false }), { wrapper: wrapper(fresh()) })
+    expect(off.current.rows).toEqual([])
+  })
 })
