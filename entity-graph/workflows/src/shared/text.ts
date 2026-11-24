@@ -70,7 +70,7 @@ const withIds = (rows: { id: string; text: string }[]): string[] => {
 }
 
 /**
- * An item's default view as text, under its pill (a topic: all its text, and its notes, whichever view it opens on). A chat: its messages' cards, the latest `limit` (`offset` skips that
+ * An item's default view as text, under its pill (a topic: all its text). A chat: only its messages' cards (one with none but notes: its notes), the latest `limit` (`offset` skips that
  * many of the latest first), each after who wrote it given `who`; a tree of notes: nested bullets, the first `limit` rows (`offset` skips that many from the
  * top), walking into topics' notes; anything else: its values. What is left out is said, with the offset to ask for
  * it. With `ids`, each item's id in a column on the left; with `counts`, what each row holds that it leaves out.
@@ -81,7 +81,9 @@ export function focusText(read: Reader, id: string, opts: FocusOptions = {}): st
   const { ids = false, who, offset = 0, limit = FOCUS_LIMIT, counts = false } = opts
   const held = (i: ItemInfo, of: 'comments' | 'notes') => (counts ? countsText(i, of) : '')
   const body: string[] = []
-  const kind = focusKind(info)
+  // A tree of notes, or a chat, never both: a chat with no messages but notes reads as its notes (nested bullets).
+  const viewKind = focusKind(info)
+  const kind = viewKind === 'chat' && !read.children(id).length && read.notes(id).length ? 'notes' : viewKind
   // Its notes: every row, depth first, oldest first: a topic's text on one line, anything else as its pill.
   const rows: { id: string; text: string }[] = []
   // egdb's walk (shared/walk.ts): along each path an item shows once (an item moved inside itself makes a loop); an
@@ -110,18 +112,11 @@ export function focusText(read: Reader, id: string, opts: FocusOptions = {}): st
     body.push(...(ids ? withIds(shown) : shown.map((r) => r.text)))
     if (offset + limit < rows.length) body.push(`... ${rows.length - offset - limit} more rows below (offset ${offset + limit} for them)`)
   } else if (kind === 'chat') {
-    // A chat's notes come first, as nested bullets, the first `limit` rows (its offset pages its messages); a blank line
-    // parts them from its messages.
-    if (rows.length) {
-      const shown = rows.slice(0, limit)
-      body.push(...(ids ? withIds(shown) : shown.map((r) => r.text)))
-      if (limit < rows.length) body.push(`  - ... ${rows.length - limit} more notes`)
-    }
+    // Only its messages: its notes are left out (counted on its first line, with `counts`).
     const all = read.children(id)
     const end = Math.max(0, all.length - offset)
     const start = Math.max(0, end - limit)
     // Each message after who wrote it, given `who`.
-    if (rows.length && all.length) body.push('')
     const shown = all.slice(start, end).map((e) => ({ id: e.id, text: `${who ? `${who.name(e.createdBy)}: ` : ''}${cardText(e)}${held(e, 'notes')}` }))
     if (start > 0) body.push(`... ${start} earlier messages, left out (offset ${offset + (end - start)} for them)`)
     body.push(...(ids ? withIds(shown) : shown.map((r) => r.text)))
@@ -132,7 +127,9 @@ export function focusText(read: Reader, id: string, opts: FocusOptions = {}): st
     if (offset + limit < values.length) body.push(`... ${values.length - offset - limit} more values (offset ${offset + limit} for them)`)
   }
   // A topic heads it with all its text (a long message is not cut to its pill); anything else with its pill.
-  const head = info.type === 'topic' ? (ids ? `[topic] ${cardText(info)} (${info.id})` : cardText(info)) : pillText(info, { ids })
+  // With `counts`, it says what of its own the view leaves out: a chat's notes, a tree's comments.
+  const own = kind === 'chat' ? held(info, 'notes') : kind === 'notes' ? held(info, 'comments') : ''
+  const head = (info.type === 'topic' ? (ids ? `[topic] ${cardText(info)} (${info.id})` : cardText(info)) : pillText(info, { ids })) + own
   return [head, ...body].join('\n')
 }
 

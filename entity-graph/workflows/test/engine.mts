@@ -550,8 +550,9 @@ await engine.close(loose)
   // In a chat, each message's notes and pins are counted, not its comments (nothing, if it holds neither).
   await engine.addItems(msg, [{ type: 'note', params: { text: 'a comment' } }], 'alex')
   await engine.pin(msg, [said], true, 'alex')
-  // Its notes as plain nested bullets, then a blank line, then its messages: no headings.
-  assert.equal(engine.view(msg, 'focus', { ids: false }), `${long}\n- a note\n  - under it\n\nalex: a comment`)
+  // A chat or a tree, never both: with messages, only its messages; what it leaves out of its own is on its first line.
+  assert.equal(engine.view(msg, 'focus', { ids: false }), `${long} [1 note, 1 pin]\nalex: a comment`)
+  assert.equal(engine.view(msg, 'focus', { ids: false, counts: false }), `${long}\nalex: a comment`)
   assert.equal(engine.view(inner, 'focus', { ids: false }), `[ ] Do it\nalex: in the task\nalex: ${long} [1 note, 1 pin]`)
   // A chat: the latest `limit` messages, the earlier ones said, to ask for with an offset.
   await engine.addItems(inner, [{ type: 'note', params: { text: 'later' } }], 'alex')

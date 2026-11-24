@@ -181,8 +181,6 @@ export function ItemMenu({ act, overview, recent }: { overview: Overview; recent
         { key: 'pill', label: 'Pill text', run: done(() => copy(itemText(egdb, id, 'pill', overview))) },
         { key: 'card', label: 'Card text', run: done(() => copy(itemText(egdb, id, 'card', overview))) },
         { key: 'focus', label: 'Focus text', run: done(() => copy(itemText(egdb, id, 'focus', overview))) },
-        // For a model: each row says what it holds that the text leaves out (`[1 comment, 1 pin]`).
-        { key: 'counts', label: 'Focus text with counts', run: done(() => copy(itemText(egdb, id, 'focus', overview, { counts: true }))) },
         { key: 'id', label: 'ID', run: done(() => copy(id)) },
       ],
     },
