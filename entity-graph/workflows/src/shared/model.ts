@@ -48,9 +48,14 @@ export const others = (view: EntityView, id: string, pair: LinkPair) => {
     .map((i) => (pair[1] === 'outbound' ? links[i].destination : links[i].source))
 }
 
-/** Whether an item other than a topic is closed (`open: false`): it never runs, and lists leave it out. A topic's `open` is only a checkbox. */
+/**
+ * Whether an item other than a topic is closed (`open: false`): it never runs, and lists leave it out. A topic's `open` is
+ * only a checkbox. Read through `legacyValues`, so a bot or script an older build ended (`resolved`) is closed here too.
+ */
 export function ended(values: Record<string, unknown> | undefined): boolean {
-  return !!values && values.type !== 'topic' && values.open === false
+  if (!values) return false
+  const x = legacyValues(values)
+  return x.type !== 'topic' && x.open === false
 }
 
 /** An item as the view reads it, from its record: undefined while its values aren't loaded, or for an entity that is no item (`notAnItem`). */
