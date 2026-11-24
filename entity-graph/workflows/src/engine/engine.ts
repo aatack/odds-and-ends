@@ -17,7 +17,7 @@ import { PRESETS, type Preset } from './presets'
 import { IDLE_MINUTES, MAX_SCRIPTS, plainSecrets, Settings, type Secrets } from './settings'
 export { IDLE_MINUTES, MAX_SCRIPTS } from './settings'
 import type { Egdb, EntityView, Filter, Op, Value } from 'egdb-client'
-import { STATE_KEYS, type Inspection, type Landed, type Via } from './store'
+import { type Inspection, type Landed, type Via } from './store'
 import type { EgdbSink } from './egdb'
 import { viewText, type Size, type Who } from './views'
 import { assignedTo, byTouched, changesTo, findIds, LISTED, ofType, runnableScripts, seqOf, type Stamp } from '../shared/reads'
@@ -125,7 +125,6 @@ export interface PromptItem {
 /** What has an owner (an `owns` link): who it goes back to. */
 const OWNED = ['topic', 'bot', 'script']
 /** The links the app reads; any other is written as it is and read by nothing. */
-const KNOWN_LINKS = ['comments', 'notes', 'assignees', 'owns', 'pins']
 
 /** A type the app has no item type for: kept and shown as any item is, its name from its likeliest value. */
 function genericType(name: string): ItemType {
@@ -398,7 +397,6 @@ export class Engine extends EventEmitter {
    * they are offered in the right pane of every item of that type (`typeScripts`).
    */
   async setOwner(itemId: string, owner: string | null, actor = this.me()): Promise<void> {
-    if (!this.row(itemId)) throw new Error(`No item ${itemId}.`)
     const isType = owner !== null && this.itemTypes.some((t) => t.type === owner)
     const to = owner === null ? null : isType ? owner : this.resolveAssignee(owner)
     this.putOwner(itemId, to, actor)
@@ -581,11 +579,10 @@ export class Engine extends EventEmitter {
    * is told at once (every change is).
    */
   async setValue(id: string, key: string, value: unknown, actor = this.me()): Promise<void> {
+    // Any key, on any id: written as a raw write is (`type` makes or archives the item; a value on an id no item has is
+    // kept as given). Duck typed: a type's params are advice, not a check; `open` is only a checkbox in notes.
     const row = this.row(id)
-    if (!row) throw new Error(`No item ${id}.`)
-    if (STATE_KEYS.has(key)) throw new Error(`${key} can't be set this way.`)
-    // `open` is only a checkbox in a tree of notes, on any type: closing is `close` (ownership), never a value.
-    // Duck typed: any key, any value. A type's params are advice, not a check.
+    if (key === 'type' || !row) return void (await this.write([{ set: { entity: id, key, value: (value ?? null) as Value } }], actor))
     if (JSON.stringify(row.params[key] ?? null) === JSON.stringify(value ?? null)) return
     this.putValues(id, { [key]: value ?? null }, actor)
     this.emit('change')
@@ -662,24 +659,22 @@ export class Engine extends EventEmitter {
     return (all.find((x) => !!this.owner(x.id)) ?? all[0])?.id ?? null
   }
 
+  /** Who `ref` names (a person, or a bot or script by name or id); anything else is taken as an id, as given. */
   resolveAssignee(ref: string): string {
-    const id = this.holder(ref)
-    if (id) return id
-    throw new Error(`Nobody is called ${ref}, to assign. People: ${this.users().map((u) => u.id).join(', ') || 'none'}; bots: ${this.agents().map((a) => a.name).join(', ') || 'none'}; scripts: ${this.rowsOf('script').filter((x) => !!this.owner(x.id) && x.params.name).map((x) => String(x.params.name)).join(', ') || 'none'}.`)
+    return this.holder(ref) ?? ref.trim().replace(/^@/, '')
   }
+
 
   /**
    * Assigns an item to someone (an `assignees` link from it), or takes it off them. Assigning someone who has it
    * already writes the link again: for a bot, that makes it due on the item again.
    */
   setAssignee(itemId: string, to: string, on: boolean, actor: string, runId: string | null = null, own = true): void {
-    if (!this.row(itemId)) throw new Error(`No item ${itemId}.`)
-    if (on && this.holder(to) !== to) throw new Error(`Nobody is ${to}, to assign.`)
     if (!on && !this.assignees(itemId).includes(to)) return
     // Given to someone, a topic nobody owns becomes a task: whoever gave it (a person; a bot's, its owner) is to see it through.
     // Not with `own` false (Ctrl+U in the window): that only sets or unsets the assignee.
-    const r = this.row(itemId)!
-    if (own && on && r.type === 'topic' && !this.owner(itemId)) {
+    const r = this.row(itemId)
+    if (own && on && r?.type === 'topic' && !this.owner(itemId)) {
       const owner = this.ownerFor(actor, r.parentId)
       if (owner) this.putOwner(itemId, owner, actor)
     }
@@ -1375,8 +1370,7 @@ export class Engine extends EventEmitter {
    * an agent through MCP (author 'bot', so its rules apply).
    */
   async addItems(parentId: string | null, specs: ItemSpec[], actor = this.me(), author: Author = 'human', via: Via = 'comments'): Promise<string[]> {
-    // A bot's or a script's own chat takes topics too, and any other item holds what is put in it.
-    if (parentId && !this.row(parentId)) throw new Error(`No item ${parentId}.`)
+    // Any item holds what is put in it, and so does an id no item has (a dangling link).
     const ids = this.add(parentId, this.prepare(specs, author), actor, via)
     // A script is run from inside a task's queue, so waiting for the queues to empty would wait for itself.
     if (actor !== 'script') await this.idle()
@@ -1404,7 +1398,6 @@ export class Engine extends EventEmitter {
     const touched = (o: Op) => (isSet(o) ? [o.set.entity] : [o.link.source, o.link.destination])
     for (const o of ops) {
       if (touched(o).some((e) => typeof e !== 'string' || !e)) throw new Error('An op names its entities.')
-      if (isSet(o) && STATE_KEYS.has(o.set.key) && o.set.key !== 'type') throw new Error(`${o.set.key} can't be written.`)
     }
     // What the batch makes: an entity no item has, given a type here.
     const made = new Map<string, { type: string; params: Record<string, unknown>; parent: string | null; via: Via }>()
@@ -1417,13 +1410,10 @@ export class Engine extends EventEmitter {
         Object.assign(made.get(o.link.destination)!, { parent: o.link.source, via: o.link.link_type })
       } else rest.push(o)
     }
-    // A link of a type the app doesn't read (any may be written) may point anywhere.
-    for (const o of rest) if (isSet(o) || KNOWN_LINKS.includes(o.link.link_type)) for (const e of touched(o)) if (!this.row(e) && !made.has(e) && !this.holder(e) && !this.itemTypes.some((t) => t.type === e)) throw new Error(`No item ${e}.`)
     const ids: string[] = []
     const at = () => this.now()
     const { landed } = this.db.landing(() => this.db.batch(() => {
       for (const [id, m] of made) {
-        if (m.parent && !this.row(m.parent) && !made.has(m.parent)) throw new Error(`No item ${m.parent}.`)
         // An item whose id is its address (a link, a Slack message…), as a paste or a pulled-in URL makes it.
         if (/^https?:\/\//.test(id)) {
           this.addAs(id, { type: m.type as ItemSpec['type'], params: m.params }, actor)
@@ -1496,7 +1486,6 @@ export class Engine extends EventEmitter {
     const spec: ItemSpec = { type: got.type as ItemSpec['type'], params: got.params }
     const into = 'into' in target ? target.into : null
     const via = ('into' in target && target.via) || 'comments'
-    if (into && !this.row(into)) throw new Error(`No item ${into}.`)
     const id = this.db.batch(() => {
       if (!got.id) return this.addNow(into, this.prepare([spec], 'human'), actor, into, via)[0]
       if (!this.row(got.id)) this.addAs(got.id, spec, actor)
@@ -1552,8 +1541,6 @@ export class Engine extends EventEmitter {
    * (subtasks, pull requests, files, links); followed backwards, where an item is referenced.
    */
   async pin(itemId: string, itemIds: string[], on = true, actor = this.me()): Promise<void> {
-    if (!this.row(itemId)) throw new Error(`No item ${itemId}.`)
-    for (const id of itemIds) if (on && !this.row(id)) throw new Error(`No item ${id}.`)
     this.db.batch(() => {
       for (const id of itemIds) this.putPin(itemId, id, on, actor)
     })
@@ -1574,7 +1561,6 @@ export class Engine extends EventEmitter {
    * the topics in its notes (`notes` links), however deep: the notes view draws them as a tree. Answers its id.
    */
   newNotes(title: string, pinTo: string | null, actor = this.me()): string {
-    if (pinTo && !this.row(pinTo)) throw new Error(`No item ${pinTo}.`)
     return this.db.batch(() => {
       const [id] = this.addNow(null, [{ type: 'topic', params: { text: title, display: 'notes' } }], actor)
       if (pinTo) this.putPin(pinTo, id, true, actor)

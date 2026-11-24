@@ -476,7 +476,7 @@ const file = join(dir, 'round-trip.egdb')
     assert.equal(Buffer.from(((await call('fileData', file)) as { base64: string }).base64, 'base64').toString(), 'hello')
     cache.setUser(null)
   }
-  assert.match(String((await egdb('write', { ops: [{ set: { entity: 'wf.x', key: 'value', value: 1 } }] })).error), /No item/, 'a settings entity is no different')
+  assert.equal((await egdb('write', { ops: [{ set: { entity: 'wf.x', key: 'value', value: 1 } }] })).error, undefined, 'a value on an id no item has is written as given')
   // A second backend on the same data refuses to start.
   const second = spawn(process.execPath, ['--import', 'tsx', 'src/backend/index.ts', '--file', typed], { stdio: ['ignore', 'pipe', 'pipe'] })
   let secondOut = ''

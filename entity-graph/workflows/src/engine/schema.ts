@@ -23,8 +23,8 @@ export const objectSchema = (shape: z.ZodRawShape): ObjectSchema =>
 /** One item of any type a bot may add, as the bots return them. */
 export function itemSchema(types: ItemType[]): Record<string, unknown> {
   return {
-    anyOf: types
-      .map((t) => ({
+    anyOf: [
+      ...types.map((t) => ({
         title: t.type,
         type: 'object',
         description: t.description,
@@ -37,6 +37,21 @@ export function itemSchema(types: ItemType[]): Record<string, unknown> {
         required: ['type', 'params'],
         additionalProperties: false,
       })),
+      // Any other type, with any params: the app keeps whatever it is given (AGENTS.md, "don't validate").
+      {
+        title: 'any',
+        type: 'object',
+        description: 'An item of any other type, with any params: kept as given, and shown as a generic item.',
+        properties: {
+          type: { type: 'string' },
+          params: { type: 'object', additionalProperties: true },
+          ref: { type: 'string', description: 'A name for this item, so another in the same list can refer to it.' },
+          pin: { type: 'boolean', description: 'Pin it to the item it is added in.' },
+        },
+        required: ['type', 'params'],
+        additionalProperties: false,
+      },
+    ],
   }
 }
 
