@@ -23,9 +23,10 @@ fb114a46 "Remove closed restrictions" and bde479d1 "Tidy up unused scripts").
 - **No value means open or closed.** `open` is only a checkbox in a tree of notes (on any type); an older build's
   `resolved`, `resolved_at` and `cancelled` mean nothing. Never add a `closed`/`done`/`ended`/`deleted` flag, field,
   check or helper, and never filter on a value to decide whether an item counts.
-- **Drop** (the top-right button, `drop`, the `drop_item` tool, a bot update's `drop`) takes its owner and every
+- **Drop** (the top-right button, `Engine.drop`, a bot update's `drop`) takes its owner and every
   assignee off, and changes nothing else. There is no Close and no Reopen: to take something on, assign it or own it.
-  The old names (`close_item`, `cancel_item`, a bot's `close`) are still answered, as drop.
+  Agents have no drop tool: they unlink `owns` and `assignees` directly with `write` (or `assign`/`set_owner`). A bot
+  update's old `close` is still read, as drop.
 - A new bot or script is owned as it is made (by the person signed in when nobody else would own it); unowned, it would
   never run.
 

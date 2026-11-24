@@ -258,7 +258,7 @@ There is one list of **actions**, and every call goes through `Engine.callAction
   label, not a gate: every agent and script gets them, and bots are told to run
   one only when a person asked. See the unsafe rule in AGENTS.md.
 - Every action is the same for every agent, a bot or anything connected:
-  `add_items`, `cancel_item` and `close_item` included, on any item. A bot can
+  `add_items` and `write` included, on any item. A bot can
   also add items through its output, and a script by what it returns.
-- Closing anything takes its owner and assignees off and nothing else: its
+- Dropping anything takes its owner and assignees off and nothing else: its
   blockers and the topics in it are left as they are.

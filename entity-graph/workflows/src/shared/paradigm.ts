@@ -138,7 +138,7 @@ Assign with the assign action, or \`assign\` in your update (list_people, list_b
 
 **Owners.** The owner sees it through. A topic gets one when it is first given to someone: whoever gave it (a bot's: the owner of the topic it is in, or the bot's own). A bot or script is owned by whoever made it. It goes back to the owner when a bot lets it go.
 
-**Drop it** when nothing is left to do: drop_item, only when a person asks. Dropping takes off its owner and assignees; nothing in it changes. There is no open or closed: only who owns it and who has it.`,
+**Drop it** when nothing is left to do, only when a person asks: unlink its owner and assignees with write (\`link(owner, X, owns, removed)\`, \`link(X, who, assignees, removed)\`), or \`drop\` in your update. Nothing in it changes. There is no open or closed: only who owns it and who has it.`,
       ),
     },
     {

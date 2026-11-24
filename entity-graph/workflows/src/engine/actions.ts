@@ -26,16 +26,12 @@ export const LEGACY_NAMES: Record<string, string> = {
   add_events: 'add_items',
   link_events: 'pin',
   link_items: 'pin',
-  cancel_event: 'drop_item',
-  cancel_item: 'drop_item',
-  close_item: 'drop_item',
 }
 
 /** Each tool's parameters by their old names (from when items were called items), and what they are called now. */
 export const LEGACY_PARAMS: Record<string, Record<string, string>> = {
   add_items: { events: 'items' },
   pin: { event_ids: 'item_ids' },
-  drop_item: { event_id: 'item_id' },
 }
 
 /** A call by an old name, or with old parameters, as it is called now. */
@@ -412,15 +408,6 @@ export const itemActions: Action[] = [
       return 'Set.'
     },
   },
-  {
-    name: 'drop_item',
-    unsafe: false,
-    description: 'Drop any item: its owner and every assignee are taken off it, and nothing else changes (what is in it, its values, a checkbox). There is no open or closed: a bot or script nobody owns never runs. (Old names: close_item, cancel_item.)',
-    input: { item_id: itemId },
-    run: async (a, ctx) => {
-      await ctx.engine.drop(String(a.item_id), { actor: ctx.actor })
-      return 'Dropped.'
-    },
-  },
+
 
 ]
