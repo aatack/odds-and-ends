@@ -304,10 +304,10 @@ describe.skipIf(!haveServer)('hooks', () => {
     // Refused: the batch shows again, and can still be undone once theirs is.
     expect(mine.view().get('undo.n')!.values?.text).toBe('mine')
     expect(mine.store.get(mine.undoAtom)).toEqual({ undo: 1, redo: 0 })
-    expect(await server.client.value(branch, 'undo.m', 'text')).toBe('theirs')
+    expect((await server.client.values(branch, ['undo.m']))['undo.m']?.text).toBe('theirs')
     await theirs.undo()
     await mine.undo()
-    expect(await server.client.value(branch, 'undo.n', 'text')).toBeNull()
+    expect((await server.client.values(branch, ['undo.n']))['undo.n']?.text).toBeUndefined()
   })
 
   it('useFind pages and takes in local writes', async () => {

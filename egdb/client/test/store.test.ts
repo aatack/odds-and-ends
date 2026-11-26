@@ -6,6 +6,12 @@ import { UNDO_WINDOW_MS, type Filter, type LinkPair } from '../src/types.js'
 import type { EntityRecord } from '../src/cache.js'
 import { haveServer, startServer, treeOps, type Running } from './server.js'
 
+/** One live value via POST /values; null if the key is missing (as `/value` used to answer). */
+async function value(client: Running['client'], branch: string, entity: string, key: string) {
+  return (await client.values(branch, [entity]))[entity]?.[key] ?? null
+}
+
+
 describe('splitOps', () => {
   it('cuts ops into runs of about maxBytes, in order, a big op alone', () => {
     const ops = Array.from({ length: 10 }, (_, i) => op.set(`e${i}`, 'text', 'x'.repeat(i === 4 ? 500 : 10)))
@@ -87,10 +93,10 @@ describe.skipIf(!haveServer)('Egdb against egdb-server', () => {
     expect(bobs.event.timestamp).toBe(later)
     // The default undo is the constructor's author's newest, not bob's newer one.
     expect(await egdb.undo()).not.toBeNull()
-    expect(await server.client.value(branch, 'au.1', 'text')).toBeNull()
-    expect(await server.client.value(branch, 'au.2', 'text')).toBe('bob')
+    expect(await value(server.client, branch, 'au.1', 'text')).toBeNull()
+    expect(await value(server.client, branch, 'au.2', 'text')).toBe('bob')
     expect(await egdb.undo({ author: 'bob' })).not.toBeNull()
-    expect(await server.client.value(branch, 'au.2', 'text')).toBeNull()
+    expect(await value(server.client, branch, 'au.2', 'text')).toBeNull()
   })
 
   it('with ordered, writes land in the order they were made', async () => {
@@ -98,7 +104,7 @@ describe.skipIf(!haveServer)('Egdb against egdb-server', () => {
     const sent = Array.from({ length: 30 }, (_, i) => egdb.write(op.set('ord.1', 'n', i)))
     const results = await Promise.all(sent)
     for (let i = 1; i < results.length; i++) expect(results[i]!.first_seq).toBeGreaterThan(results[i - 1]!.last_seq)
-    expect(await server.client.value(branch, 'ord.1', 'n')).toBe(29)
+    expect(await value(server.client, branch, 'ord.1', 'n')).toBe(29)
   })
 
   it('splits a big write into batches, and undoes them all', async () => {
@@ -115,11 +121,11 @@ describe.skipIf(!haveServer)('Egdb against egdb-server', () => {
     expect(result.last_seq - result.first_seq + 1).toBe(20)
     expect(sizes.length).toBeGreaterThan(2)
     expect(sizes.reduce((a, b) => a + b, 0)).toBe(20)
-    expect(await server.client.value(branch, 'big.19', 'text')).toMatch(/^value 19/)
+    expect(await value(server.client, branch, 'big.19', 'text')).toMatch(/^value 19/)
     const undone = await egdb.undo()
     expect(undone?.events).toBe(20)
-    expect(await server.client.value(branch, 'big.0', 'text')).toBeNull()
-    expect(await server.client.value(branch, 'big.19', 'text')).toBeNull()
+    expect(await value(server.client, branch, 'big.0', 'text')).toBeNull()
+    expect(await value(server.client, branch, 'big.19', 'text')).toBeNull()
   })
 
   it('loadAll loads every match with its link groups', async () => {
@@ -303,11 +309,11 @@ describe.skipIf(!haveServer)('Egdb against egdb-server', () => {
     expect(calls[0]!.ops).toHaveLength(4)
     expect(calls[0]!.timestamp).toBe(at)
     expect(new Set(results.map((r) => JSON.stringify(r))).size).toBe(1)
-    expect(await server.client.value(branch, 'bt.t', 'text')).toBe('nested')
+    expect(await value(server.client, branch, 'bt.t', 'text')).toBe('nested')
     // One undo takes the whole batch off.
     expect(await egdb.undo()).not.toBeNull()
     for (const [entity, key] of [['bt.s', 'type'], ['bt.t', 'type'], ['bt.t', 'text']] as const) {
-      expect(await server.client.value(branch, entity, key)).toBeNull()
+      expect(await value(server.client, branch, entity, key)).toBeNull()
     }
   })
 
@@ -334,7 +340,7 @@ describe.skipIf(!haveServer)('Egdb against egdb-server', () => {
       ['bob', 1],
       ['test', 1],
     ])
-    expect(await server.client.value(branch, 'bt.1', 'n')).toBe(2)
+    expect(await value(server.client, branch, 'bt.1', 'n')).toBe(2)
     expect(await authorOf('bt.2')).toBe('bob')
     // An empty batch sends nothing.
     expect(egdb.batch(() => 'x')).toBe('x')

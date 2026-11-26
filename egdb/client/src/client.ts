@@ -1,6 +1,7 @@
-// A thin typed client over the egdb HTTP API: one method per endpoint, no
-// caching and no state. The React layer builds on it; it is also usable on its
-// own (in Node, a worker, or a script).
+// A thin typed client over the egdb HTTP API: mostly one method per endpoint,
+// with a client-side helper (`linksIncludingArchived`) that composes `/links`.
+// No caching and no state. The React layer builds on it; it is also usable on
+// its own (in Node, a worker, or a script).
 
 import type {
   BranchId,
@@ -17,9 +18,7 @@ import type {
   ParentRef,
   Prove,
   ProveRequest,
-  SeqRange,
   UndoOutcome,
-  Value,
   Values,
   WalkPage,
   WalkRequest,
@@ -113,32 +112,22 @@ export class EgdbClient {
     return this.call('POST', '/log', { branch, ...filter })
   }
 
-  value(branch: BranchId, entity: EntityId, key: string): Promise<Value> {
-    return this.call('POST', '/value', { branch, entity, key })
-  }
-
   links(
     branch: BranchId,
     entities: readonly EntityId[],
     groups: readonly LinkPair[],
+    includeArchived = false,
   ): Promise<Record<EntityId, LinkGroup[]>> {
-    return this.call('POST', '/links', { branch, entities, groups })
+    return this.call('POST', '/links', { branch, entities, groups, include_archived: includeArchived })
   }
 
+  /** `links` that also follows links whose other end is an archived entity. A thin helper over `links(..., true)`. */
   linksIncludingArchived(
     branch: BranchId,
     entities: readonly EntityId[],
     groups: readonly LinkPair[],
   ): Promise<Record<EntityId, LinkGroup[]>> {
-    return this.call('POST', '/links_including_archived', { branch, entities, groups })
-  }
-
-  exists(branch: BranchId, entities: readonly EntityId[]): Promise<Record<EntityId, boolean>> {
-    return this.call('POST', '/exists', { branch, entities })
-  }
-
-  isArchived(branch: BranchId, entities: readonly EntityId[]): Promise<Record<EntityId, boolean>> {
-    return this.call('POST', '/is_archived', { branch, entities })
+    return this.links(branch, entities, groups, true)
   }
 
   find(branch: BranchId, filter: Filter, options?: FindOptions): Promise<FindPage> {
@@ -160,20 +149,12 @@ export class EgdbClient {
     return this.call('GET', '/branches')
   }
 
-  branch(branch: BranchId): Promise<BranchInfo> {
-    return this.call('POST', '/branch', { branch })
-  }
-
   async createBranch(name: string, parents: readonly ParentRef[] = []): Promise<BranchId> {
     return (await this.call<{ branch: BranchId }>('POST', '/create_branch', { name, parents })).branch
   }
 
   async fork(from: BranchId, name: string): Promise<BranchId> {
     return (await this.call<{ branch: BranchId }>('POST', '/fork', { from, name })).branch
-  }
-
-  async pull(into: BranchId, from: BranchId, range: SeqRange): Promise<void> {
-    await this.call('POST', '/pull', { into, from, range })
   }
 
   async merge(into: BranchId, from: BranchId): Promise<void> {
