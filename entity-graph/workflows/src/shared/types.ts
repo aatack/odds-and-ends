@@ -416,7 +416,7 @@ export interface WorkflowsAPI {
   write: (ops: Op[]) => Promise<string[]>
   /**
    * One egdb call through the backend (egdbProxy.ts), as the person signed in: a read (`values`, `links`, `walk`,
-   * `find`, `log`, `branch`...) on the store's branch, without settings; or `write`, the engine's write. What egdb-client's
+   * `find`, `log`) on the store's branch, without settings; or `write`, the engine's write. What egdb-client's
    * hooks read the window's data with (renderer/src/egdb.ts).
    */
   egdb: (route: string, body: unknown) => Promise<unknown>
