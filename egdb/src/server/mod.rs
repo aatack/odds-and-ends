@@ -1,5 +1,5 @@
-//! A thin HTTP wrapper over the public API: JSON in, JSON out, one endpoint
-//! per operation, no business logic. Behind the `server` cargo feature.
+//! A thin HTTP wrapper over a minimal subset of the public API: JSON in,
+//! JSON out, 15 endpoints, no business logic. Behind the `server` cargo feature.
 //!
 //! An embedder opens a [`Store`], registers any write middleware, then builds
 //! a router with [`router`] or serves it with [`serve`]. The store is not
