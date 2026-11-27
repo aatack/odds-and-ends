@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { MessageCircle } from 'lucide-react'
+import { ExternalLink, MessageCircle } from 'lucide-react'
 import type { ItemInfo, SlackMessage, SlackView } from '../../shared/types'
 import { Markdown } from './components/ui/Markdown'
 import { api } from './useWorkflows'
@@ -72,9 +72,20 @@ export function SlackCard({ info: e, find }: { info: ItemInfo; find: string }) {
  */
 export function SlackMessages({ info }: { info: ItemInfo }) {
   const { view, error } = useSlackView(info.id)
+  // Where Slack shows it: the link it was added from, else the focused message's own.
+  const link = typeof info.params.link === 'string' && /^https?:/.test(info.params.link)
+    ? info.params.link
+    : view?.messages.find((m) => m.ts === view.focus)?.permalink
   return (
     <section className="card">
-      <h2>{view ? view.channelName : 'Slack'}</h2>
+      <div className="slack-head">
+        <h2>{view ? view.channelName : 'Slack'}</h2>
+        {link && (
+          <button data-ui onClick={() => window.open(link, '_blank')} title={link}>
+            <ExternalLink className="icon" /> Open in Slack
+          </button>
+        )}
+      </div>
       {error && <p className="error-text">{error}</p>}
       {!view && !error && <p className="muted">Reading Slack…</p>}
       {view && view.messages.length === 0 && <p className="muted">No messages.</p>}

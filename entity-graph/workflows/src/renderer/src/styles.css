@@ -732,3 +732,7 @@ button[data-ui].debug-fix { margin-left: 10px; padding: 2px 8px; font-size: 12px
 .phone-step-body h3 { margin: 0 !important; font-size: 13px !important; color: inherit !important; }
 .phone-ports { grid-template-columns: 110px 1fr; margin: 8px 0; }
 .phone-error { white-space: pre-wrap; word-break: break-word; font: inherit; margin: 0; }
+
+.slack-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.slack-head h2 { margin-bottom: 0; }
+.slack-head button .icon { width: 13px; height: 13px; vertical-align: -2px; }
