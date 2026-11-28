@@ -56,7 +56,8 @@ export async function runScript(
       globalThis.console = { log: (...a) => __log(...a.map(show)), error: (...a) => __log(...a.map(show)) }
       const tools = new Proxy({}, { get: (_, name) => async (args) => JSON.parse(await __call(String(name), JSON.stringify(args ?? {}))) })
       const __input = ${JSON.stringify(input)}
-      const __children = async (id) => (await tools.get_item({ item_id: id })).children ?? []
+      // Its comments, whatever its view (get_item leaves them out of a topic shown as notes).
+      const __children = async (id) => (await tools.get_children({ item_id: id })) ?? []
       // The notes in an item that mention someone (the script itself, by default) as [id]() or [label](id): each with
       // the text after the mention ("2d"), the newest first.
       const mentions = async (parentId, mentionedId) => {
