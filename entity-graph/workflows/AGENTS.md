@@ -73,6 +73,16 @@ running on the source (its `backend.json` says where); otherwise it starts one,
 with Electron's own Node, and stops it as it leaves the source or quits.
 `npm run backend -- --file <source>` runs one on its own (and `--port <n>`),
 which lasts while apps come and go: then restarting the app restarts no bot.
+For a headless host (no Electron), the phone options that are otherwise the
+person's on the Phone page come by flag, or its env twin (the flag wins), set
+through `Settings` at boot: `--phone-token <t>`/`WORKFLOWS_PHONE_TOKEN` (24
+characters or more, else it refuses to start), `--tailnet`/`WORKFLOWS_TAILNET=1`
+(the setting alone; the install script runs `tailscale serve`), `--phone-port
+<n>`/`WORKFLOWS_PHONE_PORT`, and `--print-phone-token` (prints it once to stdout;
+it is never otherwise logged). The data folder is always `<source>.data` (no
+`--data-dir`). At boot it warns, without failing, if `claude` is off PATH or the
+built renderer is missing. Nothing under `src/backend`, `src/engine` or
+`src/shared` may import Electron (`test/headless.mts` scans for it).
 
 The app's Electron profile is `workflows-egdb` (not the older app's `workflows`),
 and its MCP endpoint's port is 47391 by default (the older app's is 47390), so
@@ -165,6 +175,18 @@ window: there `window.workflows` is the preload's, as always.
   differently where a phone needs it: nothing is focused for the person (it would raise the keyboard), the chat
   input's icon is tapped to change what is sent and Enter is a new line. Without `mobile` nothing changes: a new view takes the prop and keeps the desktop as it was.
 
+**The remote server.** The window opens a backend running elsewhere (a headless host) instead of a local file: on the
+Start screen the Source is a URL (`https://host.tailnet.ts.net:8443/`, `http://127.0.0.1:47392/`) and a Token field
+shows for the server's phone token (`--print-phone-token`, or the Phone page). The window reaches the server's phone
+listener over Tailscale, as a phone does, so it is the phone's transport that answers: `src/main/backend.ts` `remote()`
+returns the same `Backend` (not owned; closing it only stops listening), reusing the local one's `call` and `/events`
+reconnect, and checks the URL and token on opening by asking `source`. The token is kept by the main process per URL
+(`remote.json` in the app's userData, mode 0600, encrypted with the OS keychain where there is one), so the next start
+opens straight away; the window never receives it back, and `closeSource` keeps it. Two limits: the Phone page's own
+settings are `PHONE_REFUSED` by the server (they are changed on the machine it runs on, and the page says so when the
+source is remote), and `copyFile` always sends the file's bytes, since the server's path names nothing here.
+`src/backend/info.ts` `isRemote(typed)` is the URL test, shared with Node (the renderer matches `/^https?:\/\//`).
+
 **Setting it up** (the person does this; agents never run `tailscale`'s writes: the app runs them only on the person's
 own press on the Phone page, which the phone itself may not call). The Phone page is these steps, numbered, each
 holding what it needs and turning to a ✓ once the app can see it is done:
@@ -227,6 +249,15 @@ When in doubt, remove the check and handle the bad value where it is read.
   matches first and fills in from the server.
 - **No known exceptions.** `overview` carries only what egdb doesn't hold besides: who is signed in, and the backend's
   memory (the bot running on each item, a bot's last run, a script's runs).
+
+## Deploying it on a server
+
+[`deploy/DEPLOY.md`](./deploy/DEPLOY.md) puts the headless backend on an always-on Ubuntu 24.04 VPS (Hetzner),
+reached only over Tailscale, so the phone and the laptop work with the laptop off and the bots run Claude there.
+The kit is `deploy/`: `install.sh` (idempotent, `--update`/`--no-tailscale`/`--no-claude`), `workflows.service` (the
+systemd unit: `node out/main/backend.js --file /var/lib/workflows/store.sqlite --tailnet --phone-port 47392`),
+`backup.sh` with a daily timer, and `doctor.sh` (read-only checks). **When the backend's flags, ports or data layout
+change, update `deploy/` in the same commit** — the unit and DEPLOY.md must match the backend.
 
 ## Special rules
 
