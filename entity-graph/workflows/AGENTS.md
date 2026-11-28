@@ -147,7 +147,7 @@ window: there `window.workflows` is the preload's, as always.
   kept while it signs in behind (refused: back to signing in). The phone's listener gzips what it answers when asked.
 - **Timers tick here.** Every count (an item's age, a bot's run, when something wakes) is worked out from the time it
   counts from, on one clock in the window (`useNow`, `Elapsed` in `time.tsx`), never by asking the backend.
-- **Phone view** (the app's menu, on a screen that is not a phone's: `usePhoneView`, `setPhoneView` in `phone.ts`) lays
+- **Phone view** (the Phone page, on a screen that is not a phone's: `usePhoneView`, `setPhoneView` in `phone.ts`) lays
   the views out as on a phone, in a phone-sized frame (`.phone-frame`, whose transform holds fixed things inside it).
   It is kept in session storage only: it lasts a reload, and is gone when the app restarts.
 - **Signing in on the phone** is `Start` with a token instead of a source. The Phone page's QR code (and its link)

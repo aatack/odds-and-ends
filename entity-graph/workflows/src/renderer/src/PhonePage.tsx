@@ -3,6 +3,7 @@ import type { PhoneView } from '../../shared/types'
 import { Copyable } from './Copy'
 import { Form } from './forms'
 import { encodeQr } from './helpers/qr'
+import { setPhoneView, usePhoneView } from './phone'
 import { api } from './useWorkflows'
 
 /** Text as a QR code, dark on white whatever the theme, so a camera reads it. */
@@ -41,6 +42,22 @@ function Step({ n, title, done, children }: { n: number; title: string; done?: b
  * `tailscale serve` itself, on and off). Only in the app on this machine: the phone is refused what changes its own
  * access.
  */
+/** Phone view: this window laid out as on a phone, in a phone's screen, for this session only (`phone.ts`). */
+function PhoneViewCard() {
+  const phoneView = usePhoneView()
+  if (!phoneView.offered) return null
+  return (
+    <section className="card">
+      <h2>Phone view</h2>
+      <label className="row-inline phone-toggle">
+        <input type="checkbox" checked={phoneView.on} onChange={(e) => setPhoneView(e.target.checked)} />
+        Show this window as on a phone
+      </label>
+      <p className="muted">To try the phone's layout here. It lasts until YAWN restarts; come back to this page to turn it off.</p>
+    </section>
+  )
+}
+
 export function PhonePage({ mobile }: { mobile: boolean }) {
   const [view, setView] = useState<PhoneView | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -70,8 +87,8 @@ export function PhonePage({ mobile }: { mobile: boolean }) {
   }
   const serveAct = (fn: () => Promise<unknown>) => act(fn, setServeError)
 
-  if (error && !view) return <div className="error">{error}</div>
-  if (!view) return <div className="muted">Loading…</div>
+  if (error && !view) return <><PhoneViewCard /><div className="error">{error}</div></>
+  if (!view) return <><PhoneViewCard /><div className="muted">Loading…</div></>
   // The link carries the token after the #, which the browser never sends: opened, it signs the phone in.
   const link = view.phoneUrl ? `${view.phoneUrl}#token=${encodeURIComponent(view.token)}` : null
   const served = view.tailnet && view.serving === true && !view.error
@@ -79,6 +96,7 @@ export function PhonePage({ mobile }: { mobile: boolean }) {
   return (
     <div className={`page ${mobile ? 'mobile' : ''}`}>
       {error && <div className="error">{error}</div>}
+      <PhoneViewCard />
 
       <section className="card">
         <h2>Phone</h2>

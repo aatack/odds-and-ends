@@ -51,7 +51,7 @@ import { BotView } from './BotView'
 import { Bot, SquareCode, User as UserIcon } from 'lucide-react'
 import { everyone, nameOf, sourceAtom, userAtom, type Someone } from './people'
 import { begin, cameByLink, Start } from './Start'
-import { inBrowser, REFUSED_EVENT, setPhoneView, useMobile, usePhoneView } from './phone'
+import { inBrowser, REFUSED_EVENT, useMobile, usePhoneView } from './phone'
 import { PhonePage } from './PhonePage'
 
 /** A new topic's title when nothing was typed: when it was started, e.g. "New topic, Thursday 20:39". */
@@ -363,12 +363,6 @@ function PinnedToMe() {
 }
 
 /** One of the looks, in the left pane's menu: its name, then a chip per choice. */
-/** Phone view's choices: the app in a phone's screen on a laptop, for this session only (`phone.ts`). */
-const PHONE_VIEW = [
-  { id: 'off', name: 'Off' },
-  { id: 'on', name: 'On' },
-] as const
-
 function Choices<T extends string>({ label, options, value, set }: { label: string; options: readonly { id: T; name: string }[]; value: T; set: (v: T) => void }) {
   return (
     <div className="side-choices">
@@ -396,7 +390,6 @@ function MenuOptions({ close, onSignOut, onCloseSource, pages }: { close: () => 
   const source = useAtomValue(sourceAtom)
   const egdb = useEgdb()
   const can = useUndo()
-  const phoneView = usePhoneView()
   const then = (fn: () => void) => () => {
     close()
     fn()
@@ -428,17 +421,6 @@ function MenuOptions({ close, onSignOut, onCloseSource, pages }: { close: () => 
       <Choices label="Serif" options={SERIFS} value={look.serif} set={(serif) => setLook({ ...look, serif })} />
       <DropdownSeparator />
       <Choices label="Next opens" options={NEXT_ORDERS} value={nextOrder} set={setNextOrder} />
-      {phoneView.offered && (
-        <Choices
-          label="Phone view"
-          options={PHONE_VIEW}
-          value={phoneView.on ? 'on' : 'off'}
-          set={(v) => {
-            close()
-            setPhoneView(v === 'on')
-          }}
-        />
-      )}
     </>
   )
 }
