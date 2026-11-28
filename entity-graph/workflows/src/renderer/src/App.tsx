@@ -17,6 +17,7 @@ import { ItemMenu, useItemMenu } from './ItemMenu'
 import { ItemInfoView } from './ItemInfoView'
 import { ItemPicker } from './ItemPicker'
 import { ActContext, ItemsList } from './ItemsList'
+import { INBOX_SECTIONS } from './sections'
 import { Composer } from './Composer'
 import { ItemRefContext, Markdown } from './components/ui/Markdown'
 import { GuideDoc } from './GuideDoc'
@@ -578,6 +579,7 @@ function ItemsMain({ mobile }: { mobile: boolean }) {
             <ItemsList
               items={w.overview.items}
               recent={{ ...w.recent, who: [e.id] }}
+              sections={INBOX_SECTIONS}
               onOpen={home ? openFromItems : openItem}
               onEscape={home && w.views.length > 0 ? w.back : undefined}
               onTab={home ? (title) => w.act(async () => openFromItems(await api().create(title || newTopicTitle(), null))) : undefined}

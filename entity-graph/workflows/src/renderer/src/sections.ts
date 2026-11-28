@@ -6,6 +6,8 @@ import type { Item, Overview } from '../../shared/types'
  */
 export type SectionId = 'assigned' | 'owned' | 'pinned' | 'unassigned' | 'everything' | 'history'
 export const FINDER_SECTIONS: SectionId[] = ['history', 'assigned', 'owned', 'pinned', 'unassigned', 'everything']
+/** An inbox (an Assignments view): the finder's, without History at the top. */
+export const INBOX_SECTIONS: SectionId[] = FINDER_SECTIONS.filter((s) => s !== 'history')
 
 export interface Section {
   label: string
