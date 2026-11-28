@@ -736,3 +736,12 @@ button[data-ui].debug-fix { margin-left: 10px; padding: 2px 8px; font-size: 12px
 .slack-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .slack-head h2 { margin-bottom: 0; }
 .slack-head button .icon { width: 13px; height: 13px; vertical-align: -2px; }
+
+/* ---- Phone view (the app's menu, phone.ts): the app on a laptop, in a phone's screen, laid out as on a phone. ---- */
+.phone-view { height: 100vh; display: flex; align-items: center; justify-content: center; background: var(--line); overflow: auto; }
+/* A transform makes the frame the box that fixed things (the menu, the side sheet) are placed in. */
+.phone-frame { position: relative; flex: none; width: 390px; height: min(844px, calc(100vh - 32px)); overflow: hidden; border-radius: 28px; box-shadow: 0 0 0 10px #111, 0 12px 40px rgb(0 0 0 / 0.35); background: var(--panel); transform: translateZ(0); }
+.phone-frame .app.mobile, .phone-frame .app.mobile .main, .phone-frame .sign-in { height: 100%; }
+html[data-theme='demo'] .phone-frame .app.mobile .main { height: calc(100% - 12px); }
+.phone-frame .app-menu.mobile .app-menu-list { max-height: calc(100% - 80px); }
+.phone-frame .menu-status { max-width: 190px; }

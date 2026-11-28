@@ -52,8 +52,57 @@ const NARROW = '(max-width: 640px)'
 const INSTALLED = '(display-mode: standalone)'
 const isMobile = () => matchMedia(NARROW).matches || matchMedia(INSTALLED).matches
 
-/** Whether to lay the views out for a phone: a narrow screen, or the app installed as a PWA. Asked once, at the top. */
+// Phone view, on a laptop, for trying the phone's layout: the app drawn in a phone's screen. Kept in session storage
+// only, so it lasts a reload and is gone when the app restarts.
+const PHONE_VIEW_KEY = 'workflows:phoneView'
+const phoneViewListeners = new Set<() => void>()
+let phoneView = (() => {
+  try {
+    return sessionStorage.getItem(PHONE_VIEW_KEY) === '1'
+  } catch {
+    return false
+  }
+})()
+export function setPhoneView(on: boolean): void {
+  phoneView = on
+  try {
+    if (on) sessionStorage.setItem(PHONE_VIEW_KEY, '1')
+    else sessionStorage.removeItem(PHONE_VIEW_KEY)
+  } catch {
+    /* no session storage: it lasts until the page reloads */
+  }
+  for (const fn of phoneViewListeners) fn()
+}
+
+/** Phone view: `on` when it is chosen, and `offered` where the screen is not a phone's already. */
+export function usePhoneView(): { on: boolean; offered: boolean } {
+  const [on, setOn] = useState(phoneView)
+  const [natural, setNatural] = useState(isMobile)
+  useEffect(() => {
+    const update = () => setOn(phoneView)
+    phoneViewListeners.add(update)
+    const queries = [matchMedia(NARROW), matchMedia(INSTALLED)]
+    const media = () => setNatural(isMobile())
+    for (const q of queries) q.addEventListener('change', media)
+    return () => {
+      phoneViewListeners.delete(update)
+      queries.forEach((q) => q.removeEventListener('change', media))
+    }
+  }, [])
+  return { on: on && !natural, offered: !natural }
+}
+
+/**
+ * Whether to lay the views out for a phone: a narrow screen, the app installed as a PWA, or Phone view chosen. Asked
+ * once, at the top.
+ */
 export function useMobile(): boolean {
+  const view = usePhoneView()
+  const natural = useNaturalMobile()
+  return natural || view.on
+}
+
+function useNaturalMobile(): boolean {
   const [mobile, setMobile] = useState(isMobile)
   // The app is as tall as what can be seen (`--seen`): above a phone's keyboard while it is up, so the input at the
   // bottom grows up from it, not down under it; and the page is never scrolled away from its top.

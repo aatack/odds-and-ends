@@ -51,7 +51,7 @@ import { BotView } from './BotView'
 import { Bot, SquareCode, User as UserIcon } from 'lucide-react'
 import { everyone, nameOf, sourceAtom, userAtom, type Someone } from './people'
 import { begin, cameByLink, Start } from './Start'
-import { inBrowser, REFUSED_EVENT, useMobile } from './phone'
+import { inBrowser, REFUSED_EVENT, setPhoneView, useMobile, usePhoneView } from './phone'
 import { PhonePage } from './PhonePage'
 
 /** A new topic's title when nothing was typed: when it was started, e.g. "New topic, Thursday 20:39". */
@@ -90,30 +90,42 @@ export function Root() {
   }, [])
   // Whether the views are laid out for a phone: decided here, once, and passed down.
   const mobile = useMobile()
-  if (!open || !user || !source)
-    return (
-      <Start
-        kept={{ user: user ?? undefined, source: source ?? undefined }}
-        onBegin={(s) => {
-          // Signing in starts on your inbox (an empty stack); another source also forgets what was viewed.
-          setViews([])
-          setForwards([])
-          if (s.source !== source) setViewed([])
-          setUser(s.user)
-          setSource(s.source)
-          setOpen(`${s.source}\n${s.user}`)
-        }}
-      />
-    )
-  return <WithEgdb key={open} user={user}><App mobile={mobile} onSignOut={() => {
-    api().setUser(null)
-    setUser(null)
-    setOpen(null)
-  }} onCloseSource={() => {
-    void api().closeSource()
-    setSource(null)
-    setOpen(null)
-  }} /></WithEgdb>
+  const phoneView = usePhoneView()
+  const app = rootView()
+  // Phone view (the app's menu): the app drawn in a phone's screen, in the middle of the window.
+  return phoneView.on ? (
+    <div className="phone-view">
+      <div className="phone-frame">{app}</div>
+    </div>
+  ) : (
+    app
+  )
+  function rootView() {
+    if (!open || !user || !source)
+      return (
+        <Start
+          kept={{ user: user ?? undefined, source: source ?? undefined }}
+          onBegin={(s) => {
+            // Signing in starts on your inbox (an empty stack); another source also forgets what was viewed.
+            setViews([])
+            setForwards([])
+            if (s.source !== source) setViewed([])
+            setUser(s.user)
+            setSource(s.source)
+            setOpen(`${s.source}\n${s.user}`)
+          }}
+        />
+      )
+    return <WithEgdb key={open} user={user}><App mobile={mobile} onSignOut={() => {
+      api().setUser(null)
+      setUser(null)
+      setOpen(null)
+    }} onCloseSource={() => {
+      void api().closeSource()
+      setSource(null)
+      setOpen(null)
+    }} /></WithEgdb>
+  }
 }
 
 /** egdb-client's cache and hooks (egdb.ts) for everything in the app, as `user`, following the change feed while open. */
@@ -351,6 +363,12 @@ function PinnedToMe() {
 }
 
 /** One of the looks, in the left pane's menu: its name, then a chip per choice. */
+/** Phone view's choices: the app in a phone's screen on a laptop, for this session only (`phone.ts`). */
+const PHONE_VIEW = [
+  { id: 'off', name: 'Off' },
+  { id: 'on', name: 'On' },
+] as const
+
 function Choices<T extends string>({ label, options, value, set }: { label: string; options: readonly { id: T; name: string }[]; value: T; set: (v: T) => void }) {
   return (
     <div className="side-choices">
@@ -378,6 +396,7 @@ function MenuOptions({ close, onSignOut, onCloseSource, pages }: { close: () => 
   const source = useAtomValue(sourceAtom)
   const egdb = useEgdb()
   const can = useUndo()
+  const phoneView = usePhoneView()
   const then = (fn: () => void) => () => {
     close()
     fn()
@@ -409,6 +428,17 @@ function MenuOptions({ close, onSignOut, onCloseSource, pages }: { close: () => 
       <Choices label="Serif" options={SERIFS} value={look.serif} set={(serif) => setLook({ ...look, serif })} />
       <DropdownSeparator />
       <Choices label="Next opens" options={NEXT_ORDERS} value={nextOrder} set={setNextOrder} />
+      {phoneView.offered && (
+        <Choices
+          label="Phone view"
+          options={PHONE_VIEW}
+          value={phoneView.on ? 'on' : 'off'}
+          set={(v) => {
+            close()
+            setPhoneView(v === 'on')
+          }}
+        />
+      )}
     </>
   )
 }
