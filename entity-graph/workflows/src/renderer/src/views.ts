@@ -58,7 +58,12 @@ export const searchFocusAtom = atom(0)
  * The right-click menu on an item, while it is open: where, and for which item; and, if what was pressed can be edited
  * where it is (a comment in a chat, a note in a tree), how to start editing it there (the menu's Edit).
  */
-export const menuAtom = atom<{ x: number; y: number; id: string; edit?: () => void } | null>(null)
+/**
+ * The item menu, open at a point on an item. `edit`: its Edit, where it was pressed. `move`: Move to and Put in it, where
+ * a tree can pick the other end (the notes view): `into` true moves the item into what is picked next, false puts what
+ * is picked next into it.
+ */
+export const menuAtom = atom<{ x: number; y: number; id: string; edit?: () => void; move?: (into: boolean) => void } | null>(null)
 
 /** The task whose title is being renamed in its view's header, as the item menu's Rename asks. */
 export const renameAtom = atom<string | null>(null)

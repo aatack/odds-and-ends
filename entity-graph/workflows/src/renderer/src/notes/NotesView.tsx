@@ -291,7 +291,12 @@ export function NotesView(props: { info: ItemInfo; tasks: Item[]; recent: Recent
           }}
           onClick={() => select(r.path)}
           onDoubleClick={() => r.info.type !== 'topic' && r.id !== root && onOpen(r.id)}
-          {...menu(r.id, () => startEdit(r))}
+          {...menu(r.id, () => startEdit(r), (into) => {
+            // As `x` (or `Shift+R`) and `r` on the row: it is selected, and the next row picked is the other end.
+            select(r.path)
+            const label = textOf(r.info)
+            setPicking(!into ? { kind: 'link', subject: r.id, label } : r.path.length > 1 ? { kind: 'move', subject: r.id, label } : { kind: 'link', reverse: true, subject: r.id, label })
+          })}
         >
           <span
             className="note-mark"

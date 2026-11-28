@@ -629,7 +629,11 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
   links: **Pin to**, **Assign to**, **Set owner**, each pressed opening Choose… (the picker, a multiselect but for the
   owner) and on hover offering a few suggestions (for pins, the item on screen and what was viewed lately; for people,
   you, whoever things went to lately, the bots), Choose…, and under Unlink the links it has, each taken off when
-  pressed. Last, what can be done to it (`itemActions.ts`: Drop, for anything; its
+  pressed. Then **Move to** and **Put in it**, the notes tree's `x` (or `Shift+R`) and `r`: in a tree
+  (`useItemMenu(id, edit, move)`) they start the same pick there, the next row picked being the other end; elsewhere
+  Move to offers the item on screen and what was viewed lately, Choose… (the picker), and where it sits now (pressed,
+  it is taken out), and Put in it opens the picker. A move keeps the link the item sits by (in a chat it stays a
+  comment, in a tree a note; in none, a note); Put in it puts what is picked in its notes. Last, what can be done to it (`itemActions.ts`: Drop, for anything; its
   type's own, `TYPE_ACTIONS`, none yet). The right pane
   draws the same list as buttons (on a phone, the header's ⋯ menu), so they never differ. The keys work it as
   Windows' do (`menuKey`): each option underlines its access key (`mnemonics.ts`: the first letter of its label no
