@@ -112,7 +112,7 @@ export const bot: ItemType = {
     folder: z.string().optional().describe('Its working folder; its own, under the app\'s, if left out.'),
     session_id: z.string().optional().describe("Its Claude session, set by the app once it first runs. Don't set it."),
   },
-  data: '{ cancelled: true }, once deleted',
+  data: 'none',
   ...KINDS.bot,
 }
 
@@ -125,7 +125,7 @@ export const user: ItemType = {
     username: z.string().optional().describe('Their username: the id of this item.'),
     name: z.string().optional().describe('What they are called, if not their username.'),
   },
-  data: '{ cancelled: true }, once removed',
+  data: 'none',
   ...KINDS.user,
 }
 

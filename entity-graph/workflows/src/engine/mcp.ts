@@ -83,7 +83,7 @@ export function catalog(engine: Engine): Catalog {
       inputSchema: objectSchema(a.input),
       unsafe: a.unsafe,
     })),
-    types: engine.itemTypes.map((t) => ({ type: t.type, description: t.description, params: objectSchema(t.params), data: t.data, blocking: t.blocking })),
+    types: engine.itemTypes.map((t) => ({ type: t.type, description: t.description, params: objectSchema(t.params), data: t.data })),
     presets: engine.presets.map(({ id, name, hint, icon, whenEmpty }) => ({ id, name, hint, icon, whenEmpty })),
   }
 }

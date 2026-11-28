@@ -145,7 +145,6 @@ for (const t of context.topics) {
 }
 return { assign: out }`
 const out = (...updates: BotUpdate[]): BotOutput => ({ updates })
-const blockers = (id: string) => item(id).blockers.map((b) => b.type)
 const last = (id: string, type: string) => engine.children(id).filter((e) => e.type === type).at(-1)!
 
 // The types there are; those from before are gone.
@@ -210,7 +209,6 @@ assert.deepEqual(item(id).assignees, [threepio], 'handing it to the bot took it 
 assert.deepEqual(engine.assignedTo(threepio), [id], "the bot's items: its assigned_to links, followed backwards")
 await settle()
 assert.deepEqual(posted, ['Thanks!'], 'the bot ran the unsafe tool itself')
-assert.deepEqual(blockers(id), [])
 assert.deepEqual(item(id).assignees, ['human'], 'a run that hands nothing on gives the item back to its owner')
 assert.ok(item(id).withYou)
 assert.equal(last(id, 'topic').params.text, 'Posted a reply.')
@@ -239,7 +237,6 @@ await toBot(id, 'Wait for CI')
 await settle()
 const ci = engine.holder('CI')!
 assert.deepEqual(item(id).assignees, [ci], 'the script has the task now, and the bot has let go of it')
-assert.deepEqual(blockers(id), [], 'a script never blocks the task it sits in')
 assert.equal(item(id).withYou, false)
 behaviours.push(async ({ prompt }) => {
   assert.match(prompt, /CI passed/)
@@ -272,7 +269,6 @@ behaviours.push(async ({ prompt }) => {
 })
 await toBot(parent, 'Split it')
 await settle()
-assert.deepEqual(blockers(parent), [], 'a task in another is no dependency of it')
 assert.ok(item(parent).withYou, 'so the parent went back to its owner')
 clock += CYCLE_MINUTES * MINUTE
 await settle()
@@ -939,7 +935,6 @@ await engine.drop(bad)
     return { state: n, assign: context.topics.map((t) => ({ item: t.id, to: ['human'] })), done: true }` } }])
   await engine.assign(a, watch, true)
   await engine.assign(b, watch, true)
-  assert.deepEqual(blockers(a), [], 'it blocks nothing')
   // Given in the same millisecond: egdb's order says which came first, once it has them.
   await engine.db.flush()
   clock += 1

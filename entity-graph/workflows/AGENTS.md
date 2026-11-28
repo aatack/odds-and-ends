@@ -19,7 +19,8 @@ fb114a46 "Remove closed restrictions" and bde479d1 "Tidy up unused scripts").
   who owns it (its `owns` link in) and who has it (its `assignees` links out). Everything that asks "is this live?"
   asks one of those directly: the lists and search show what someone owns or has (`LISTED`); a bot runs only while
   someone owns it, a script only while reached along `owns` from the person signed in (`runnableScripts`); a topic is a
-  task card while someone owns or has it (`isTask`).
+  task card while someone owns it (`isTask`; who has it is to action it now, and says nothing of whether it is a task:
+  decided in topic 362e474f "Check the docs match the new task model").
 - **No value means open or closed.** `open` is only a checkbox in a tree of notes (on any type); an older build's
   `resolved`, `resolved_at` and `cancelled` mean nothing. Never add a `closed`/`done`/`ended`/`deleted` flag, field,
   check or helper, and never filter on a value to decide whether an item counts.
@@ -275,11 +276,11 @@ shrink.
   links. A **topic** is the one type people write (a comment, a task, a note: the old `task` and `note`): `text` (its
   first line its title), `open` (only its checkbox in a tree of notes: true unticked, false ticked, absent none; no
   status), `section`, and `display` (which view it opens on: see **Views** under UI). Its comments are its history; its notes a tree of topics. A topic is a
-  **task** while someone owns it (who is to see it through) or has it (who is to action it now) (`isTask` in
-  `shared/views.ts`); dropping it takes both off and writes nothing else. Unticked notes mark what still needs working
-  on. **Blockers** (bots, people) count while someone owns or has them, though none blocks a topic in practice now (a script never does; bots and people
-  sit in no item): to wait, a topic is given to a script. Topics don't depend on, or attach to, each other: a task in another is
-  a card in its chat, and blocks nothing. There are nine types: `topic`, `script`, `link`, `github_pr`, `file`, `slack_message`,
+  **task** while someone owns it (who is to see it through: `isTask` in `shared/views.ts`); whoever has it (its
+  assignees) is to action it now. Dropping it takes both off and writes nothing else. Unticked notes mark what still
+  needs working on. Speak of owners and assignees only: there are no blockers. To wait, a topic is assigned to a
+  script (or a bot or person). Topics don't depend on, or attach to, each other: a task in another is a card in its
+  chat. There are nine types: `topic`, `script`, `link`, `github_pr`, `file`, `slack_message`,
   `slack_channel`, `bot` and `user` (a person). An older build's `widget`, `process`, `search` and `approval` items are left out on load.
 - **Inferred types** (`shared/infer.ts`): what an item looks like from its id and values (a Slack link a Slack
   message or channel, a GitHub PR link a `github_pr`, any other URL a `link`; values only one type has, that type).
@@ -293,7 +294,7 @@ shrink.
   nobody owns it; the window's `create` gives it to its maker), so comments and notes are nobody's. The owner is
   whoever made or gave it if a person, else the owner of what it is in, else the owner of the bot that made it (the
   `set_owner` tool changes it). Who made an item, and when, is who set its `type` value; a move changes neither. It
-  is a person's turn when they have it and nothing blocks it.
+  is a person's turn when they have it (`withYou`).
 - A **bot** is an item of its own (a `bot` item, in no item, its settings in its params): a name,
   instructions, a provider and model (opus by default), a `cycle_minutes` (30), and a folder and
   Claude session of its own, which last. Its comments are its own chat; writing there assigns the bot item to the bot.
@@ -363,7 +364,7 @@ merging, sending, deploying and deleting, in any integration.
 An item sits in at most one topic (its `comments` or `notes` link: `parent_id`, `via`). Anything can also be **pinned** to any item: a `pins` link
 from it, saying the pinned item is useful in actioning it (a subtask, a pull request, a preview link, a file). Followed
 backwards, pins say where an item is referenced. `ItemInfo.pins` / `pinnedIn` list the ids; `ItemInfoDetail.pins` /
-`pinnedIn` the items. Pinning moves nothing and counts for nothing else (blockers, runs, dropping).
+`pinnedIn` the items. Pinning moves nothing and counts for nothing else (runs, dropping).
 
 - **Made**: the `pin` tool (`link_items`, its old name, still answers; `unpin: true` takes them off), `pin: true` on an
   item in `add_items`, a task as it is made in another's comments (pinned to it), a person's right-click: *Pin to
@@ -459,7 +460,7 @@ setup alone.
 
 ```
 src/engine     everything but the window; plain Node, so the tests drive it headlessly
-  engine.ts      topics, their items and blockers, assignments and owners, what bots and scripts run on, the loop
+  engine.ts      topics and their items, assignments and owners, what bots and scripts run on, the loop
   store.ts       the store, in memory; every change goes on as egdb ops; older items read as topics
   egdb.ts        the store's home: writing to egdb, reading it back (and an older build's links in), running egdb-server
   itemTypes.ts   the item types
@@ -589,12 +590,11 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
 - **Ctrl+F finds in the view.** On the items view it is the search line; over a chat it opens `FindLine`, and the
   chat keeps only the items whose *displayed* text (`shows`, markdown stripped) has the phrase, marked in yellow
   (`Markdown`'s `highlight`). The phrase (`findAtom`) belongs to the view and is cleared when the view changes.
-- **A task is a card** (`TaskCard`, for a topic `isTask` says is one: someone owns or has it): its first line, with
-  a pending ring. Clicking it opens it. Once nobody owns or has it, it shows as its words, as a comment does.
+- **A task is a card** (`TaskCard`, for a topic `isTask` says is one: someone owns it): its first line, with
+  a pending ring. Clicking it opens it. Once nobody owns it, it shows as its words, as a comment does.
 - **A topic's chat is its comments** (`Chat`: its `comments` links, in the order they were added), each as its
-  card: a comment (or a topic nobody owns or has) its words; a task its `TaskCard`; a script (`ScriptCard`) its name, what it does, how it stands, and a play button;
-  There is no separate blockers panel. Agents are told that what should show
-  in the chat must be an item in the topic.
+  card: a comment (or a topic nobody owns) its words; a task its `TaskCard`; a script (`ScriptCard`) its name, what it does, how it stands, and a play button;
+  Agents are told that what should show in the chat must be an item in the topic.
 - **The app never moves on by itself.** Whatever the human does to the topic on screen (sends, drops,
   hands on) leaves it on screen; they press Next (or Ctrl+Enter) when they are ready; Ctrl+Shift+Enter drops the item
   on screen, then is Next. Both are caught in the capture phase (App.tsx), before a text box's own Enter. Moving on automatically when a topic
@@ -602,7 +602,7 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
 - **A view's title opens its item's menu** when right-clicked: Open, Debug, Rename (for the topic on
   screen: its first line becomes a text box, `renameAtom`) and its actions. `[id]()` references in text (topics, bots,
   people) have the same menu on right-click.
-- **The Types page** (`TypesPage`) lists every item type: what it is for, whether it blocks, its fields (the
+- **The Types page** (`TypesPage`) lists every item type: what it is for, its fields (the
   Fields button: its params' schema and its data), its actions (the app's own, in `itemActions.ts`), and
   the **scripts it owns** (`typeScripts`), as cards that open them; **New script** makes one owned by the type. Every
   item of the type offers those scripts in its right pane. Bots add them as any script (`set_owner` to the type).

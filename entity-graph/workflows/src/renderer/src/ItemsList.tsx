@@ -6,7 +6,7 @@ import type { Item } from '../../shared/types'
 import { Elapsed } from './time'
 import { useItemMenu } from './ItemMenu'
 import { ItemPicker } from './ItemPicker'
-import { ItemIcon, waitingOn } from './icons'
+import { ItemIcon } from './icons'
 import { FINDER_SECTIONS, SECTIONS, type Recent, type SectionId } from './sections'
 import { api } from './useWorkflows'
 import { everyone } from './people'
@@ -14,18 +14,6 @@ import { OverviewContext } from './status'
 import { useFinderItems, useItemsOf } from './state/items'
 import { Marked } from './components/ui/Marked'
 import { searchFocusAtom, viewsAtom } from './views'
-
-/**
- * What a row says beside its icon: only what the icon can't. What a script
- * waits for; for a bot, a child task, or your turn
- * alone, nothing.
- */
-function detail(i: Item): string {
-  if (i.withYou) return ''
-  const b = waitingOn(i)
-  if (b?.type === 'script' && b.params.description) return b.summary
-  return ''
-}
 
 /** A line of the finder: an item in a section, a bot, or the "n more" a section ends with when it has more than it shows. */
 /** A bot or person a finder offers: `status` is what its row says (by default, the finder's verb). */
@@ -279,7 +267,6 @@ export function ItemsList(props: {
               <div key={line.key} className={`row ${selected}`} onClick={() => onOpen(i.id)} onMouseMove={hover} {...menu(i.id)}>
                 {line.chosen ? <Check className="icon" /> : <ItemIcon item={i} />}
                 <span className="row-title"><Marked text={i.title} phrase={text} /></span>
-                <span className="muted row-status">{detail(i)}</span>
                 <span className="muted row-age"><Elapsed from={i.since} /></span>
               </div>
             )

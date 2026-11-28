@@ -152,8 +152,8 @@ export interface EngineOptions {
 
 /**
  * The whole system, short of the processes: one tree of items (tasks, bots and
- * people among them), who has what, the bots' wakes, and the loop that checks
- * the blockers. Every change goes through here, and emits `change`. The history
+ * people among them), who has what, the bots' wakes, and the loop that runs
+ * what is due. Every change goes through here, and emits `change`. The history
  * is egdb's: every write says who made it and when.
  */
 export class Engine extends EventEmitter {
@@ -236,8 +236,6 @@ export class Engine extends EventEmitter {
     return this.itemTypes.find((t) => t.type === name) ?? null
   }
 
-  /** Whether items of a type are blockers: for the loader. */
-  blocking = (type: string): boolean => Boolean(this.typeOrNull(type)?.blocking)
 
   /** Runs `fn` after everything already queued for this item: one change to an item at a time. */
   private serial<T>(itemId: string, fn: () => Promise<T>): Promise<T> {
@@ -357,12 +355,10 @@ export class Engine extends EventEmitter {
     return this.infoIn(this.cached(), id)
   }
 
-  /** The comments in an item (its chat), oldest first; only the blockers among them someone owns or has, with `open`. From egdb's cache. */
-  children(itemId: string, open = false): ItemInfo[] {
+  /** The comments in an item (its chat), oldest first. From egdb's cache. */
+  children(itemId: string): ItemInfo[] {
     const view = this.cached()
-    return others(view, itemId, ['comments', 'outbound'])
-      .flatMap((k) => this.infoIn(view, k) ?? [])
-      .filter((i) => !open || ((!!i.owner || !!i.assignees?.length) && this.blocking(i.type)))
+    return others(view, itemId, ['comments', 'outbound']).flatMap((k) => this.infoIn(view, k) ?? [])
   }
 
   /** The notes in an item (its tree's first level), oldest first. From egdb's cache. */
@@ -523,7 +519,7 @@ export class Engine extends EventEmitter {
   }
 
   /**
-   * What needs `viewer` next, of the open tasks assigned to them that nothing blocks: the one most
+   * What needs `viewer` next, of the tasks assigned to them: the one most
    * recently touched, so the few in hand get closed out before the rest come round. Those in `later` (what the window
    * says was viewed lately) go after all the rest. Those in `viewed` (when each was viewed lately) are passed over too,
    * unless someone else has changed it (or what sits in it) since.
@@ -1164,14 +1160,12 @@ export class Engine extends EventEmitter {
   }
 
   /**
-   * After a run: a task the bot still has goes back to its owner, unless the run changed who has it, or it is waiting
-   * on something the bot added that is not a person (it wakes again for that), or something new came in while it ran.
+   * After a run: a task the bot still has goes back to its owner, unless the run changed who has it, or something new
+   * came in while it ran.
    */
   private settle(itemId: string, run: Run): void {
     const agentId = run.agentId
     if (!this.assignees(itemId).includes(agentId) || run.assigned.has(itemId)) return
-    const { blockers } = this.must(itemId)
-    if (blockers.some((b) => b.createdBy === `bot:${agentId}`)) return
     // A person wrote in it while it ran: the run did not see that, so the bot keeps it, and is due on it again.
     if (this.heardFrom(itemId, run.mark)) return void this.setMark(agentId, itemId, { ...run.mark, again: true })
     this.handBack(itemId, agentId, run.id)
@@ -1625,7 +1619,7 @@ export class Engine extends EventEmitter {
 
   // ---- the loop ----
 
-  /** One turn of the central loop: every blocker check that is due. */
+  /** One turn of the central loop: every script that is due. */
   async tick(): Promise<void> {
     await this.checkDue()
   }

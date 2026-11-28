@@ -32,19 +32,15 @@ export const TYPE_NAME: Record<ItemKind, string> = {
   user: 'Person',
 }
 
-/** The blocker an open item that is not the human's turn is shown as waiting on: its first; null when only someone has it. */
-export const waitingOn = (item: Item): ItemInfo | null => item.blockers[0] ?? null
-
 /** Whether a bot has the item: one of `bots` is among who has it (a script having it is not a bot). */
 export const withBot = (item: Item, bots: { id: string }[]): boolean => item.assignees.some((a) => bots.some((b) => b.id === a))
 
-/** What an item waits on: a bot while one is on it, else its blocker (`waitingOn`), else the bot that has it; the human; with nobody, its type. */
+/** Who an item is with: you, a bot (one on it, or someone else has it), or with nobody, its type. */
 export function ItemIcon({ item }: { item: Item }) {
   if (item.withYou) return <User className="icon" aria-label="You" />
-  const waiting = waitingOn(item)
-  if (item.bot || (!waiting && item.assignees.length)) return <Bot className="icon" aria-label={item.bot ? 'A bot is on it' : 'With a bot'} />
-  // Otherwise what it waits on; nobody has it, what it is.
-  const [Icon, name] = typeIcon(waiting?.type ?? item.type)
+  if (item.bot || item.assignees.length) return <Bot className="icon" aria-label={item.bot ? 'A bot is on it' : 'With a bot'} />
+  // Nobody has it: what it is.
+  const [Icon, name] = typeIcon(item.type)
   return <Icon className="icon" aria-label={name} />
 }
 
@@ -71,7 +67,7 @@ function whoIcon(by: string): [LucideIcon, string] {
 
 /**
  * The one icon for an item, wherever it is drawn: a topic that is no task (a comment, a note: `isTask`) is whoever said
- * (or ran) it; anything else is its type. The chat's pictures, the blocker rows and the view header all use this.
+ * (or ran) it; anything else is its type. The chat's pictures and the view header use this.
  */
 export function itemInfoIcon(e: { type: ItemKind; createdBy: string; owner?: string | null; assignees?: string[] }): [LucideIcon, string] {
   return e.type === 'topic' && !isTask(e) ? whoIcon(e.createdBy) : typeIcon(e.type)

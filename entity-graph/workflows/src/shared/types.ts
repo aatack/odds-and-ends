@@ -5,9 +5,8 @@ import type { Op } from 'egdb-client'
 
 /**
  * Everything is an item, topics included. An item may sit in another (its
- * parent): a topic, a bot or a script. Most resolve as they are added (a
- * topic); the rest are **blockers** (a script, a bot, a person), which stay
- * open while they last.
+ * parent): a topic, a bot or a script. How it stands is only who owns it and
+ * who has it.
  */
 export type ItemKind = 'topic' | 'script' | 'link' | 'github_pr' | 'slack_message' | 'slack_channel' | 'file' | 'bot' | 'user'
 
@@ -57,19 +56,17 @@ export interface ItemInfo {
   createdBy: string
   createdAt: number
 
-  /** An older build's: ended without happening. Never written now. */
-  cancelled: boolean
-  /** What an older build's blocker ended with, as its type's data says (a script's logs); else null. */
+  /** What an older build's script run ended with, as its type's data says (a script's logs); else null. */
   data: Record<string, unknown> | null
 
   /** Who made it: createdBy. The chat puts the human's on the right. */
   actor: string
-  /** One line saying what it is, from its type's `describe`: a blocker's row while open, and how prompts name it. */
+  /** One line saying what it is, from its type's `describe`: how rows and prompts name it. */
   summary: string
-  /** What it says in the chat, from its type's `said`; null for a blocker that never ended, or when it says nothing. */
+  /** What it says in the chat, from its type's `said`; null when it says nothing. */
   message: string | null
 
-  /** For the blockers the loop checks: when next, and what went wrong last. */
+  /** For a script: when it is next due, and what went wrong last. */
   nextCheckAt: number | null
   lastError: string | null
   /** How many times it has been checked (a script, run) since the app started. */
@@ -96,14 +93,12 @@ export interface Item {
   open: boolean | null
   /** Who owns it: who it goes back to when a bot lets go of it. */
   owner: string | null
-  /** Its open children, oldest first. */
-  blockers: ItemInfo[]
   /**
    * Who it is assigned to: people (their usernames) and bots (their ids), the earliest assigned first. These are
    * `assignees` links from the item, not items in it.
    */
   assignees: string[]
-  /** Assigned to the person looking, not done, and blocked by nothing: it is their turn. */
+  /** Assigned to the person looking: it is their turn. */
   withYou: boolean
   /** The bot running on it now, if one is. Held in memory only. */
   bot: string | null
@@ -271,7 +266,6 @@ export interface ItemTypeInfo {
   description: string
   params: ObjectSchema
   data: string
-  blocking: boolean
 }
 
 /** A way to send from the chat input: what the typed text becomes. */
@@ -402,7 +396,7 @@ export interface WorkflowsAPI {
   /** Sends from the chat input: `text` through a preset. */
   /** With `commentId` (a UUID the app chose), what it adds has that id; sent already, nothing happens again. */
   send: (id: string, preset: string, text: string, commentId?: string) => Promise<void>
-  /** Ends a blocker without it happening. */
+  /** The old name for `drop`: takes its owner and every assignee off. */
   cancel: (itemId: string) => Promise<void>
   /** Runs an open script that has no schedule, once. */
   /** Runs a script now: on `item` (left out, the first topic it holds), with `focus` the item on screen. */

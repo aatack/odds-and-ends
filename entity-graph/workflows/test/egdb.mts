@@ -110,7 +110,7 @@ const file = join(dir, 'round-trip.egdb')
   const again = await open(file)
   const engine2 = new Engine({ db: again.sink, now, dataDir: dir })
   const after = { items: engine2.listed(), overview: await engine2.overview(), detail: engine2.detail(id)!, bot: engine2.agent(bot)! }
-  const listed = (items: typeof before.items) => items.map((i) => [i.id, i.title, i.owner, i.assignees, i.blockers.map((b) => b.type)]).sort((a, b) => String(a[0]).localeCompare(String(b[0])))
+  const listed = (items: typeof before.items) => items.map((i) => [i.id, i.title, i.owner, i.assignees]).sort((a, b) => String(a[0]).localeCompare(String(b[0])))
   assert.deepEqual(listed(after.items), listed(before.items))
   assert.deepEqual(after.overview.bots.map((b) => [b.id, b.name, b.instructions, b.model, b.cycleMinutes, b.sessionId]),
     before.overview.bots.map((b) => [b.id, b.name, b.instructions, b.model, b.cycleMinutes, b.sessionId]))

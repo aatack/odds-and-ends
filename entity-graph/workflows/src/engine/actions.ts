@@ -93,13 +93,12 @@ export const itemActions: Action[] = [
     name: 'item_types',
     unsafe: false,
     description:
-      'Every kind of item: what it is for, whether it blocks, the params it takes (as JSON Schema), and what it resolves with.',
+      'Every kind of item: what it is for, the params it takes (as JSON Schema), and what it resolves with.',
     input: {},
     run: async (_a, { engine }) =>
       engine.itemTypes.map((t) => ({
         type: t.type,
         description: t.description,
-        blocking: t.blocking,
         params: objectSchema(t.params),
         resolvesWith: t.data,
       })),
@@ -108,7 +107,7 @@ export const itemActions: Action[] = [
     name: 'list_items',
     unsafe: false,
     description:
-      'Every task (a topic someone owns or has) and anything else someone has: who has it and who owns it, whether it is their turn, and what blocks it.',
+      'Everything someone owns or has (a task is a topic someone owns): who has it and who owns it, and whether it is their turn (assigned to them).',
     input: {},
     run: async (_a, { engine }) => {
       return engine.listed().map((i) => ({
@@ -118,7 +117,6 @@ export const itemActions: Action[] = [
         assignees: i.assignees,
         owner: i.owner,
         withYou: i.withYou,
-        blockers: i.blockers.map((b) => ({ id: b.id, type: b.type, summary: b.summary })),
       }))
     },
   },
@@ -126,30 +124,26 @@ export const itemActions: Action[] = [
     name: 'items_waiting_on',
     unsafe: false,
     description:
-      "The items someone owns or has that wait on one thing: a person (by username: their turn, so assigned to them and blocked by nothing), " +
-      '`bot` (assigned to any bot), a bot by its name, or any blocking item type (`script`, `item` for ' +
-      "a child item: see item_types). Each with the blockers that match, longest-waiting first.",
-    input: { on: z.string().describe("A person's username, bot, a bot's name, or a blocking item type.") },
+      "The items assigned to one person, bot or script: a person by username, `bot` (assigned to any bot), or a bot or " +
+      'script by its name or id. Longest-waiting first.',
+    input: { on: z.string().describe("A person's username, `bot`, or a bot's or script's name or id.") },
     run: async (a, { engine }) => {
       const on = String(a.on)
-      const types: string[] = engine.itemTypes.filter((t) => t.blocking).map((t) => t.type)
       const held = on === 'bot' ? null : engine.holder(on)
       const person = held && engine.isUser(held) ? engine.user(held) : null
-      if (on !== 'bot' && !held && !types.includes(on))
-        throw new Error(`Waiting on what? One of: a person (${engine.users().map((u) => u.id).join(', ')}), bot, a bot's name, ${types.join(', ')}.`)
+      if (on !== 'bot' && !held)
+        throw new Error(`Waiting on what? One of: a person (${engine.users().map((u) => u.id).join(', ')}), bot, or a bot's or script's name.`)
       const items = engine.listed(person?.id)
       const waits = (i: (typeof items)[number]) =>
         person ? i.withYou
         : on === 'bot' ? i.assignees.some((x) => engine.info(x)?.type === 'bot')
-        : held ? i.assignees.includes(held)
-        : i.blockers.some((b) => b.type === on)
+        : i.assignees.includes(held!)
       return items.filter(waits).map((i) => ({
         id: i.id,
         title: i.title,
         parentId: i.parentId,
         since: new Date(i.since).toISOString(),
         assignees: i.assignees,
-        blockers: i.blockers.filter((b) => !types.includes(on) || b.type === on).map((b) => ({ id: b.id, type: b.type, summary: b.summary })),
       }))
     },
   },
@@ -295,9 +289,9 @@ export const itemActions: Action[] = [
   {
     name: 'get_children',
     unsafe: false,
-    description: "The items in an item's comments (its chat), oldest first; with notes, those in its notes. With open, only the open blockers: what the item waits on.",
-    input: { item_id: itemId, open: z.boolean().optional(), notes: z.boolean().optional() },
-    run: async (a, { engine }) => (a.notes ? engine.notes(String(a.item_id)) : engine.children(String(a.item_id), Boolean(a.open))),
+    description: "The items in an item's comments (its chat), oldest first; with notes, those in its notes.",
+    input: { item_id: itemId, notes: z.boolean().optional() },
+    run: async (a, { engine }) => (a.notes ? engine.notes(String(a.item_id)) : engine.children(String(a.item_id))),
   },
   {
     name: 'add_items',

@@ -56,9 +56,6 @@ export interface Action {
  * One kind of item: everything that differs from one kind to the next. The
  * rest (who, when) is the same for all; see ItemInfo.
  *
- * A blocker (`blocking`: a script, bot or person) counts while someone owns
- * or has it.
- *
  * To add one: write it in itemTypes.ts, add its name to ItemKind, give it an
  * icon in the renderer's icons.tsx, and a row in docs/items.md.
  */
@@ -70,13 +67,11 @@ export interface ItemType {
   params: z.ZodRawShape
   /** What it ended with, in words, for the docs and the bots (an older build's: never written now). */
   data: string
-  blocking: boolean
   /** One line saying what it is, from its params: its summary, and how a prompt names it. */
   describe: (params: Record<string, unknown>) => string
   /**
-   * What it says in the chat (for a blocker, once an older build ended it; not called when cancelled:
-   * a cancel reads the same for every type). Null to say nothing, as a bot item
-   * does, whose reply is a message item of its own. Left out, it says `describe`.
+   * What it says in the chat. Null to say nothing, as a bot item does, whose
+   * reply is a message item of its own. Left out, it says `describe`.
    */
   said?: (params: Record<string, unknown>, data: Record<string, unknown>) => string | null
   /** Turns one item into those actually added. */

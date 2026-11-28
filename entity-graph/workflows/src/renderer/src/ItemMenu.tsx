@@ -44,7 +44,7 @@ const SUGGESTED = 5
  *   this machine).
  * - **Links**: Pin to, Assign to and Set owner, each with suggestions, Choose… (the picker) and the links it has
  *   now, to take off.
- * - **Its actions** (`itemActions`: Close or Reopen, its type's own, the custom ones), as the right pane has them.
+ * - **Its actions** (`itemActions`: Drop, its type's own, the custom ones), as the right pane has them.
  */
 export function ItemMenu({ act, overview, recent }: { overview: Overview; recent: Recent; act: Act }) {
   const egdb = useEgdb()

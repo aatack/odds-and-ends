@@ -62,15 +62,14 @@ export function infoOf(view: EntityView, id: string): ItemInfo | undefined {
   const made = view.get(id)?.set?.type ?? (place ? view.get(id)?.links[key([place.via, 'inbound'])]?.[0]?.event : null)
   const owner = others(view, id, ['owns', 'inbound'])[0] ?? null
   const assignees = others(view, id, ['assignees', 'outbound'])
-  const cancelled = !topic && x.cancelled === true
   const data = topic ? null : x.data && typeof x.data === 'object' && !Array.isArray(x.data) ? (x.data as Record<string, unknown>) : null
   // A bot is its name (its id, without one).
   const summary = type === 'bot' ? String(params.name ?? id) : kind.describe(params)
-  const message = topic ? summary : kind.blocking && !data && !cancelled ? null : cancelled ? `Cancelled: ${summary}` : kind.said ? kind.said(params, data ?? {}) : summary
+  const message = topic ? summary : kind.said ? kind.said(params, data ?? {}) : summary
   return {
     id, parentId: place?.parent ?? null, via: place?.via ?? null, owner, type, params,
     createdBy: made?.author ?? '', createdAt: made?.timestamp ?? 0,
-    cancelled, data, actor: made?.author ?? '', summary, message,
+    data, actor: made?.author ?? '', summary, message,
     nextCheckAt: null, lastError: null, runs: 0, pins: others(view, id, ['pins', 'outbound']), pinnedIn: others(view, id, ['pins', 'inbound']),
     comments: others(view, id, ['comments', 'outbound']).length, notes: others(view, id, ['notes', 'outbound']).length,
     assignees,
@@ -90,15 +89,12 @@ export function titleOf(info: Pick<ItemInfo, 'id' | 'type' | 'params'>): string 
 export type InfoReader = (id: string) => ItemInfo | undefined | null
 
 /**
- * An item as the lists read it, from egdb's cache: what blocks it (its open blockers' comments), who has it, and when it
- * was last touched. `withYou` for `viewer`; `bot` is the bot running on it now, which only the backend knows.
+ * An item as the lists read it, from egdb's cache: who owns it, who has it, and when it was last touched. `withYou` for `viewer`; `bot` is the bot running on it now, which only the backend knows.
  */
 export function itemOf(view: EntityView, id: string, viewer: string, info: InfoReader = (i) => infoOf(view, i), bot: string | null = null): Item | null {
   const it = info(id)
   if (!it) return null
   const kids = others(view, id, ['comments', 'outbound']).flatMap((k) => info(k) ?? [])
-  // Neither a script nor a topic sits in another as a dependency: a topic waits on something by being assigned to it.
-  const blockers = kids.filter((k) => (!!k.owner || !!k.assignees?.length) && k.type !== 'script' && kindOf(k.type).blocking)
   const given = (view.get(id)?.links[key(['assignees', 'outbound'])] ?? []).map((l) => l.event?.timestamp ?? Number(l.sort ?? 0))
   const touched = Math.max(it.createdAt, ...kids.map((k) => k.createdAt), ...given)
   return {
@@ -108,9 +104,8 @@ export function itemOf(view: EntityView, id: string, viewer: string, info: InfoR
     parentId: it.parentId,
     open: typeof it.params.open === 'boolean' ? it.params.open : null,
     owner: it.owner,
-    blockers,
     assignees: it.assignees ?? [],
-    withYou: !!it.assignees?.includes(viewer) && blockers.length === 0,
+    withYou: !!it.assignees?.includes(viewer),
     bot,
     since: touched,
     createdAt: it.createdAt,
@@ -119,7 +114,7 @@ export function itemOf(view: EntityView, id: string, viewer: string, info: InfoR
 }
 
 /**
- * What `itemOf` needs for these items that the cache lacks: each item, and what sits in its chat (its blockers), with the
+ * What `itemOf` needs for these items that the cache lacks: each item, and what sits in its chat, with the
  * groups they are read with (`GROUPS`). Empty once everything is there.
  */
 export function itemNeeds(view: EntityView, ids: readonly string[]): string[] {
@@ -192,7 +187,7 @@ export function inferredInfoOf(id: string, at = Date.now()): ItemInfo | null {
   const summary = kind.describe(got.params)
   return {
     id, parentId: null, via: null, owner: null, type: got.type as ItemKind, params: got.params, createdBy: 'system', createdAt: at,
-    cancelled: false, data: null, actor: 'system', summary, message: kind.blocking ? null : kind.said ? kind.said(got.params, {}) : summary,
+    data: null, actor: 'system', summary, message: kind.said ? kind.said(got.params, {}) : summary,
     nextCheckAt: null, lastError: null, runs: 0, pins: [], pinnedIn: [], comments: 0, notes: 0, assignees: [],
   }
 }

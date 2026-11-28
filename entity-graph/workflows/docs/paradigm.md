@@ -19,9 +19,8 @@ The text uses ASD-STE100 Simplified Technical English.
 - A **topic** is the one thing that people write. It can be a comment, a
   task or a note. The first line of its text is its title.
 - A topic is a **task** while it has an owner. The owner is the person who
-  must see it through. A topic is **blocked** while somebody has it (see below).
-  The people who have it must do something now. A topic that nobody owns or has
-  is a comment or a note.
+  must see it through. The people who have it (its assignees) must do something
+  now. A topic that nobody owns is a comment or a note.
 - To drop an item is to remove its owner and the people who have it. There is
   no open or closed: only who owns an item and who has it.
 - A topic's `open` only shows it as a checkbox in a tree of notes: true is not
@@ -123,7 +122,7 @@ The text uses ASD-STE100 Simplified Technical English.
   other people or bots.
 - Ctrl+U, or the person icon beside Assignees, adds you to the item's
   assignees, or takes you off them.
-- Next (Ctrl+Enter) shows the next item that you have, and that nothing blocks.
+- Next (Ctrl+Enter) shows the next item that you have.
   It does not show the item on the screen. It does not show items that you
   looked at in the last 30 minutes.
 - The search page and every item picker start with History: the items that
