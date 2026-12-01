@@ -1293,6 +1293,9 @@ assert.deepEqual(unexpected, [], 'no bot ran that no test expected')
   assert.ok(!engine.db.view().get(elsewhere)?.links['notes\u0000outbound']?.some((l) => l.destination === said), 'and takes it out of where it was')
   assert.ok(engine.db.view().get(pr)?.links['notes\u0000outbound']?.some((l) => l.destination === said), 'into where it goes')
   await engine.drop(elsewhere)
+  // A bot's recap names where an item sits: the one place, or how many.
+  await engine.write([{ set: { entity: said, key: 'colour', value: 'green' } }], 'bot:recapper')
+  assert.match((await engine.recap('recapper'))!, new RegExp(`a topic \\[${said}\\] in 2 places`))
   // Owned by whoever made it: a bot's by the bot.
   const [botMade] = await engine.addItems(null, [{ type: 'script', params: { source: 'return null' } }], 'bot:some-bot', 'bot')
   assert.equal(engine.owner(botMade), 'some-bot', "a bot's own, not its owner's")

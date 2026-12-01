@@ -878,7 +878,9 @@ export class Engine extends EventEmitter {
       if (!id || !r) return String(id)
       if (r.type === 'user') return `@${this.actorName(id)}`
       if ((r.type === 'topic' && (this.owner(id) || this.assignees(id).length)) || r.type === 'bot' || r.type === 'script') return `"${this.title(id, r.params)}" [${id}]`
-      return `a ${r.type} [${id}]${r.parentId ? ` in ${name(r.parentId)}` : ''}`
+      // Where it sits: the one place, or how many (the bot looks the rest up itself).
+      const places = (['comments', 'notes'] as const).flatMap((v) => others(this.cached(), id, [v, 'inbound']))
+      return `a ${r.type} [${id}]${places.length === 1 ? ` in ${name(places[0])}` : places.length > 1 ? ` in ${places.length} places` : ''}`
     }
     const brief = (v: unknown) => {
       const t = (typeof v === 'string' ? v : JSON.stringify(v)).replace(/\s+/g, ' ')
