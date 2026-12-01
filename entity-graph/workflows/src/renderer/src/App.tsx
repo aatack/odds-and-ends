@@ -53,7 +53,7 @@ import { everyone, nameOf, sourceAtom, userAtom, type Someone } from './people'
 import { begin, cameByLink, Start } from './Start'
 import { inBrowser, REFUSED_EVENT, useMobile, usePhoneView } from './phone'
 import { PhonePage } from './PhonePage'
-import { GROUPS } from '../../shared/model'
+import { GROUPS, lacksGroups } from '../../shared/model'
 
 /** A new topic's title when nothing was typed: when it was started, e.g. "New topic, Thursday 20:39". */
 const newTopicTitle = (at = new Date()) =>
@@ -136,8 +136,10 @@ function WithEgdb({ user, children }: { user: string; children: ReactNode }) {
   // The outbox's changes go as ops through it, so they are on its undo stack (`state/ops.ts`).
   useEffect(() => {
     cache.writeVia = async (w, before) => {
-      // What it is about, with its links, read first: so it goes as ops whether or not it is shown.
-      const loads = loadsFor(w)
+      // What it is about, with its links, read first: so it goes as ops whether or not it is shown. Only what the
+      // window's egdb lacks: what it has is kept current by the change feed, and a read of it would hold the change
+      // back by a round trip to the backend (slow while bots are busy), before it shows.
+      const loads = loadsFor(w).filter((id) => lacksGroups(egdb.view(), id))
       if (loads.length) await egdb.load(loads, GROUPS)
       const ops = opsFor(w, before, cache.me(), egdb.view())
       if (!ops) return false

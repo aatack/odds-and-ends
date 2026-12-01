@@ -113,15 +113,18 @@ export function itemOf(view: EntityView, id: string, viewer: string, info: InfoR
   }
 }
 
+/** Whether the cache lacks this entity's values, or any of the groups it is read with (`GROUPS`). */
+export function lacksGroups(view: EntityView, id: string): boolean {
+  const r = view.get(id)
+  return !r || r.values === undefined || (!r.local && GROUPS.some((g) => !r.links[key(g)]))
+}
+
 /**
  * What `itemOf` needs for these items that the cache lacks: each item, and what sits in its chat, with the
  * groups they are read with (`GROUPS`). Empty once everything is there.
  */
 export function itemNeeds(view: EntityView, ids: readonly string[]): string[] {
-  const lacks = (e: string) => {
-    const r = view.get(e)
-    return !r || r.values === undefined || (!r.local && GROUPS.some((g) => !r.links[key(g)]))
-  }
+  const lacks = (e: string) => lacksGroups(view, e)
   const out = new Set(ids.filter(lacks))
   for (const id of ids) if (!out.has(id)) for (const k of others(view, id, ['comments', 'outbound'])) if (lacks(k)) out.add(k)
   return [...out]
