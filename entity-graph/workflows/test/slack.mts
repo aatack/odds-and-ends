@@ -216,5 +216,29 @@ return out`
   delete lunch.files
 }
 
+// A video is cut into stills for a bot to Read (when ffmpeg is here).
+{
+  const { execFileSync } = await import('node:child_process')
+  const { mkdtempSync, existsSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join: j } = await import('node:path')
+  const { videoFrames } = await import('../src/engine/slack')
+  let ffmpeg = true
+  try {
+    execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' })
+  } catch {
+    ffmpeg = false
+  }
+  if (ffmpeg) {
+    const video = j(mkdtempSync(j(tmpdir(), 'frames-')), 'clip.mp4')
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=duration=6:size=320x240:rate=10', '-pix_fmt', 'yuv420p', video])
+    const { frames, duration } = await videoFrames(video)
+    assert.equal(Math.round(duration), 6)
+    assert.equal(frames.length, 3, 'one every two seconds')
+    assert.ok(frames.every((f) => existsSync(f.path)))
+    assert.deepEqual(frames.map((f) => f.at), [1, 3, 5])
+  }
+}
+
 await stopEgdbStores()
 console.log('slack: ok')

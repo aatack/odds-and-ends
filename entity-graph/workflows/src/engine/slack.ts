@@ -13,8 +13,10 @@ import type { Action } from './integrations'
 import { parseSlackLink } from '../shared/slack'
 import { mentioned, mrkdwnToMarkdown } from './mrkdwn'
 import type { SlackWorkspace } from './settings'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { execFile } from 'node:child_process'
+import { mkdir, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { promisify } from 'node:util'
 
 const workspace = z.string().optional().describe('The workspace: its name or team. May be left out when there is only one.')
 
@@ -62,8 +64,29 @@ export async function slackCall(engine: Engine, which: unknown, method: string, 
 }
 
 const ATTEMPTS = 3
-/** The largest file slack_files downloads, as the app's file limit. */
+/** The largest file slack_files downloads, as the app's file limit; a video (a screen recording) may be bigger. */
 const SLACK_FILE_MAX = 25 * 1024 * 1024
+const SLACK_VIDEO_MAX = 500 * 1024 * 1024
+/** How many stills a video is cut into for a bot to look at, at most. */
+const FRAMES = 16
+
+const exec = promisify(execFile)
+
+/**
+ * A video (or an animated GIF) as stills, since a bot reads images, not video: evenly spaced through it, at most
+ * FRAMES, one every two seconds or so, each under 1280 wide, in `<path>.frames/`. Needs ffmpeg on this machine.
+ */
+export async function videoFrames(path: string): Promise<{ frames: { at: number; path: string }[]; duration: number }> {
+  const { stdout } = await exec('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', path])
+  const duration = Number(stdout.trim()) || 0
+  const n = Math.max(1, Math.min(FRAMES, Math.ceil(duration / 2)))
+  const dir = `${path}.frames`
+  await mkdir(dir, { recursive: true })
+  const rate = duration > 0 ? `fps=${n}/${duration},` : ''
+  await exec('ffmpeg', ['-v', 'error', '-y', '-i', path, '-vf', `${rate}scale='min(1280,iw)':-2`, '-frames:v', String(n), join(dir, '%02d.jpg')], { maxBuffer: 8 * 1024 * 1024 })
+  const names = (await readdir(dir)).filter((f) => f.endsWith('.jpg')).sort()
+  return { duration, frames: names.map((f, i) => ({ at: Math.round(((i + 0.5) * duration) / names.length * 10) / 10, path: join(dir, f) })) }
+}
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /** Why a fetch failed: Node's "fetch failed" hides it in its cause (EAI_AGAIN, ECONNRESET…). */
@@ -378,6 +401,7 @@ export const slackActions: Action[] = [
     unsafe: false,
     description:
       "Downloads a message's files (screenshots, GIFs, logs…) and answers where each was saved, to open with Read. " +
+      'A video (a screen recording) or GIF is also cut into stills (`frames`, each with its time in seconds), to Read in turn. ' +
       "Saved in the calling bot's folder (`slack-files/`), else the app's. Needs the token's files:read scope.",
     input: {
       workspace,
@@ -398,7 +422,7 @@ export const slackActions: Action[] = [
       const folder = (run && engine.agent(run.agentId)?.folder) || engine.dataDir
       const dir = join(folder, 'slack-files')
       await mkdir(dir, { recursive: true })
-      const out: { name: string; mimetype?: string; path?: string; error?: string }[] = []
+      const out: { name: string; mimetype?: string; path?: string; error?: string; frames?: { at: number; path: string }[]; duration?: number; frames_error?: string }[] = []
       for (const f of files) {
         const name = f.name || f.title || f.id || 'file'
         const url = f.url_private_download ?? f.url_private
@@ -406,8 +430,10 @@ export const slackActions: Action[] = [
           out.push({ name, error: 'Slack gave no address for it (a file from another workspace, or deleted).' })
           continue
         }
-        if ((f.size ?? 0) > SLACK_FILE_MAX) {
-          out.push({ name, mimetype: f.mimetype, error: `Too big (${Math.round((f.size ?? 0) / 1e6)} MB; at most 25 MB).` })
+        const moving = String(f.mimetype ?? '').startsWith('video/') || f.mimetype === 'image/gif'
+        const max = moving ? SLACK_VIDEO_MAX : SLACK_FILE_MAX
+        if ((f.size ?? 0) > max) {
+          out.push({ name, mimetype: f.mimetype, error: `Too big (${Math.round((f.size ?? 0) / 1e6)} MB; at most ${max / 1024 / 1024} MB).` })
           continue
         }
         try {
@@ -419,7 +445,12 @@ export const slackActions: Action[] = [
           const body = Buffer.from(await res.arrayBuffer())
           const path = join(dir, `${at.ts}-${f.id ?? out.length}-${name.replace(/[^\w.-]+/g, '_')}`)
           await writeFile(path, body)
-          out.push({ name, mimetype: f.mimetype, path })
+          let stills: Partial<(typeof out)[number]> = {}
+          if (moving)
+            stills = await videoFrames(path).catch((e: Error) => ({
+              frames_error: (e as NodeJS.ErrnoException).code === 'ENOENT' ? 'ffmpeg is not installed here, so it was not cut into stills.' : `Could not cut it into stills: ${e.message.split('\n')[0]}`,
+            }))
+          out.push({ name, mimetype: f.mimetype, path, ...stills })
         } catch (e) {
           out.push({ name, mimetype: f.mimetype, error: (e as Error).message })
         }
