@@ -1439,6 +1439,12 @@ export class Engine extends EventEmitter {
         } else this.db.put([{ link: { source, destination, link_type: type, sort: off ? 'removed' : { explicit: at() } } }], actor, at())
       }
     }))
+    // A bot whose owner this took off runs no more (as `drop`): its run now is stopped.
+    for (const o of rest) {
+      if (isSet(o) || o.link.link_type !== 'owns' || o.link.sort !== 'removed') continue
+      const id = o.link.destination
+      if (this.row(id)?.type === 'bot' && this.running.has(id) && !this.owner(id)) this.onCancel(id)
+    }
     this.emit('change')
     if (actor !== 'script') await this.idle()
     return { made: ids, landed: await landed }

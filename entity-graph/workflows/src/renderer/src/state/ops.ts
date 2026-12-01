@@ -1,11 +1,13 @@
 // The outbox's changes as egdb ops (the `write` tool's "Actions, as ops"), so they go through the window's egdb and
 // are on its undo stack. Each is worked out from the window's egdb: the item's
-// type, owner and assignees, as the engine would read them. Null: this one goes to the backend's own call as before
-// (a bot dropped, which stops its run; an owner that is an item type, an item not shown, a value only the engine sets).
+// type, owner and assignees, as the engine would read them (App loads the item first, shown or not). Null: this one
+// goes to the backend's own call as before (an owner that is an item type, an item that is not there, a value only
+// the engine sets). The window's other changes (new notes, a type's script, a bot's settings, an inferred type) are
+// ops too, written with `egdb.write` where they are made.
 
 import { op, type Egdb, type EntityView, type LinkPair, type Op, type Value } from 'egdb-client'
 import { GROUPS, infoOf, key } from '../../../shared/model'
-import { inferPasted } from '../../../shared/infer'
+import { inferPasted, inferType } from '../../../shared/infer'
 import { titleKey } from '../../../shared/views'
 import type { Pasted, PasteTarget } from '../../../shared/types'
 import { uuid, type Shown, type Write } from './cache'
@@ -81,8 +83,8 @@ export function opsFor(w: Write, s: Shown, me: string, view: EntityView | null =
     case 'drop': {
       const [id] = a as [string]
       const item = known(s, id, view)
-      // Dropping is only its owner and assignees off (AGENTS.md); a bot goes to the engine, which stops its run.
-      if (!item || item.type === 'bot') return null
+      // Dropping is only its owner and assignees off (AGENTS.md); the engine stops a bot's run when its owner goes.
+      if (!item) return null
       return [...item.assignees.map((x) => op.unlink(id, x, 'assignees')), ...(item.owner ? [op.unlink(item.owner, id, 'owns')] : [])]
     }
     case 'assign': {
@@ -124,6 +126,78 @@ export function opsFor(w: Write, s: Shown, me: string, view: EntityView | null =
     default:
       return null
   }
+}
+
+/** The id an outbox change is about, to load before working out its ops: null when it is about none. */
+export function subjectOf(w: Write): string | null {
+  const id = w.method === 'create' ? w.args[1] : w.args[0]
+  return typeof id === 'string' && id ? id : null
+}
+
+/** A set of notes (engine `newNotes`): a topic titled `title` that shows its notes, pinned to `pinTo` and pinning `pinIn`. */
+export const newNotesOps = (id: string, title: string, pin: { pinTo?: string | null; pinIn?: string | null } = {}): Op[] => [
+  op.set(id, 'type', 'topic'),
+  op.set(id, 'text', title),
+  op.set(id, 'display', 'notes'),
+  ...(pin.pinTo ? [op.link(pin.pinTo, id, 'pins')] : []),
+  ...(pin.pinIn ? [op.link(id, pin.pinIn, 'pins')] : []),
+]
+
+/** A new script owned by an item type (`set_owner` to its name), so it shows on that type's items. */
+export const newTypeScriptOps = (id: string, type: string): Op[] => [
+  op.set(id, 'type', 'script'),
+  op.set(id, 'name', `New ${type} script`),
+  op.set(id, 'source', 'return null'),
+  op.link(type, id, 'owns'),
+]
+
+/** A bot's settings, as its page edits them (BotsPage's `BotDraft`). */
+export type BotDraft = { name: string; instructions: string; provider: string; model: string; cycleMinutes?: number; folder?: string }
+
+/** A bot's settings as its params (engine `saveAgent`): the model defaults, a folder or cycle only when given. */
+export function botParams(d: BotDraft): Record<string, Value> {
+  const cycle = d.cycleMinutes as unknown
+  return {
+    name: d.name.trim().replace(/^@/, ''),
+    instructions: d.instructions,
+    provider: d.provider || 'claude',
+    model: d.model.trim() || 'opus',
+    ...(d.folder?.trim() ? { folder: d.folder.trim() } : {}),
+    ...(cycle !== undefined && String(cycle) !== '' && Number.isFinite(Number(cycle)) ? { cycle_minutes: Math.max(0, Number(cycle)) } : {}),
+  }
+}
+
+/** A new bot (`before` null), or what changed of one's settings; saving them wakes it. */
+export function botOps(id: string, draft: BotDraft, before: BotDraft | null): Op[] {
+  const now = botParams(draft)
+  if (!before) return [op.set(id, 'type', 'bot'), ...Object.entries(now).map(([k, v]) => op.set(id, k, v))]
+  const was = botParams(before)
+  return Object.entries(now).filter(([k, v]) => String(was[k] ?? '') !== String(v ?? '')).map(([k, v]) => op.set(id, k, v))
+}
+
+/**
+ * An item made the type it looks like (engine `setInferredType`, `inferType`: from its id and values, what it has
+ * wins); an id no item has is made that item. Null when it looks like nothing; none when it is that type already.
+ */
+export function inferredTypeOps(id: string, values: Record<string, unknown>): Op[] | null {
+  const got = inferType(id, values)
+  if (!got) return null
+  if (values.type === got.type) return []
+  return [
+    op.set(id, 'type', got.type),
+    ...Object.entries(got.params).filter(([k, v]) => v !== undefined && !NOT_WRITTEN.has(k) && values[k] !== v).map(([k, v]) => op.set(id, k, v as Value)),
+  ]
+}
+
+/** `inferredTypeOps` written through `egdb`, its values read first unless given. */
+export async function setInferredType(egdb: Egdb, id: string, values?: Record<string, unknown>): Promise<void> {
+  if (!values) {
+    await egdb.load([id])
+    values = (egdb.view().get(id)?.values ?? {}) as Record<string, unknown>
+  }
+  const ops = inferredTypeOps(id, values)
+  if (!ops) throw new Error(`${id} looks like no type.`)
+  if (ops.length) await egdb.write(ops)
 }
 
 /** What a pasted address's item is now, if it has one: whether it is there, and what it sits in. */

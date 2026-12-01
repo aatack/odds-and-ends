@@ -1,15 +1,17 @@
 import { Bot } from 'lucide-react'
 import { useState } from 'react'
+import { useEgdb } from 'egdb-client/react'
 import type { Agent } from '../../shared/types'
 import { minutes } from './Chat'
 import { useNow } from './time'
 import { Form } from './forms'
-import { api } from './useWorkflows'
+import { uuid } from './state/cache'
+import { botOps, type BotDraft } from './state/ops'
 
 type Act = (fn: () => Promise<unknown>) => Promise<void>
 
 /** A bot's settings, as WorkflowsAPI.saveBot takes them. */
-export type BotDraft = { name: string; instructions: string; provider: string; model: string; cycleMinutes?: number; folder?: string }
+export type { BotDraft } from './state/ops'
 
 /** All a bot's settings, on its own page. */
 export const BOT_FORM = {
@@ -60,11 +62,13 @@ export function botStatus(b: Agent, now = Date.now()): string {
 /** `mobile`: one column, each bot's row on two lines. */
 export function BotsPage({ bots, act, onOpen, mobile = false }: { bots: Agent[]; act: Act; onOpen: (id: string) => void; mobile?: boolean }) {
   const [draft, setDraft] = useState<BotDraft>(NEW_BOT)
+  const egdb = useEgdb()
   // When each wakes counts down by the second.
   const now = useNow()
   const add = () =>
     act(async () => {
-      const id = await api().saveBot(draft)
+      const id = uuid()
+      await egdb.write(botOps(id, draft, null))
       setDraft(NEW_BOT)
       onOpen(id)
     })

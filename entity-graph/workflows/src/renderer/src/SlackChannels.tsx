@@ -1,6 +1,8 @@
 import { Hash, Lock, MessageCircle, Users } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { useEgdb } from 'egdb-client/react'
 import { api } from './useWorkflows'
+import { setInferredType } from './state/ops'
 
 type Conversation = Awaited<ReturnType<ReturnType<typeof api>['slackConversations']>>[number]
 const ICON = { channel: Hash, private: Lock, group: Users, dm: MessageCircle }
@@ -14,14 +16,14 @@ export function SlackChannels({ onOpen }: { onOpen: (id: string) => void }) {
   const [all, setAll] = useState<Conversation[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [shown, setShown] = useState(12)
+  const egdb = useEgdb()
   useEffect(() => {
     void api().slackConversations().then(setAll, (e: Error) => setError(e.message))
   }, [])
   if (error) return <p className="muted slack-channels-error">Slack: {error}</p>
   if (!all?.length) return null
   const open = (c: Conversation) =>
-    void api()
-      .setInferredType(c.link)
+    void setInferredType(egdb, c.link)
       .catch(() => {})
       .then(() => onOpen(c.link))
   return (

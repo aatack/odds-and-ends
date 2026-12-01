@@ -1,5 +1,6 @@
 import { Star } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { useEgdb } from 'egdb-client/react'
 import type { Catalog, ItemInfo, ItemKind } from '../../shared/types'
 import { Markdown } from './components/ui/Markdown'
 import { itemActions } from './itemActions'
@@ -7,6 +8,8 @@ import { Params } from './Params'
 import { TypeIcon, TYPE_NAME } from './icons'
 import { ScriptCard } from './ScriptCard'
 import { api } from './useWorkflows'
+import { uuid } from './state/cache'
+import { newTypeScriptOps } from './state/ops'
 
 type Act = (fn: () => Promise<unknown>) => Promise<void>
 
@@ -20,6 +23,7 @@ export function TypesPage({ catalog, act, onOpen, version, mobile = false }: { c
   /** The type whose fields are open, if any. */
   const [fields, setFields] = useState<string | null>(null)
   const [scripts, setScripts] = useState<Record<string, ItemInfo[]>>({})
+  const egdb = useEgdb()
   // Read again whenever anything changes (a bot may have given a type a script).
   useEffect(() => {
     let live = true
@@ -30,8 +34,8 @@ export function TypesPage({ catalog, act, onOpen, version, mobile = false }: { c
   }, [catalog, version])
   const newScript = (type: string) =>
     act(async () => {
-      const [id] = await api().addItems(null, [{ type: 'script', params: { name: `New ${type} script`, source: 'return null' } }])
-      await api().setOwner(id, type)
+      const id = uuid()
+      await egdb.write(newTypeScriptOps(id, type))
       onOpen(id)
     })
   return (

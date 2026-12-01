@@ -1,11 +1,13 @@
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { useState } from 'react'
+import { useEgdb } from 'egdb-client/react'
 import type { Agent } from '../../shared/types'
 import { minutes, time } from './Chat'
 import { useNow } from './time'
 import { BOT_FORM, botStatus, type BotDraft } from './BotsPage'
 import { Form } from './forms'
 import { api } from './useWorkflows'
+import { botOps } from './state/ops'
 
 type Act = (fn: () => Promise<unknown>) => Promise<void>
 
@@ -41,6 +43,7 @@ function lastRun(b: Agent): string {
 export function BotView({ bot, act, mobile = false }: { bot: Agent | null; act: Act; mobile?: boolean }) {
   const [draft, setDraft] = useState<BotDraft | null>(bot && draftOf(bot))
   const [open, setOpen] = useState(false)
+  const egdb = useEgdb()
   // The countdown to its next wake moves on by the second.
   const now = useNow()
   if (!bot || !draft) return <p className="muted">This bot was deleted.</p>
@@ -65,7 +68,7 @@ export function BotView({ bot, act, mobile = false }: { bot: Agent | null; act: 
         <section className="card">
           <Form schema={BOT_FORM} value={draft} setValue={(v) => setDraft({ ...draft, ...(v as BotDraft) })} />
           <div className="buttons">
-            <button data-ui className="primary" disabled={!changed || !draft.name.trim()} onClick={() => void act(() => api().saveBot({ ...draft, id: bot.id }))}>
+            <button data-ui className="primary" disabled={!changed || !draft.name.trim()} onClick={() => void act(() => egdb.write(botOps(bot.id, draft, draftOf(bot))))}>
               Save
             </button>
             <button data-ui disabled={!changed} onClick={() => setDraft(draftOf(bot))}>
@@ -74,7 +77,7 @@ export function BotView({ bot, act, mobile = false }: { bot: Agent | null; act: 
             <button
               data-ui
               className="delete"
-              onClick={() => window.confirm(`Delete @${bot.name}? Its tasks go back to their owners.`) && void act(() => api().cancel(bot.id))}
+              onClick={() => window.confirm(`Delete @${bot.name}? Its tasks go back to their owners.`) && void act(() => api().drop(bot.id))}
             >
               Delete
             </button>

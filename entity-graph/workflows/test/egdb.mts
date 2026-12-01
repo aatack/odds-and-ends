@@ -5,13 +5,14 @@
 
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { EgdbClient, groupKey, type Op } from 'egdb-client'
 import { newEgdb } from '../src/renderer/src/egdb.ts'
 import { Cache, withOptimism } from '../src/renderer/src/state/cache.ts'
-import { opsFor, pasteThrough } from '../src/renderer/src/state/ops.ts'
+import { botOps, newNotesOps, newTypeScriptOps, opsFor, pasteThrough, setInferredType, subjectOf } from '../src/renderer/src/state/ops.ts'
 import { loadDetail, loadItems, unassignedFrom, unassignedLog } from '../src/shared/reads.ts'
 import { httpApi, TOKEN_KEY } from '../src/renderer/src/transport.ts'
 import { PHONE_REFUSED } from '../src/backend/http.ts'
@@ -19,6 +20,7 @@ import { API_METHODS, type WorkflowsAPI } from '../src/shared/types.ts'
 import { egdbServerPath, loadStore, LOADED_GROUPS, startEgdb, storeBranch } from '../src/engine/egdb.ts'
 import { Engine } from '../src/engine/engine.ts'
 import { walk } from '../src/shared/walk.ts'
+import { GROUPS } from '../src/shared/model.ts'
 
 /** Nobody owns it and nobody has it: what dropping leaves. */
 const dropped = (e: { owner: (id: string) => string | null; assignees: (id: string) => string[] }, id: string) => !e.owner(id) && !e.assignees(id).length
@@ -404,6 +406,8 @@ const file = join(dir, 'round-trip.egdb')
     const cache = new Cache(() => direct, null)
     const opt = withOptimism(direct, cache)
     cache.writeVia = async (w, before) => {
+      const subject = subjectOf(w)
+      if (subject) await win.load([subject], GROUPS)
       const ops = opsFor(w, before, cache.me(), win.view())
       if (!ops) return false
       if (ops.length) await win.write(ops)
@@ -474,6 +478,46 @@ const file = join(dir, 'round-trip.egdb')
     const file = await pasteThrough(win, { pinTo: task }, { file: { name: 'a.txt', base64: Buffer.from('hello').toString('base64') } }, keep)
     assert.ok((await detail(task)).pins.some((p) => p.id === file), 'a pasted file is pinned')
     assert.equal(Buffer.from(((await call('fileData', file)) as { base64: string }).base64, 'base64').toString(), 'hello')
+    // Its values as egdb has them, read afresh.
+    const item = async (x: string) => {
+      const fresh = newEgdb(() => direct, 'tester')
+      await fresh.load([x])
+      const { type, ...params } = (fresh.view().get(x)?.values ?? {}) as Record<string, unknown>
+      return { type, params }
+    }
+    // An item the window has not loaded goes as ops too (read first), so it is on the undo stack.
+    const unseen = (await call('create', 'Not on screen', null, randomUUID())) as string
+    await cache.refresh()
+    const depth = win.store.get(win.undoAtom).undo
+    await opt.assign(unseen, 'tester', false)
+    await sent()
+    assert.deepEqual((await detail(unseen)).info.assignees, [], 'assigned off')
+    assert.equal(win.store.get(win.undoAtom).undo, depth + 1, 'through egdb, though it was not loaded')
+    // A set of notes, pinned where it was made, and one pinning the item it was made from.
+    const notes = randomUUID()
+    await win.write(newNotesOps(notes, 'Some notes', { pinTo: task }))
+    assert.ok((await detail(task)).pins.some((p) => p.id === notes), 'new notes are pinned')
+    assert.equal((await item(notes))?.params.display, 'notes')
+    const pinning = randomUUID()
+    await win.write(newNotesOps(pinning, 'Pinning', { pinIn: task }))
+    assert.ok((await detail(pinning)).pins.some((p) => p.id === task), 'new notes pin what they were made from')
+    // A script owned by an item type.
+    const script = randomUUID()
+    await win.write(newTypeScriptOps(script, 'topic'))
+    assert.ok(((await call('typeScripts', 'topic')) as { id: string }[]).some((x) => x.id === script), 'owned by its type, so its items offer it')
+    // A bot, made and then changed: only what changed is written.
+    const bot = randomUUID()
+    const draft = { name: '@Tester bot', instructions: 'Do things', provider: '', model: '' }
+    await win.write(botOps(bot, draft, null))
+    assert.deepEqual([(await item(bot))?.type, (await item(bot))?.params.name, (await item(bot))?.params.model], ['bot', 'Tester bot', 'opus'])
+    assert.deepEqual(botOps(bot, { ...draft, model: 'sonnet' }, draft), [{ set: { entity: bot, key: 'model', value: 'sonnet' } }])
+    // An address made the item it looks like; and again, nothing to write.
+    const pr = 'https://github.com/o/r/pull/1'
+    await setInferredType(win, pr)
+    assert.equal((await item(pr))?.type, 'github_pr')
+    const before = win.store.get(win.undoAtom).undo
+    await setInferredType(win, pr)
+    assert.equal(win.store.get(win.undoAtom).undo, before, 'already that type: nothing written')
     cache.setUser(null)
   }
   assert.equal((await egdb('write', { ops: [{ set: { entity: 'wf.x', key: 'value', value: 1 } }] })).error, undefined, 'a value on an id no item has is written as given')

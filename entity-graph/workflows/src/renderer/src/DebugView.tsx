@@ -1,7 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { useEgdb } from 'egdb-client/react'
 import type { Inspection } from '../../shared/types'
 import { time } from './Chat'
 import { api } from './useWorkflows'
+import { setInferredType } from './state/ops'
 
 /**
  * An item as egdb holds it: who made it and when, its values (a note's is just
@@ -11,6 +13,7 @@ import { api } from './useWorkflows'
 export function DebugView({ id, children }: { id: string; children?: ReactNode }) {
   const [it, setIt] = useState<Inspection | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const egdb = useEgdb()
   useEffect(() => {
     const load = () => void api().inspect(id).then(setIt, (e: Error) => setError(e.message))
     load()
@@ -34,7 +37,7 @@ export function DebugView({ id, children }: { id: string; children?: ReactNode }
                 <td>
                   {it.inferred}
                   {it.inferred !== it.values.type && (
-                    <button data-ui className="debug-fix" onClick={() => void api().setInferredType(it.id).catch((e: Error) => setError(e.message))}>
+                    <button data-ui className="debug-fix" onClick={() => void setInferredType(egdb, it.id, it.values).catch((e: Error) => setError(e.message))}>
                       {it.values.type ? `Change its type from ${String(it.values.type)} to ${it.inferred}` : `Make it a ${it.inferred}`}
                     </button>
                   )}

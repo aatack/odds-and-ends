@@ -1409,6 +1409,25 @@ assert.deepEqual(unexpected, [], 'no bot ran that no test expected')
   assert.ok(readdirSync(dir).some((f) => f.startsWith('settings.json.unreadable-')), 'and the unreadable file is kept aside')
 }
 
+// A bot dropped through a write (the window's drop, as ops) stops its run, as `drop` does.
+{
+  const bot = await engine.saveAgent({ name: 'Dropped by ops', instructions: '', provider: 'claude', model: '' })
+  const owner = engine.owner(bot)!
+  const running = (engine as unknown as { running: Map<string, unknown> }).running
+  const was = engine.onCancel
+  const stopped: string[] = []
+  engine.onCancel = (id) => stopped.push(id)
+  running.set(bot, { agentId: bot, itemIds: [] })
+  try {
+    await engine.write([{ link: { source: owner, destination: bot, link_type: 'owns', sort: 'removed' } }])
+    assert.equal(engine.owner(bot), null)
+    assert.deepEqual(stopped, [bot], 'its run is stopped')
+  } finally {
+    running.delete(bot)
+    engine.onCancel = was
+  }
+}
+
 mcp.close()
 await stopEgdbStores()
 console.log('engine: ok')

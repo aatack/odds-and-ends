@@ -1,4 +1,4 @@
-// The window's egdb: egdb-client's cache and hooks (`useEntity`, `useWalk`, `useFind`, `useWrite`), on the store's
+// The window's egdb: egdb-client's cache and hooks (`useEntity`, `useWalk`, `useFind`, `useEgdb().write`), on the store's
 // branch, through the backend's `egdb` call (egdbProxy.ts) rather than to egdb-server, whose token never leaves the
 // machine. The backend decides the branch and who is writing; reads leave settings out, and a write is the engine's.
 // One per App (a source and a person signed in), kept up to date by the change feed (`follow`) while it is open.
