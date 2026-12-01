@@ -26,7 +26,7 @@ import { detailOf, inferredInfoOf, infoOf, itemOf, key, notAnItem, others, place
 import { legacyValues } from '../shared/legacy'
 import { agentOf, agentParams, cycleMinutesOf, DEFAULT_MODEL } from '../shared/overview'
 import { focusKind, titleKey } from '../shared/views'
-import { inferPasted, inferType, inferUrl } from '../shared/infer'
+import { inferPasted, inferType, inferUrl, urlsIn } from '../shared/infer'
 
 /** What the app keeps on items for itself: never set by `setValue`. */
 const OWN_KEYS = new Set(['session_id', 'seen', 'last_run', 'last_wake', 'last_seen', 'handoff', 'key', 'last_owner', 'last_assignees'])
@@ -107,8 +107,7 @@ export const refsIn = (text: string): string[] => [
   ...[...text.matchAll(/\[[^\]]*\]\(([\w.-]+)\)/g)].map((m) => m[1]),
 ]
 
-/** Every URL a text mentions: bare, `[label](url)`, or `[url]()`; each once, in order. */
-export const urlsIn = (text: string): string[] => [...new Set([...text.matchAll(/https?:\/\/[^\s<>()\[\]]+[^\s<>()\[\].,;:!?'"]/g)].map((m) => m[0]))]
+export { urlsIn } from '../shared/infer'
 
 /** A task as a run's prompt tells it: its items new to the bot, and what was pinned to it lately (each as text: views.ts). */
 export interface PromptItem {
@@ -523,8 +522,9 @@ export class Engine extends EventEmitter {
    */
   async rename(itemId: string, title: string, actor = this.me()): Promise<void> {
     const t = title.trim()
+    // Any id: one no item has is named as a topic is (its `text`), as any write to it is kept.
     const row = this.row(itemId)
-    if (!row) throw new Error(`No item ${itemId}.`)
+    if (!row) return this.setValue(itemId, 'text', t || null, actor)
     if (row.type !== 'topic') return this.setValue(itemId, titleKey(row.type), t || null, actor)
     if (!t || this.must(itemId).title === t) return
     const rest = String(this.row(itemId)!.params.text ?? '').split('\n').slice(1)
@@ -572,8 +572,9 @@ export class Engine extends EventEmitter {
    * owner and who has it stay as they are. The notes view's.
    */
   async setOpen(id: string, open: boolean | null, actor = this.me()): Promise<void> {
+    // Any id: one no item has keeps the value as given (AGENTS.md, "don't validate").
     const row = this.row(id)
-    if (!row) throw new Error(`No item ${id}.`)
+    if (!row) return void (await this.write([{ set: { entity: id, key: 'open', value: open } }], actor))
     if ((row.params.open ?? null) === open) return
     this.putValues(id, { open }, actor)
     this.emit('change')
@@ -1040,7 +1041,6 @@ export class Engine extends EventEmitter {
           .parse(end.structured ?? {})
         updates = (out.updates ?? []).map(({ events, ...u }) => ({ ...u, items: [...(u.items ?? []), ...(events ?? [])] })) as BotUpdate[]
         handoff = out.handoff?.trim() || null
-        for (const u of updates) if (!this.row(u.item)) throw new Error(`No item ${u.item}.`)
       } catch (e) {
         error = `The bot's output was not usable: ${(e as Error).message}`
       }
@@ -1082,7 +1082,6 @@ export class Engine extends EventEmitter {
       }
       const heard = (itemId: string) => givenAgain(itemId) || this.heardFrom(itemId, mark)
       for (const u of updates) {
-        if (!this.row(u.item)) continue
         try {
           // Each update is checked on its own: one that is wrong fails only its task.
           // What it adds goes in first, so it can give the task to a script or bot it makes in the same update, by name.
@@ -1098,7 +1097,7 @@ export class Engine extends EventEmitter {
             for (const a of to) if (!now.includes(a)) this.setAssignee(u.item, a, true, actor, runId)
             for (const a of now) if (!to.has(a)) this.setAssignee(u.item, a, false, actor, runId)
           }
-          if ((u.drop || u.close) && this.row(u.item)) dropping.push(u.item)
+          if (u.drop || u.close) dropping.push(u.item)
         } catch (e) {
           broken.add(u.item)
           failed(u.item, `its update could not be applied: ${(e as Error).message}`)
@@ -1291,8 +1290,8 @@ export class Engine extends EventEmitter {
 
   /**
    * The chat input: `text` through a preset, as `actor`. Whoever (a bot or a person) is `[id]()`-referred to in the
-   * text is assigned the item, as is whoever an `assign:<id>` preset names; then the sender is taken off it. In a bot's
-   * own chat, the bot is, when nobody else is. Assigning a bot that has the item already assigns it again, which makes it
+   * text is assigned the item, as is whoever an `assign:<id>` preset names; then the sender is taken off it. Nobody
+   * else is: writing in a bot's own chat gives it nothing unless it is named. Assigning a bot that has the item already assigns it again, which makes it
    * due there again.
    */
   async send(itemId: string, presetId: string, text: string, actor = this.me(), commentId?: string): Promise<void> {
@@ -1301,12 +1300,9 @@ export class Engine extends EventEmitter {
     const assignTo = presetId.startsWith('assign:') ? presetId.slice('assign:'.length) : null
     const preset = this.presets.find((p) => p.id === (assignTo ? 'note' : presetId))
     if (!preset) throw new Error(`No preset ${presetId}.`)
-    this.must(itemId)
+    // Any id, whether or not an item is there; it goes to whoever is named in what is sent, and to nobody else.
     const live = (id: string) => this.holder(id) === id
-    const named = [...new Set([...(assignTo ? [this.resolveAssignee(assignTo)] : []), ...refsIn(text).filter(live)])].filter((id) => id !== actor)
-    // Written in a bot's own chat, it goes to the bot (as any item goes to whoever is named in what is sent).
-    const own = this.row(itemId)?.type === 'bot' ? [itemId] : []
-    const to = named.length ? named : own
+    const to = [...new Set([...(assignTo ? [this.resolveAssignee(assignTo)] : []), ...refsIn(text).filter(live)])].filter((id) => id !== actor)
     const specs = this.prepare(preset.build(text), 'human')
     if (commentId && specs.length) specs[0] = { ...specs[0], id: commentId }
     if (!specs.length && !to.length) throw new Error('Nothing to send.')
@@ -1571,14 +1567,14 @@ export class Engine extends EventEmitter {
    */
   async drop(itemId: string, opts: { actor?: string } = {}): Promise<void> {
     const actor = opts.actor ?? this.me()
+    // Any id: what owns it or has it is taken off whether or not an item is there.
     const row = this.row(itemId)
-    if (!row) throw new Error(`No item ${itemId}.`)
     if (!this.owner(itemId) && !this.assignees(itemId).length) return
     this.db.batch(() => {
       for (const a of this.assignees(itemId)) this.setAssignee(itemId, a, false, actor)
       if (this.owner(itemId)) this.putOwner(itemId, null, actor)
     })
-    if (row.type === 'bot' && this.running.has(itemId)) this.onCancel(itemId)
+    if (row?.type === 'bot' && this.running.has(itemId)) this.onCancel(itemId)
     this.emit('change')
     if (actor !== 'script') await this.idle() // a script waiting on its own queue would wait for itself
   }

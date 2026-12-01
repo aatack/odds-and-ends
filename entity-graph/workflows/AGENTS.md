@@ -325,7 +325,7 @@ shrink.
   is a person's turn when they have it (`withYou`).
 - A **bot** is an item of its own (a `bot` item, in no item, its settings in its params): a name,
   instructions, a provider and model (opus by default), a `cycle_minutes` (30), and a folder and
-  Claude session of its own, which last. Its comments are its own chat; writing there assigns the bot item to the bot.
+  Claude session of its own, which last. Its comments are its own chat; writing there gives the bot nothing unless it is named, as anywhere.
   **Bots and scripts run by one rule** (`Engine.due`), **on one item at a time**: the runner checks each second; for
   each one not running, it takes the first item assigned to it (the longest held first) that it hasn't run on in the
   last `cycle_minutes` (`CYCLE_MINUTES`), unless someone else assigned it to it again since; a person writing in an

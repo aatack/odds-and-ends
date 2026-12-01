@@ -42,7 +42,7 @@ import { SlackChannels } from './SlackChannels'
 import { api, cache, useWorkflows } from './useWorkflows'
 import { useItemDetail } from './state/detail'
 import { useFinderItems } from './state/items'
-import { opsFor, subjectOf } from './state/ops'
+import { opsFor, loadsFor } from './state/ops'
 import { findAtom, findFocusAtom, forwardAtom, menuAtom, NEXT_ORDERS, nextOrderAtom, previewAtom, renameAtom, searchFocusAtom, viewedAtom, viewsAtom, type View } from './views'
 import { FindLine } from './FindLine'
 import { AssignMeButton, AssigneePill, OwnerPill, PickPill, toggleMe } from './Assignees'
@@ -137,8 +137,8 @@ function WithEgdb({ user, children }: { user: string; children: ReactNode }) {
   useEffect(() => {
     cache.writeVia = async (w, before) => {
       // What it is about, with its links, read first: so it goes as ops whether or not it is shown.
-      const subject = subjectOf(w)
-      if (subject) await egdb.load([subject], GROUPS)
+      const loads = loadsFor(w)
+      if (loads.length) await egdb.load(loads, GROUPS)
       const ops = opsFor(w, before, cache.me(), egdb.view())
       if (!ops) return false
       if (ops.length) await egdb.write(ops)

@@ -13,7 +13,7 @@ import { EgdbClient, groupKey, type Op } from 'egdb-client'
 import { newEgdb } from '../src/renderer/src/egdb.ts'
 import { Cache, withOptimism } from '../src/renderer/src/state/cache.ts'
 import { inspectItem, readLog } from '../src/shared/history.ts'
-import { botOps, newNotesOps, newTypeScriptOps, opsFor, pasteThrough, setInferredType, subjectOf } from '../src/renderer/src/state/ops.ts'
+import { botOps, newNotesOps, newTypeScriptOps, opsFor, pasteThrough, setInferredType, loadsFor } from '../src/renderer/src/state/ops.ts'
 import { loadDetail, loadItems, unassignedFrom, unassignedLog } from '../src/shared/reads.ts'
 import { httpApi, TOKEN_KEY } from '../src/renderer/src/transport.ts'
 import { PHONE_REFUSED } from '../src/backend/http.ts'
@@ -409,8 +409,8 @@ const file = join(dir, 'round-trip.egdb')
     const cache = new Cache(() => direct, null)
     const opt = withOptimism(direct, cache)
     cache.writeVia = async (w, before) => {
-      const subject = subjectOf(w)
-      if (subject) await win.load([subject], GROUPS)
+      const loads = loadsFor(w)
+      if (loads.length) await win.load(loads, GROUPS)
       const ops = opsFor(w, before, cache.me(), win.view())
       if (!ops) return false
       if (ops.length) await win.write(ops)
@@ -455,6 +455,13 @@ const file = join(dir, 'round-trip.egdb')
     assert.deepEqual((await detail(task)).item.children.map((c) => c.params.text), ['A comment'])
     assert.ok(await win.undo())
     assert.deepEqual((await detail(task)).item.children.map((c) => c.params.text), [], 'an undone comment is gone')
+    // A URL in a comment is pulled in as its item before it is written (the window's preprocessing), in one change.
+    const pulled = 'https://example.com/said'
+    await opt.send(task, 'note', `See ${pulled}`)
+    await sent()
+    assert.equal((await stored([pulled]))[0]?.type, 'link', 'pulled in as a link')
+    assert.ok(await win.undo())
+    assert.equal((await stored([pulled])).length, 0, 'undone with the comment')
     // Closing, undone: its owner and who had it come back.
     await cache.refresh()
     await cache.refresh()

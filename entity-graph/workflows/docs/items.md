@@ -157,7 +157,7 @@ An older build's `widget`, `process`, `search` and `approval` items are left out
   otherwise), a cycle (30 minutes), and a folder and a Claude session of its own,
   which last. Its settings are its params: changing them writes them anew (egdb
   keeps the old values). Its comments are its **own chat**; writing in it
-  assigns the bot item to the bot.
+  gives the bot nothing unless it is named, as anywhere.
   Deleting it cancels it, and what it had goes back to each item's owner. People make and edit bots on the Bots page; agents may make
   them too (`add_items`).
 - **It runs by the one rule** (`Engine.due`), as a script does: on **one item

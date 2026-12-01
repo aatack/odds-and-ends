@@ -1046,18 +1046,21 @@ await engine.drop(bad)
   await engine.drop(queue)
 }
 
-// ---- 10. A bot's own chat: a note in it wakes the bot, which answers there ----
+// ---- 10. A bot's own chat: a note in it naming the bot wakes it, and it answers there ----
 {
   behaviours.push(async ({ prompt }) => {
     assert.match(prompt, new RegExp(`current topic ID: ${threepio}\\]\\n\\n\\[your own chat`))
-    assert.match(prompt, /^human: What are you up to\?$/m)
+    assert.match(prompt, /What are you up to\?$/m)
     return out({ item: threepio, message: 'Not much.' })
   })
-  await engine.send(threepio, 'note', 'What are you up to?')
+  await engine.send(threepio, 'note', 'Nothing is sent to it unnamed.')
+  assert.deepEqual(engine.info(threepio)!.assignees ?? [], [], 'writing in its chat gives it nothing')
+  await engine.send(threepio, 'note', `[${threepio}]() What are you up to?`)
   await settle()
   const chat = engine.detail(threepio)!
   assert.deepEqual(chat.children.map((e) => [e.type, e.createdBy, e.params.text]), [
-    ['topic', 'human', 'What are you up to?'],
+    ['topic', 'human', 'Nothing is sent to it unnamed.'],
+    ['topic', 'human', `[${threepio}]() What are you up to?`],
     ['topic', `bot:${threepio}`, 'Not much.'],
   ])
   assert.equal(chat.item.title, 'Threepio')

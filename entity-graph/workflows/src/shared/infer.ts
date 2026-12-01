@@ -48,3 +48,18 @@ export function inferPasted(p: { text: string } | { file: { name: string; hash: 
   const byUrl = /^\S+$/.test(url) ? inferUrl(url, now) : null
   return byUrl ? { ...byUrl, id: url } : inferType('', { text: p.text })!
 }
+
+/** Every URL a text mentions: bare, `[label](url)`, or `[url]()`; each once, in order. */
+export const urlsIn = (text: string): string[] => [...new Set([...text.matchAll(/https?:\/\/[^\s<>()\[\]]+[^\s<>()\[\].,;:!?'"]/g)].map((m) => m[0]))]
+
+/**
+ * The items the URLs in a text are pulled in as, before it is written (the window's preprocessing of what is said): each
+ * a Slack message, a Slack channel, a pull request or a link (`inferUrl`), its address its id, in no item. Those that
+ * have an item already (`exists`) are left as they are.
+ */
+export function pulledIn(text: string, exists: (id: string) => boolean, now = Date.now()): { id: string; type: string; params: Record<string, unknown> }[] {
+  return urlsIn(text).flatMap((url) => {
+    const got = exists(url) ? null : inferUrl(url, now)
+    return got ? [{ id: url, ...got }] : []
+  })
+}

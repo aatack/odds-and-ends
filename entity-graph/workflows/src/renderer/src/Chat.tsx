@@ -1,5 +1,6 @@
 import { memo, useCallback, useRef, useState } from 'react'
 import type { Catalog, ItemDetail, ItemInfo, Overview } from '../../shared/types'
+import { cardText } from '../../shared/text'
 import { isPerson, nameOf } from './people'
 import { useItemMenu } from './ItemMenu'
 import { ItemAvatar, ItemCard } from './sizes'
@@ -23,12 +24,12 @@ function ownerOf(o: Overview, by: string): { id: string; name: string } | null {
   return person ? { id, name: person.name } : null
 }
 
-/** The words an item shows in the chat, for Ctrl+F. */
-const words = (e: ItemInfo) => (e.type === 'topic' ? String(e.params.text ?? '') : [e.summary, e.message].filter(Boolean).join('\n'))
+/** The words an item shows in the chat, for Ctrl+F: its card's text (`cardText`), whatever its type. */
+const words = (e: ItemInfo) => cardText(e)
 
 /**
  * A topic's chat: its comments (its `comments` links), in the order they were added, each as its card. What
- * the person looking added is on the right; everything else on the left, with who it came from as its picture (and,
+ * the person looking added is on the right; everything else on the left, with its type's icon as its picture (and,
  * for other people, their name). A note is its words; a child task, its card (which opens it); a script, its summary
  * as a message.
  * While Ctrl+F's find line has a phrase in it, only what shows the phrase is left, with the phrase marked.

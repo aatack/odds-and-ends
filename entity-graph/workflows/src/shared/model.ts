@@ -20,8 +20,8 @@ export const GROUPS: LinkPair[] = [
   ['pins', 'inbound'],
 ]
 export const key = ([t, d]: LinkPair) => `${t}\u0000${d}`
-/** The values an item's params leave out: how it stands, not what it was given. */
-export const STATE_KEYS = new Set(['type', 'cancelled', 'data', 'state'])
+/** The values an item's params leave out: its type, which is said on its own. Every other value is a param. */
+export const STATE_KEYS = new Set(['type'])
 /** Entities that are no item: the app's own (`wf.*`), and an older build's leftovers (widgets, processes, searches, approvals). */
 export const notAnItem = (type: string) => type.startsWith('wf.') || ['widget', 'process', 'search', 'approval'].includes(type)
 

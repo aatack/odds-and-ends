@@ -7,13 +7,11 @@
 
 import { op, type Egdb, type EntityView, type LinkPair, type Op, type Value } from 'egdb-client'
 import { GROUPS, infoOf, key } from '../../../shared/model'
-import { inferPasted, inferType } from '../../../shared/infer'
+import { inferPasted, inferType, pulledIn, urlsIn } from '../../../shared/infer'
 import { titleKey } from '../../../shared/views'
 import type { Pasted, PasteTarget } from '../../../shared/types'
 import { uuid, type Shown, type Write } from './cache'
 
-/** How an item stands, not a value (engine STATE_KEYS): never written as ops. */
-const NOT_WRITTEN = new Set(['type', 'cancelled', 'data', 'state'])
 
 /** `[id]()` and `[label](id)`: whom a text refers to (engine `refsIn`). */
 const refsIn = (text: string): string[] => [
@@ -50,30 +48,31 @@ export function opsFor(w: Write, s: Shown, me: string, view: EntityView | null =
   switch (w.method) {
     case 'send': {
       const [itemId, presetId, text, commentId] = a as [string, string, string, string]
+      // Any id, loaded or not (the outbox loads it first, so who has it is known when it is there).
       const item = known(s, itemId, view)
-      if (!item || !me) return null
+      if (!me) return null
       const assignTo = presetId.startsWith('assign:') ? presetId.slice('assign:'.length) : null
       if (presetId !== 'note' && !assignTo) return null
       const live = holders(s)
       if (assignTo && !live.has(assignTo)) return null
-      const named = [...new Set([...(assignTo ? [assignTo] : []), ...refsIn(text).filter((id) => live.has(id))])].filter((id) => id !== me)
-      // Written in a bot's own chat, it goes to the bot.
-      const to = named.length ? named : item.type === 'bot' ? [itemId] : []
+      // It goes to whoever is named in it, and to nobody else.
+      const to = [...new Set([...(assignTo ? [assignTo] : []), ...refsIn(text).filter((id) => live.has(id))])].filter((id) => id !== me)
       const said = text.trim()
       if (!said && !to.length) throw new Refused('Nothing to send.')
       return [
-        ...(said ? [op.set(commentId, 'type', 'topic'), op.set(commentId, 'text', said), op.link(itemId, commentId, 'comments')] : []),
+        ...(said ? [...pullIn(said, view), op.set(commentId, 'type', 'topic'), op.set(commentId, 'text', said), op.link(itemId, commentId, 'comments')] : []),
         ...to.map((x) => op.link(itemId, x, 'assignees')),
         // Handing it on takes it off whoever sent it.
-        ...(to.length && item.assignees.includes(me) ? [op.unlink(itemId, me, 'assignees')] : []),
+        ...(to.length && item?.assignees.includes(me) ? [op.unlink(itemId, me, 'assignees')] : []),
       ]
     }
     case 'create': {
       const [title, parentId, id] = a as [string, string | null, string]
       const parent = parentId ? known(s, parentId, view) : null
-      if (!me || (parentId && !parent)) return null
+      if (!me) return null
       // Given to whoever made it, so theirs (assigning one nobody owns owns it); a task in a topic's chat is pinned there.
       return [
+        ...pullIn(title, view),
         op.set(id, 'type', 'topic'), op.set(id, 'text', title),
         ...(parentId ? [op.link(parentId, id, 'comments')] : []),
         op.link(id, me, 'assignees'),
@@ -112,9 +111,7 @@ export function opsFor(w: Write, s: Shown, me: string, view: EntityView | null =
     }
     case 'setValue': {
       const [id, key, value] = a as [string, string, unknown]
-      const item = known(s, id, view)
-      // `open` is a value like any other (a checkbox in notes).
-      if (!item || NOT_WRITTEN.has(key)) return null
+      // Any key on any id, loaded or not, as it is: `open` is a checkbox in notes, `type` makes or archives the item.
       return [op.set(id, key, (value ?? null) as Value)]
     }
     case 'pin': {
@@ -132,6 +129,25 @@ export function subjectOf(w: Write): string | null {
   const id = w.method === 'create' ? w.args[1] : w.args[0]
   return typeof id === 'string' && id ? id : null
 }
+
+/** What the outbox loads before working out a change's ops: the item it is about, and the URLs in what it says. */
+export function loadsFor(w: Write): string[] {
+  const text = w.method === 'send' ? w.args[2] : w.method === 'create' ? w.args[0] : null
+  const subject = subjectOf(w)
+  return [...(subject ? [subject] : []), ...(typeof text === 'string' ? urlsIn(text) : [])]
+}
+
+/**
+ * The URLs in what is said, pulled in as their items before it is written (`pulledIn`): those that have none yet, as
+ * the window's egdb has them (loaded first: `loadsFor`). With no view, none: what is there is not known.
+ */
+const pullIn = (text: string, view: EntityView | null): Op[] =>
+  view
+    ? pulledIn(text, (url) => !!view.get(url)?.values?.type).flatMap((p) => [
+        op.set(p.id, 'type', p.type),
+        ...Object.entries(p.params).filter(([, v]) => v !== undefined && v !== null).map(([k, v]) => op.set(p.id, k, v as Value)),
+      ])
+    : []
 
 /** A set of notes (engine `newNotes`): a topic titled `title` that shows its notes, pinned to `pinTo` and pinning `pinIn`. */
 export const newNotesOps = (id: string, title: string, pin: { pinTo?: string | null; pinIn?: string | null } = {}): Op[] => [
@@ -184,7 +200,7 @@ export function inferredTypeOps(id: string, values: Record<string, unknown>): Op
   if (values.type === got.type) return []
   return [
     op.set(id, 'type', got.type),
-    ...Object.entries(got.params).filter(([k, v]) => v !== undefined && !NOT_WRITTEN.has(k) && values[k] !== v).map(([k, v]) => op.set(id, k, v as Value)),
+    ...Object.entries(got.params).filter(([k, v]) => v !== undefined && k !== 'type' && values[k] !== v).map(([k, v]) => op.set(id, k, v as Value)),
   ]
 }
 
@@ -242,15 +258,16 @@ export function pasteOps(
   return { id, ops }
 }
 
-const SITS_IN: LinkPair[] = [
-  ['comments', 'inbound'],
-  ['notes', 'inbound'],
-]
 
 /**
  * A paste written through `egdb` (`pasteOps`): a file's bytes kept first (`keepFile`, the backend's), a web address's
  * item read to see whether it is there and what it sits in. Answers the item's id.
  */
+const SITS_IN: LinkPair[] = [
+  ['comments', 'inbound'],
+  ['notes', 'inbound'],
+]
+
 export async function pasteThrough(
   egdb: Egdb,
   target: PasteTarget,
