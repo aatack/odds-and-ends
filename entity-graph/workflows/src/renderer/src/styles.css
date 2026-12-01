@@ -599,6 +599,8 @@ button[data-ui].link.item-ref .icon { width: 13px; height: 13px; align-self: cen
 .zoom-buttons button { display: inline-flex; padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
 .zoom-buttons .icon { width: 16px; height: 16px; }
 .file-text { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; }
+/* Read, its text is as tall as it is and the body scrolls; only the editor shrinks to fill the view. */
+.file-text > :not(.file-editor) { flex-shrink: 0; }
 .file-edit-bar { display: flex; align-items: center; gap: 6px; }
 .file-edit-bar .icon { width: 14px; height: 14px; vertical-align: -2px; }
 .file-editor { flex: 1; min-height: 300px; resize: none; font-family: var(--font-mono, 'Fira Code Variable', monospace); font-size: 12px; line-height: 1.45; padding: 8px 10px; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; tab-size: 2; }
