@@ -13,7 +13,8 @@ and *item* is the general word for one; *topic* is the `topic` type.
 - A topic holds two lists: its **comments** (its chat, its history: `comments`
   links) and its **notes** (a tree of topics: `notes` links). Its `display` says
   which its view shows (`comments`, the default, or `notes`). A bot's or script's
-  own chat is its comments too. The items form one tree.
+  own chat is its comments too. An item may sit in any number of places (egdb's links
+  are a graph): a link adds a place, and taking it off takes off only that one.
 - To wait on something, a topic is assigned to it: a script (to wait on a PR, a
   message, a time), a bot or a person. A task in another is a card in its chat,
   and nothing more.
@@ -136,8 +137,8 @@ An older build's `widget`, `process`, `search` and `approval` items are left out
   new bot or script is owned as it is made; a topic only once it is given to
   someone (`assignees` as it is made, or assigned later while nobody owns it),
   and `create` gives it to its maker. Either way the owner is whoever made or
-  gave it if a person; else the owner of what it is in; else the owner of the
-  bot that made it (`Engine.ownerFor`). A comment or a note is nobody's.
+  gave it (a person, or a bot itself); else nobody, when there is no natural
+  owner (`Engine.ownerFor`). A comment or a note is nobody's.
 - **Pinning is a link too**: a `pins` link from an item to what is pinned to it
   (`putPin`), sorted by when; followed backwards, where an item is
   referenced. A task is pinned to the topic it is made in; an item added with

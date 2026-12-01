@@ -99,7 +99,7 @@ const Message = memo(function Message(props: MessageProps) {
     <div className={`bubble-row ${mine ? 'mine' : 'theirs'}`}>
       {!mine && <ItemAvatar info={e} owner={props.ownerId ? { name: props.ownerName ?? props.ownerId, onOpen: () => props.onOpen(props.ownerId!) } : null} />}
       <div className="bubble-stack">
-        <div className={`bubble bubble-${e.type}`} title={`${who ? `${who}, ` : ''}${time(e.createdAt)}`} {...menu(e.id, () => props.onEdit(e.id))}>
+        <div className={`bubble bubble-${e.type}`} title={`${who ? `${who}, ` : ''}${time(e.createdAt)}`} {...menu(e.id, () => props.onEdit(e.id), undefined, { parent: props.here, via: 'comments' })}>
           {!mine && who && <span className="bubble-who">{who}</span>}
           <ItemCard {...props} editing={props.mentions ? { mentions: props.mentions, onDone: () => props.onEdit(null) } : undefined} />
           <span className="bubble-time">{shortTime(e.createdAt)}</span>

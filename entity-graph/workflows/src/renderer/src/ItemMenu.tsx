@@ -4,7 +4,6 @@ import { ChevronRight, X } from 'lucide-react'
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { op, type Op } from 'egdb-client'
 import type { Overview } from '../../shared/types'
-import { GROUPS, key, placeOf } from '../../shared/model'
 import { useItemDetail } from './state/detail'
 import { DISPLAYS, type Display } from '../../shared/views'
 import { ItemPicker } from './ItemPicker'
@@ -15,20 +14,21 @@ import { api } from './useWorkflows'
 import { itemText } from './itemText'
 import { useEgdb } from 'egdb-client/react'
 import { mnemonics } from './mnemonics'
-import { forwardAtom, HISTORY_LIMIT, menuAtom, renameAtom, sameView, viewsAtom, type View } from './views'
+import { forwardAtom, HISTORY_LIMIT, menuAtom, renameAtom, sameView, viewsAtom, type Shown, type View } from './views'
 
 /**
  * What to spread on anything standing for an item, so a right-click on it opens the item menu. `edit`, given, is the
  * menu's Edit: it starts editing the item where it is drawn. `move`, given, is its Move to and Put in it, done where it
- * is drawn (the notes tree picks the other end as its keys do); without it, they open the picker.
+ * is drawn (the notes tree picks the other end as its keys do); without it, they open the picker. `from`, given, is
+ * where it is shown (a chat's comments): Move to takes it out of there; shown in no place, it only puts it in another.
  */
 export function useItemMenu() {
   const setMenu = useSetAtom(menuAtom)
-  return (id: string, edit?: () => void, move?: (into: boolean) => void) => ({
+  return (id: string, edit?: () => void, move?: (into: boolean) => void, from?: Shown) => ({
     onContextMenu: (e: MouseEvent) => {
       e.preventDefault()
       e.stopPropagation()
-      setMenu({ x: e.clientX, y: e.clientY, id, edit, move })
+      setMenu({ x: e.clientX, y: e.clientY, id, edit, move, from })
     },
   })
 }
@@ -46,10 +46,10 @@ const SUGGESTED = 5
  * - **Copy** (its card, as text; hover for its pill, card, focus or id, and a file item's file itself, in the app on
  *   this machine).
  * - **Links**: Pin to, Assign to and Set owner, each with suggestions, Choose… (the picker) and the links it has
- *   now, to take off. Then Move to (into another item, by the link it sits by now: in a chat it stays a comment, in a
- *   tree a note; sitting in none, a note) and Put in it (what is picked goes into its notes), as the notes tree's `x`
- *   (or `Shift+R`) and `r`: in the tree they start the same pick (`useItemMenu`'s `move`), elsewhere they open the
- *   picker.
+ *   now, to take off. Then Move to (out of where it is shown, into another item by the same link: in a chat it stays
+ *   a comment; shown in no place, a note, and nothing is taken out) and Put in it (what is picked goes into its notes,
+ *   staying wherever else it is), as the notes tree's `x` and `r`: in the tree they start the same pick
+ *   (`useItemMenu`'s `move`), elsewhere they open the picker.
  * - **Its actions** (`itemActions`: Drop, its type's own, the custom ones), as the right pane has them.
  */
 export function ItemMenu({ act, overview, recent }: { overview: Overview; recent: Recent; act: Act }) {
@@ -66,7 +66,7 @@ export function ItemMenu({ act, overview, recent }: { overview: Overview; recent
   const [at, setAt] = useState<At>({ top: null, sub: null })
   // What the key handler works on: the menu as last drawn.
   const keysRef = useRef<MenuKeys | null>(null)
-  const [picking, setPicking] = useState<{ kind: LinkKind; id: string } | null>(null)
+  const [picking, setPicking] = useState<{ kind: LinkKind; id: string; from?: Shown | null } | null>(null)
   // Placed by Floating UI at the cursor: flipped above it, or shifted along, so it always stays in the window,
   // and placed again as it grows (its actions come in a moment after it opens).
   const { refs, floatingStyles } = useFloating({
@@ -100,17 +100,16 @@ export function ItemMenu({ act, overview, recent }: { overview: Overview; recent
     }
   }, [menu, setMenu])
 
-  /** Moves `what` into `into` (null: into none), out of wherever it sits now, by `via`: its link there now, else notes. */
-  const moveInto = (what: string, into: string | null, via?: 'notes' | 'comments') =>
+  /**
+   * Puts `what` in `into` (null: in nothing more), by `via` (else the link it is shown by, else notes), and takes it out
+   * of `from` (where it was shown, if anywhere). Anywhere else it sits, it stays: an item may sit in any number of places.
+   */
+  const moveInto = (what: string, into: string | null, via?: 'notes' | 'comments', from?: Shown | null) =>
     act(async () => {
-      // Where it sits must be known, to take it out of there: loaded first if it isn't.
-      const has = egdb.view().get(what)?.links
-      if (!has?.[key(['notes', 'inbound'])] || !has?.[key(['comments', 'inbound'])]) await egdb.load([what], GROUPS)
-      const at = placeOf(egdb.view(), what)
-      const by = via ?? at?.via ?? 'notes'
-      if (at?.parent === into && at?.via === by) return
-      const ops: Op[] = [...(at ? [op.unlink(at.parent, what, at.via)] : []), ...(into ? [op.link(into, what, by)] : [])]
-      await egdb.write(ops)
+      const by = via ?? from?.via ?? 'notes'
+      if (from && from.parent === into && from.via === by) return
+      const ops: Op[] = [...(from ? [op.unlink(from.parent, what, from.via)] : []), ...(into ? [op.link(into, what, by)] : [])]
+      if (ops.length) await egdb.write(ops)
     })
   const picker = picking && <LinkPicker {...picking} overview={overview} recent={recent} act={act} moveInto={moveInto} onClose={() => setPicking(null)} />
   if (!menu) return picker || null
@@ -174,8 +173,10 @@ export function ItemMenu({ act, overview, recent }: { overview: Overview; recent
     },
   ]
   // Where it sits now, and where it might go: the item on screen, then what was viewed lately.
-  const parent = info?.parentId ?? null
-  const parentVia = info?.via ?? null
+  // Where it was shown, when the menu was opened (a chat's comments): Move to takes it out of there.
+  const from = menu.from ?? null
+  const parent = from?.parent ?? null
+  const parentVia = from?.via ?? null
   const moveTo = [...new Set([...(focused ? [focused] : []), ...recent.viewed])].filter((o) => o !== id && o !== parent && overview.items.some((i) => i.id === o))
   // The menu as data, so the mouse and the keys work it alike: its rows (a submenu each may have), separators and notes.
   const top: Entry[] = [
@@ -231,15 +232,15 @@ export function ItemMenu({ act, overview, recent }: { overview: Overview; recent
       : {
           key: 'move',
           label: 'Move to',
-          run: done(() => setPicking({ kind: 'move', id })),
+          run: done(() => setPicking({ kind: 'move', id, from })),
           sub: [
-            ...moveTo.slice(0, SUGGESTED).map((o): Row => ({ key: `>${o}`, label: title(o), target: true, dynamic: true, run: done(() => void moveInto(id, o)) })),
-            { key: 'choose', label: 'Choose…', run: done(() => setPicking({ kind: 'move', id })) },
+            ...moveTo.slice(0, SUGGESTED).map((o): Row => ({ key: `>${o}`, label: title(o), target: true, dynamic: true, run: done(() => void moveInto(id, o, undefined, from)) })),
+            { key: 'choose', label: 'Choose…', run: done(() => setPicking({ kind: 'move', id, from })) },
             ...(parent
               ? [
                   SEPARATOR,
                   { note: parentVia === 'comments' ? 'In the chat of' : 'In the notes of' },
-                  { key: `<${parent}`, label: title(parent), target: true, dynamic: true, icon: <X className="icon" />, run: done(() => void moveInto(id, null)) },
+                  { key: `<${parent}`, label: title(parent), target: true, dynamic: true, icon: <X className="icon" />, run: done(() => void moveInto(id, null, undefined, from)) },
                 ]
               : []),
           ],
@@ -348,7 +349,7 @@ type MenuKeys = { top: Entry[]; at: At; setAt: (at: At) => void; sub: string | n
  * and bots to assign it to), ticking what it has now; picking a row links it, or takes it off. An owner is one: picking
  * someone gives it to them.
  */
-function LinkPicker({ kind, id, overview, recent, act, moveInto, onClose }: { kind: LinkKind; id: string; overview: Overview; recent: Recent; act: Act; moveInto: (what: string, into: string | null, via?: 'notes' | 'comments') => Promise<void>; onClose: () => void }) {
+function LinkPicker({ kind, id, from = null, overview, recent, act, moveInto, onClose }: { kind: LinkKind; id: string; from?: Shown | null; overview: Overview; recent: Recent; act: Act; moveInto: (what: string, into: string | null, via?: 'notes' | 'comments', from?: Shown | null) => Promise<void>; onClose: () => void }) {
   const egdb = useEgdb()
   const { detail: d, loading } = useItemDetail(id, overview.me.id || egdb.author, overview)
   const value = loading ? null : !d ? [] : kind === 'pin' ? d.info.pinnedIn : kind === 'assign' ? (d.item?.item.assignees ?? []) : d.info.owner ? [d.info.owner] : []
@@ -363,7 +364,7 @@ function LinkPicker({ kind, id, overview, recent, act, moveInto, onClose }: { ki
         verb={kind === 'move' ? 'Move here' : 'Put in'}
         onPick={(to) => {
           onClose()
-          void (kind === 'move' ? moveInto(id, to) : moveInto(to, id, 'notes'))
+          void (kind === 'move' ? moveInto(id, to, undefined, from) : moveInto(to, id, 'notes'))
         }}
         onClose={onClose}
       />

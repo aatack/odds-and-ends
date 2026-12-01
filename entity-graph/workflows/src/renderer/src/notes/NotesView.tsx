@@ -18,7 +18,7 @@ import { DialogContext, modalOpen } from '../state/ui'
 import { TextInput, type Mentions } from '../TextInput'
 import { findAtom } from '../views'
 import { titleKey } from '../../../shared/views'
-import { clearNotesError, createNote, notesError, moveNote, resolve, setNoteOpen, setNoteValue, useNotes, type NotesRow } from './store'
+import { clearNotesError, createNote, linkNote, notesError, moveNote, resolve, setNoteOpen, setNoteValue, useNotes, type NotesRow } from './store'
 import { Margin } from '../Margin'
 import { pasteHere } from '../paste'
 import './notes.css'
@@ -45,7 +45,8 @@ const editsAtom = atomWithStorage<Record<string, Edit>>('workflows.notes.edits',
  * by selecting a row, in this tree or another reached with `d`, and pressing the key again (either `r` for a link: its
  * way is settled); or in the picker, from the corner. Not kept: a reload forgets it.
  */
-type Picking = { kind: 'move' | 'link'; reverse?: boolean; subject: string; label: string }
+/** A move (`x`: out of `from`, the note it is shown under) or a link (`r`, `shift+r`: the old place stays). */
+type Picking = { kind: 'move' | 'link'; reverse?: boolean; subject: string; from?: string | null; label: string }
 const pickingAtom = atom<Picking | null>(null)
 
 type Row = NotesRow
@@ -157,7 +158,8 @@ export function NotesView(props: { info: ItemInfo; tasks: Item[]; recent: Recent
     setPicking(null)
     setChoosing(false)
     const [what, into] = pickingInto ? [picking.subject, chosen] : [chosen, picking.subject]
-    moveNote(what, into)
+    if (picking.kind === 'move') moveNote(what, picking.from ?? null, into)
+    else linkNote(what, into)
     setCollapsed(resolve(into), false)
   }
 
@@ -224,12 +226,12 @@ export function NotesView(props: { info: ItemInfo; tasks: Item[]; recent: Recent
     else if (k === 'Q') run(() => setOpenOnly((v) => !v))
     else if (k === 'd') run(() => selected.id !== root && onOpen(selected.id))
     else if (k === 'A') run(onBack)
-    else if (k === 'x') run(() => parentPath.length && setPicking({ kind: 'move', subject: selected.id, label: textOf(selected.info) }))
+    else if (k === 'x') run(() => parentPath.length && setPicking({ kind: 'move', subject: selected.id, from: parentPath[parentPath.length - 1], label: textOf(selected.info) }))
     else if (k === 'r' || k === 'R') run(() => setPicking({ kind: 'link', reverse: k === 'R', subject: selected.id, label: textOf(selected.info) }))
     else if ((k === 'Delete' || k === 'Backspace') && parentPath.length)
-      // Out of its note, into none; the row above is selected, as in entity-graph.
+      // Out of the note it is shown under here (anywhere else it sits, it stays); the row above is selected, as in entity-graph.
       run(() => {
-        moveNote(selected.id, null)
+        moveNote(selected.id, parentPath[parentPath.length - 1], null)
         select(rows[at - 1].path)
       })
     else if (k === 'Escape') {
@@ -295,7 +297,7 @@ export function NotesView(props: { info: ItemInfo; tasks: Item[]; recent: Recent
             // As `x` (or `Shift+R`) and `r` on the row: it is selected, and the next row picked is the other end.
             select(r.path)
             const label = textOf(r.info)
-            setPicking(!into ? { kind: 'link', subject: r.id, label } : r.path.length > 1 ? { kind: 'move', subject: r.id, label } : { kind: 'link', reverse: true, subject: r.id, label })
+            setPicking(!into ? { kind: 'link', subject: r.id, label } : r.path.length > 1 ? { kind: 'move', subject: r.id, from: r.path[r.path.length - 2], label } : { kind: 'link', reverse: true, subject: r.id, label })
           })}
         >
           <span

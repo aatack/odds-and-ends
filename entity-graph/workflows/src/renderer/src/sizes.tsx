@@ -60,7 +60,8 @@ export function Pill({ id, label, icon, onOpen }: { id: string; label: ReactNode
 /** Given while a card is being edited (Edit in its menu): what its box's `@` picks from, and how to stop. */
 export type Editing = { mentions: Mentions; onDone: () => void }
 
-export type CardProps = { info: ItemInfo; find: string; catalog: Catalog; act: Act; onOpen: (id: string) => void; editing?: Editing }
+/** `here`: the item whose chat it is shown in, if any (a script's play button runs it there). */
+export type CardProps = { info: ItemInfo; find: string; catalog: Catalog; act: Act; onOpen: (id: string) => void; editing?: Editing; here?: string }
 
 /**
  * Each type's card: what it shows in a chat, and how it is edited (`editing`: each card says which of its values its
@@ -80,7 +81,7 @@ export const CARDS: Partial<Record<ItemKind, (p: CardProps) => ReactNode>> = {
     ),
   file: ({ info: e, onOpen, editing, act }) => (editing ? <EditValue info={e} valueKey="title" editing={editing} act={act} /> : <FileCard info={e} onOpen={onOpen} />),
   // A script: its name, what it does, how it stands, and a play button that runs it on the item it sits in.
-  script: ({ info: e, act, editing }) => (editing ? <EditValue info={e} valueKey="name" editing={editing} act={act} /> : <ScriptCard info={e} on={e.parentId} act={act} />),
+  script: ({ info: e, act, editing, here }) => (editing ? <EditValue info={e} valueKey="name" editing={editing} act={act} /> : <ScriptCard info={e} on={here ?? e.parentId} act={act} />),
   link: ({ info: e, find, editing, act }) => editing ? <EditValue info={e} valueKey="title" editing={editing} act={act} /> : (
     <a className="link-card" href={String(e.params.url)} target="_blank" rel="noreferrer">
       <Marked text={String(e.params.title || e.params.url)} phrase={find} />

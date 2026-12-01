@@ -5,7 +5,7 @@
 // the engine sets). The window's other changes (new notes, a type's script, a bot's settings, an inferred type) are
 // ops too, written with `egdb.write` where they are made.
 
-import { op, type Egdb, type EntityView, type LinkPair, type Op, type Value } from 'egdb-client'
+import { op, type Egdb, type EntityView, type Op, type Value } from 'egdb-client'
 import { GROUPS, infoOf, key } from '../../../shared/model'
 import { inferPasted, inferType, pulledIn, urlsIn } from '../../../shared/infer'
 import { titleKey } from '../../../shared/views'
@@ -236,7 +236,6 @@ export async function setInferredType(egdb: Egdb, id: string, values?: Record<st
 /** What a pasted address's item is now, if it has one: whether it is there, and what it sits in. */
 export interface Existing {
   exists: boolean
-  sitsIn: string | null
 }
 
 /**
@@ -264,10 +263,8 @@ export function pasteOps(
   if (!got.id) {
     id = newId()
     ops = make(id, got.type, got.params, into)
-  } else if (into && existing.exists && existing.sitsIn) {
-    id = newId()
-    ops = make(id, 'topic', { text: got.id }, into)
   } else {
+    // An address is its item's id: pasted anywhere, it is that item, put there too (wherever else it is, it stays).
     id = got.id
     ops = existing.exists ? (into ? [op.link(into, id, via)] : []) : make(id, got.type, got.params, into)
   }
@@ -281,11 +278,6 @@ export function pasteOps(
  * A paste written through `egdb` (`pasteOps`): a file's bytes kept first (`keepFile`, the backend's), a web address's
  * item read to see whether it is there and what it sits in. Answers the item's id.
  */
-const SITS_IN: LinkPair[] = [
-  ['comments', 'inbound'],
-  ['notes', 'inbound'],
-]
-
 export async function pasteThrough(
   egdb: Egdb,
   target: PasteTarget,
@@ -294,11 +286,10 @@ export async function pasteThrough(
 ): Promise<string> {
   const given = 'file' in pasted ? { file: await keepFile(pasted.file.name, pasted.file.base64) } : pasted
   const url = 'text' in given ? inferPasted(given).id : undefined
-  let existing: Existing = { exists: false, sitsIn: null }
+  let existing: Existing = { exists: false }
   if (url) {
-    await egdb.load([url], SITS_IN)
-    const r = egdb.view().get(url)
-    existing = { exists: !!r?.values?.type, sitsIn: SITS_IN.map(([t, d]) => r?.links[`${t}\u0000${d}`]?.[0]?.source).find(Boolean) ?? null }
+    await egdb.load([url])
+    existing = { exists: !!egdb.view().get(url)?.values?.type }
   }
   const { id, ops } = pasteOps(target, given, existing, uuid)
   if (ops.length) await egdb.write(ops)

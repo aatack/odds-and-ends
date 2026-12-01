@@ -22,7 +22,7 @@ import type { EgdbSink } from './egdb'
 import { viewText, type Size, type Who } from './views'
 import { assignedTo, byTouched, changesTo, findIds, LISTED, ofType, runnableScripts, seqOf, type Stamp } from '../shared/reads'
 import { genericKind } from '../shared/kinds'
-import { detailOf, inferredInfoOf, infoOf, itemOf, key, notAnItem, others, placeOf } from '../shared/model'
+import { detailOf, inferredInfoOf, infoOf, itemOf, key, notAnItem, others } from '../shared/model'
 import { legacyValues } from '../shared/legacy'
 import { agentOf, agentParams, cycleMinutesOf, DEFAULT_MODEL } from '../shared/overview'
 import { focusKind, titleKey } from '../shared/views'
@@ -273,24 +273,37 @@ export class Engine extends EventEmitter {
     return Math.max(0, ...links.map((l) => l.sort)) + 1
   }
 
+  /** Whether `parent` holds `id` by `via` now. */
+  private holds(parent: string, id: string, via: Via): boolean {
+    return others(this.cached(), parent, [via, 'outbound']).includes(id)
+  }
+
   /**
-   * Moves an item into another (null: into none), at its end, by `via`: the links it sits by are removed (egdb keeps
-   * that they were) and one from where it goes is added. Who made it, and when, stay.
+   * Puts an item in another, at its end, by `via` (its comments or notes), leaving it wherever else it sits: an item may
+   * sit in any number of places (AGENTS.md). Already there, nothing changes.
    */
-  private putMove(id: string, to: string | null, via: Via, by: string, at = this.now()): void {
-    const place = placeOf(this.cached(), id)
-    if (place?.parent === to && place?.via === via) return
-    if (!place && to === null) return
+  private putLink(id: string, to: string, via: Via, by: string, at = this.now()): void {
+    if (this.holds(to, id, via)) return
+    this.db.put([{ link: { source: to, destination: id, link_type: via, sort: { explicit: this.nextSeq(to) } } }], by, at)
+  }
+
+  /** Takes an item out of one place (`from`'s comments or notes), leaving it wherever else it sits. */
+  private putUnlink(id: string, from: string, via: Via, by: string, at = this.now()): void {
+    if (!this.holds(from, id, via)) return
+    this.db.put([{ link: { source: from, destination: id, link_type: via, sort: 'removed' } }], by, at)
+  }
+
+  /**
+   * Moves an item into another (null: into none), at its end, by `via`: out of `from` (the place it is moved from), or,
+   * with none said, out of every place it sits (egdb keeps that it was there). Who made it, and when, stay.
+   */
+  private putMove(id: string, to: string | null, via: Via, by: string, at = this.now(), from?: { parent: string; via: Via }): void {
     const links = this.cached().get(id)?.links ?? {}
-    const from = (['comments', 'notes'] as const).flatMap((v) => (links[key([v, 'inbound'])] ?? []).map((l) => ({ source: l.source, via: v })))
-    this.db.put(
-      [
-        ...from.map((f): Op => ({ link: { source: f.source, destination: id, link_type: f.via, sort: 'removed' } })),
-        ...(to ? [{ link: { source: to, destination: id, link_type: via, sort: { explicit: this.nextSeq(to) } } }] : []),
-      ],
-      by,
-      at,
-    )
+    const out = from
+      ? [{ source: from.parent, via: from.via }]
+      : (['comments', 'notes'] as const).flatMap((v) => (links[key([v, 'inbound'])] ?? []).map((l) => ({ source: l.source, via: v })))
+    for (const f of out) if (!(to === f.source && via === f.via)) this.putUnlink(id, f.source, f.via, by, at)
+    if (to) this.putLink(id, to, via, by, at)
   }
 
   /** Gives an item to an owner (an `owns` link to it, sorted by when), taking it from whoever owned it; null: nobody. */
@@ -377,12 +390,10 @@ export class Engine extends EventEmitter {
     return others(this.cached(), itemId, ['owns', 'inbound'])[0] ?? null
   }
 
-  /** Who a new item is owned by: the person who made it; else the owner of what it is in; else the owner of the bot that made it. */
-  private ownerFor(createdBy: string, parentId: string | null): string | null {
+  /** Who a new item is owned by: whoever made it (a person, or a bot: `bot:<id>`); nobody when there is no one natural (a script, the system). */
+  private ownerFor(createdBy: string): string | null {
     if (this.isUser(createdBy)) return createdBy
-    if (parentId && this.owner(parentId)) return this.owner(parentId)
-    const bot = /^bot:(.+)$/.exec(createdBy)?.[1]
-    return bot ? this.owner(bot) : null
+    return /^bot:(.+)$/.exec(createdBy)?.[1] ?? null
   }
 
   /**
@@ -655,7 +666,7 @@ export class Engine extends EventEmitter {
     // Not with `own` false (Ctrl+U in the window): that only sets or unsets the assignee.
     const r = this.row(itemId)
     if (own && on && r?.type === 'topic' && !this.owner(itemId)) {
-      const owner = this.ownerFor(actor, r.parentId)
+      const owner = this.ownerFor(actor)
       if (owner) this.putOwner(itemId, owner, actor)
     }
     this.putAssigned(itemId, to, on, actor)
@@ -1219,8 +1230,8 @@ export class Engine extends EventEmitter {
       // comment, a note) is owned by nobody.
       const given = topic && Array.isArray(assignees) && assignees.length && !spec.bare ? (assignees as string[]) : []
       if (!spec.bare && (topic ? given.length > 0 : OWNED.includes(spec.type))) {
-        // A bot or script nobody would own (made from outside, say) is the person signed in's: unowned, it would never run.
-        const owner = this.ownerFor(createdBy, parentId) ?? (!topic && this.isUser(this.me()) ? this.me() : null)
+        // Whoever made it owns it; nobody, when no one natural did (a script, the system).
+        const owner = this.ownerFor(createdBy)
         if (owner) this.putOwner(id, owner, createdBy, at)
       }
       if (topic) {
@@ -1367,7 +1378,7 @@ export class Engine extends EventEmitter {
         // An item whose id is its address (a link, a Slack message…), as a paste or a pulled-in URL makes it.
         if (/^https?:\/\//.test(id)) {
           this.addAs(id, { type: m.type as ItemSpec['type'], params: m.params }, actor)
-          if (m.parent) this.putMove(id, m.parent, m.via, actor, at())
+          if (m.parent) this.putLink(id, m.parent, m.via, actor, at())
           ids.push(id)
           continue
         }
@@ -1383,9 +1394,10 @@ export class Engine extends EventEmitter {
         }
         const { source, destination, link_type: type, sort } = o.link
         const off = sort === 'removed'
+        // An item may sit in any number of places: a link adds one, and taking it off takes off only that one.
         if (type === 'comments' || type === 'notes') {
-          if (!off) this.putMove(destination, source, type, actor, at())
-          else if (this.row(destination)?.parentId === source) this.putMove(destination, null, type, actor, at())
+          if (!off) this.putLink(destination, source, type, actor, at())
+          else this.putUnlink(destination, source, type, actor, at())
         } else if (type === 'assignees') this.setAssignee(source, off ? destination : this.resolveAssignee(destination), !off, actor)
         else if (type === 'owns') {
           if (!off) this.putOwner(destination, source, actor, at())
@@ -1434,8 +1446,8 @@ export class Engine extends EventEmitter {
   /**
    * Something a person pasted (or dropped), made the item it looks like (`inferPasted`, the one place that says what a
    * paste is) and put where it was pasted: in an item's comments or notes, pinned to an item, an item pinned to it, or
-   * in none (a file pasted into a text box, which refers to it). A web address that has its item already is that item;
-   * put in an item while it is in another, it is said there instead, as a topic of the address. Answers the item's id.
+   * in none (a file pasted into a text box, which refers to it). A web address that has its item already is that item,
+   * put there too. Answers the item's id.
    */
   async paste(target: PasteTarget, pasted: Pasted, actor = this.me()): Promise<string> {
     const got = inferPasted('file' in pasted ? { file: this.keepFile(pasted.file.name, pasted.file.base64) } : { text: pasted.text }, this.now())
@@ -1445,9 +1457,8 @@ export class Engine extends EventEmitter {
     const id = this.db.batch(() => {
       if (!got.id) return this.addNow(into, this.prepare([spec], 'human'), actor, into, via)[0]
       if (!this.row(got.id)) this.addAs(got.id, spec, actor)
-      if (!into) return got.id
-      if (this.row(got.id)!.parentId) return this.addNow(into, this.prepare([{ type: 'topic', params: { text: got.id } }], 'human'), actor, into, via)[0]
-      this.putMove(got.id, into, via, actor)
+      // An address is its item's id: pasted anywhere, it is that item, put there too (wherever else it is, it stays).
+      if (into) this.putLink(got.id, into, via, actor)
       return got.id
     })
     if ('pinTo' in target) this.putPin(target.pinTo, id, true, actor)
@@ -1504,11 +1515,11 @@ export class Engine extends EventEmitter {
   }
 
   /**
-   * Moves an item into another (null: into none), into its notes unless `via` says its comments: the notes view's move
-   * and link, and taking a note out of its parent. Who made it, and when, stay.
+   * Moves an item into another (null: into none), into its notes unless `via` says its comments: out of `from` (where it
+   * is moved from), or with none said, out of every place it sits. Who made it, and when, stay.
    */
-  async moveItem(itemId: string, to: string | null, actor = this.me(), via: Via = 'notes'): Promise<void> {
-    this.putMove(itemId, to, via, actor)
+  async moveItem(itemId: string, to: string | null, actor = this.me(), via: Via = 'notes', from?: { parent: string; via: Via }): Promise<void> {
+    this.putMove(itemId, to, via, actor, this.now(), from)
     this.emit('change')
   }
 

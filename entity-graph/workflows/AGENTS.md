@@ -301,8 +301,11 @@ shrink.
 [`docs/paradigm.md`](./docs/paradigm.md) is the idea, in a page.
 [`docs/items.md`](./docs/items.md) is how it is built; read it before changing the engine.
 
-- Everything is an **event**, topics included: one tree, held in egdb as entities joined by `comments` and `notes`
-  links. A **topic** is the one type people write (a comment, a task, a note: the old `task` and `note`): `text` (its
+- Everything is an **event**, topics included, held in egdb as entities joined by `comments` and `notes` links. These
+  follow egdb's structure, a graph: **an item may sit in any number of places** (several chats, several notes trees),
+  and a note in two parts of a tree is wanted. A link adds a place and taking it off takes off only that one; nothing
+  moves an item out of one place because it was put in another. Bots link to what exists elsewhere rather than copying
+  it. Views work relative to where an item is shown, never to a single "parent". A **topic** is the one type people write (a comment, a task, a note: the old `task` and `note`): `text` (its
   first line its title), `open` (only its checkbox in a tree of notes: true unticked, false ticked, absent none; no
   status), `section`, and `display` (which view it opens on: see **Views** under UI). Its comments are its history; its notes a tree of topics. A topic is a
   **task** while someone owns it (who is to see it through: `isTask` in `shared/views.ts`); whoever has it (its
@@ -321,8 +324,8 @@ shrink.
   followed backwards). Tasks, bots and scripts have an **owner**, a person or bot: an `owns` link to it. A bot or script
   is owned as it is made; a topic only once it is given to someone (`assignees` as it is made, or assigned later while
   nobody owns it; the window's `create` gives it to its maker), so comments and notes are nobody's. The owner is
-  whoever made or gave it if a person, else the owner of what it is in, else the owner of the bot that made it (the
-  `set_owner` tool changes it). Who made an item, and when, is who set its `type` value; a move changes neither. It
+  whoever made or gave it (a person, or a bot itself), else nobody, when there is no natural owner (a script, the
+  system, an MCP client) (the `set_owner` tool changes it). Who made an item, and when, is who set its `type` value; a move changes neither. It
   is a person's turn when they have it (`withYou`).
 - A **bot** is an item of its own (a `bot` item, in no item, its settings in its params): a name,
   instructions, a provider and model (opus by default), a `cycle_minutes` (30), and a folder and
@@ -422,10 +425,11 @@ Keys: `w`/`s` (or the arrows) move, `a` to the parent, Home/End; ←/→ fold; `
 anything else as itself) and `Shift+A` (or Alt+←) goes back; Enter adds a note in the row, `/` a section, `?` a
 checkbox, `e` edits (Enter, or pressing another row, writes; Escape doesn't; leaving the window or the view keeps the
 draft, per note, to finish); `Ctrl+/` toggles a section, `>` steps the checkbox (none, open, ticked); `x` then select
-where it goes and `x` again moves the row there, `r` then select what and `r` again puts it in the row, `Shift+R` the other way, the row into what is selected (either
-`r` finishes a link; either across
+where it goes and `x` again moves the row there (out of the note it is shown under, into the one selected: anywhere
+else it sits, it stays), `r` then select what and `r` again puts it in the row, `Shift+R` the other way, the row into
+what is selected (both add a link, leaving the old place as it is; either `r` finishes a link; either across
 trees reached with `d`; the corner says what waits, and its Pick… opens the app's picker); Delete/Backspace takes the
-row out of its note (into none); `q` sections only, `Shift+Q` open ones only; Ctrl+F finds (Enter hands the keys back),
+row out of the note it is shown under (anywhere else it sits, it stays); `q` sections only, `Shift+Q` open ones only; Ctrl+F finds (Enter hands the keys back),
 Escape clears a find or the filters. Where each tree was left (the row, what is folded) is kept per note. The wheel
 anywhere on the page scrolls the tree.
 
@@ -660,9 +664,11 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
   you, whoever things went to lately, the bots), Choose…, and under Unlink the links it has, each taken off when
   pressed. Then **Move to** and **Put in it**, the notes tree's `x` (or `Shift+R`) and `r`: in a tree
   (`useItemMenu(id, edit, move)`) they start the same pick there, the next row picked being the other end; elsewhere
-  Move to offers the item on screen and what was viewed lately, Choose… (the picker), and where it sits now (pressed,
-  it is taken out), and Put in it opens the picker. A move keeps the link the item sits by (in a chat it stays a
-  comment, in a tree a note; in none, a note); Put in it puts what is picked in its notes. Last, what can be done to it (`itemActions.ts`: Drop, for anything; its
+  Move to offers the item on screen and what was viewed lately, Choose… (the picker), and where it is shown (pressed,
+  it is taken out of there), and Put in it opens the picker. Both are relative to where the menu was opened
+  (`useItemMenu`'s `from`: a chat's comments): a move takes it out of there and puts it in by the same link (in a chat
+  it stays a comment; shown in no place, a note, and nothing is taken out); Put in it adds what is picked to its notes,
+  leaving it wherever else it is. Last, what can be done to it (`itemActions.ts`: Drop, for anything; its
   type's own, `TYPE_ACTIONS`, none yet). The right pane
   draws the same list as buttons (on a phone, the header's ⋯ menu), so they never differ. The keys work it as
   Windows' do (`menuKey`): each option underlines its access key (`mnemonics.ts`: the first letter of its label no

@@ -321,11 +321,14 @@ export const itemActions: Action[] = [
     name: 'move_item',
     unsafe: false,
     description:
-      "Move items into another item: into its comments (its chat; the default) or its notes, after what is there; or out of any (to: null). " +
-      'Who made each, and when, stay. For a message that went in the wrong topic.',
-    input: { item_ids: z.array(z.string()), to: z.string().nullable(), into: z.enum(['comments', 'notes']).optional() },
+      "Move items into another item: into its comments (its chat; the default) or its notes, after what is there; or out (to: null). " +
+      'Out of `from` (the item it is moved out of, by `from_via`: comments by default); with no `from`, out of every place it sits. ' +
+      'An item may sit in any number of places: to put one somewhere else too (a link to it, rather than a copy), `write` a `comments` or `notes` link instead. ' +
+      'Who made each, and when, stay.',
+    input: { item_ids: z.array(z.string()), to: z.string().nullable(), into: z.enum(['comments', 'notes']).optional(), from: z.string().optional(), from_via: z.enum(['comments', 'notes']).optional() },
     run: async (a, ctx) => {
-      for (const id of a.item_ids as string[]) await ctx.engine.moveItem(id, a.to as string | null, ctx.actor, (a.into as 'comments' | 'notes' | undefined) ?? 'comments')
+      const from = typeof a.from === 'string' ? { parent: a.from, via: (a.from_via as 'comments' | 'notes' | undefined) ?? 'comments' } : undefined
+      for (const id of a.item_ids as string[]) await ctx.engine.moveItem(id, a.to as string | null, ctx.actor, (a.into as 'comments' | 'notes' | undefined) ?? 'comments', from)
       return 'Moved.'
     },
   },
@@ -356,13 +359,13 @@ export const itemActions: Action[] = [
     unsafe: false,
     description: [
       'Change items with raw egdb ops: the one write. Ops are applied in order, as one change, as you.',
-      '- `{ set: { entity, key, value } }` sets a value (null clears it). On an id no item has, with key `type`, it makes an item of that id (a new UUID you choose); the batch\'s other sets on that id are its values. A topic is a task once someone has it: assigning one nobody owns makes whoever assigned it its owner. A bot or script is owned by whoever makes it.',
+      '- `{ set: { entity, key, value } }` sets a value (null clears it). On an id no item has, with key `type`, it makes an item of that id (a new UUID you choose); the batch\'s other sets on that id are its values. A topic is a task once someone has it: assigning one nobody owns makes whoever assigned it its owner. A bot or script is owned by whoever makes it (a bot\'s, by the bot).',
       '- `{ link: { source, destination, link_type, sort } }` adds a link; `sort: "removed"` takes it off. `sort` is `"timestamp"` (after the rest) or `{ explicit: n }`. Link types: `comments` (source holds destination in its chat), `notes` (in its tree), `assignees` (item → person, bot or script it is assigned to), `owns` (owner → item; one owner, a new one replaces the last), `pins` (item → what is pinned to it).',
       'Actions, as ops:',
       '- comment in a topic T: `set(id, type, "topic")`, `set(id, text, "…")`, `link(T, id, comments)`. A thing to be done: also `link(id, person, assignees)`. A note in its tree: `link(T, id, notes)`; `set(id, open, true)` draws it as a checkbox there (that is all `open` does on a topic).',
       '- assign X to B: `link(X, B, assignees)`; take it off: the same with `sort: "removed"`. Hand it on: both.',
       '- drop X: unlink its owner (`link(owner, X, owns, removed)`) and each assignee. There is no open or closed: an item is only who owns it and who has it (`open` is only a checkbox in notes).',
-      '- own: `link(person, X, owns)`. Pin P to X: `link(X, P, pins)`. Move X into Y\'s notes: `link(Y, X, notes)`.',
+      '- own: `link(person, X, owns)`. Pin P to X: `link(X, P, pins)`. Put X in Y\'s notes too: `link(Y, X, notes)`; in its chat: `link(Y, X, comments)`. An item may sit in any number of places, so link to what exists elsewhere rather than copying it. Move it: also `link(Z, X, notes, removed)` out of where it was.',
       '- rename a topic: set its `text` (its first line is its name). Change how it opens: set `display`.',
       'get_item shows an item\'s owner and assignees, to unlink. Any key may be set, and a link may point at an id no item has.',
     ].join('\n'),

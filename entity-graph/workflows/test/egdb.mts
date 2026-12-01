@@ -486,11 +486,11 @@ const file = join(dir, 'round-trip.egdb')
     assert.deepEqual((await detail(task)).item.children.map((c) => c.id), [url], 'a paste is in the chat')
     assert.ok(await win.undo())
     assert.equal((await stored([url])).length, 0, 'an undone paste is gone')
-    // Pasted again where it sits already elsewhere: said there, as a topic of the address.
+    // Pasted again where it sits already elsewhere: the same item, there too (an item may sit in any number of places).
     await pasteThrough(win, { into: id }, { text: url }, keep)
-    const said = await pasteThrough(win, { into: task }, { text: url }, keep)
-    assert.notEqual(said, url)
-    assert.equal((await detail(task)).item.children.find((c) => c.id === said)?.params.text, url)
+    assert.equal(await pasteThrough(win, { into: task }, { text: url }, keep), url)
+    assert.ok((await detail(task)).item.children.some((c) => c.id === url), 'the address is its item, wherever it is pasted')
+    assert.ok((await detail(id)).item.children.some((c) => c.id === url), 'and it stays where it was')
     // A file: kept by the backend, then a file item in no topic, pinned where it was pasted.
     const file = await pasteThrough(win, { pinTo: task }, { file: { name: 'a.txt', base64: Buffer.from('hello').toString('base64') } }, keep)
     assert.ok((await detail(task)).pins.some((p) => p.id === file), 'a pasted file is pinned')

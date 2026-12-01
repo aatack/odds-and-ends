@@ -8,7 +8,7 @@ import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import { op, type Egdb, type EntityView, type Filter, type Op, type Value } from 'egdb-client'
 import { useEgdb, useEntityView, useWalk } from 'egdb-client/react'
 import type { ItemInfo } from '../../../shared/types'
-import { GROUPS, infoOf, key, others, placeOf } from '../../../shared/model'
+import { GROUPS, infoOf, key, others } from '../../../shared/model'
 import { NOTES_FOLLOW } from '../../../shared/reads'
 import { uuid } from '../state/cache'
 
@@ -48,12 +48,17 @@ export const setNoteValue = (id: string, key: string, value: unknown) => write([
 /** Sets a note's checkbox (true unticked, false ticked, null none) and nothing else: its owner and who has it stay as they are. */
 export const setNoteOpen = (id: string, value: boolean | null) => write([op.set(id, 'open', value)])
 
-/** Moves an item into another's notes (null: into none), out of wherever it sits now. */
-export function moveNote(id: string, to: string | null): void {
-  const at = active && placeOf(active.view(), id)
-  if (at?.parent === to && at?.via === 'notes') return
-  write([...(at ? [op.unlink(at.parent, id, at.via)] : []), ...(to ? [op.link(to, id, 'notes')] : [])])
+/**
+ * Moves an item out of `from`'s notes (the note it is shown under here; null: none) into `to`'s (null: into none).
+ * Anywhere else it sits, it stays: an item may sit in any number of places.
+ */
+export function moveNote(id: string, from: string | null, to: string | null): void {
+  if (from === to) return
+  write([...(from ? [op.unlink(from, id, 'notes')] : []), ...(to ? [op.link(to, id, 'notes')] : [])])
 }
+
+/** Puts an item in `to`'s notes too, leaving it wherever else it sits. */
+export const linkNote = (id: string, to: string): void => write([op.link(to, id, 'notes')])
 
 /** Says something went wrong, as a failed change does. */
 export const notesError = (message: string) => {

@@ -63,7 +63,9 @@ export const searchFocusAtom = atom(0)
  * a tree can pick the other end (the notes view): `into` true moves the item into what is picked next, false puts what
  * is picked next into it.
  */
-export const menuAtom = atom<{ x: number; y: number; id: string; edit?: () => void; move?: (into: boolean) => void } | null>(null)
+/** Where an item was shown, when the menu was opened on it: in the comments or notes of `parent`. */
+export type Shown = { parent: string; via: 'notes' | 'comments' }
+export const menuAtom = atom<{ x: number; y: number; id: string; edit?: () => void; move?: (into: boolean) => void; from?: Shown } | null>(null)
 
 /** The task whose title is being renamed in its view's header, as the item menu's Rename asks. */
 export const renameAtom = atom<string | null>(null)
