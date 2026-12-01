@@ -37,7 +37,7 @@ function known(_s: Shown, id: string, view: EntityView | null): Known | null {
   return d ? { type: d.type, owner: d.owner, assignees: d.assignees ?? [], text: typeof d.params.text === 'string' ? d.params.text : null } : null
 }
 
-/** Who may hold items (people, bots, scripts with tasks), as the window read them from egdb (`Cache.setHolders`). */
+/** Who may hold items (people, bots, scripts with tasks, item types), as the window read them (`Cache.setHolders`). */
 const holders = (s: Shown): ReadonlySet<string> => s.holders ?? new Set()
 
 /** A refusal the engine would give, said here rather than written. */
@@ -96,7 +96,6 @@ export function opsFor(w: Write, s: Shown, me: string, view: EntityView | null =
     case 'setOwner': {
       const [id, owner] = a as [string, string | null]
       const item = known(s, id, view)
-      // An item type owning a script is the engine's to check.
       if (!item || (owner !== null && !holders(s).has(owner))) return null
       if (owner === item.owner) return []
       return owner ? [op.link(owner, id, 'owns')] : item.owner ? [op.unlink(item.owner, id, 'owns')] : []

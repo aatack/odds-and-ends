@@ -142,9 +142,8 @@ window: there `window.workflows` is the preload's, as always.
   outbox's changes go through it too, as ops (`state/ops.ts`'s `opsFor`, worked out from what was shown before the
   change: `cache.writeVia`, set by `WithEgdb`): a comment (and handing on), a new task (given to its maker, pinned in
   the topic it is made in), dropping, assigning, owning, renaming, a value, pinning. The item a change is
-  about is loaded first, so one not on screen goes as ops too. What still has no ops (a chat preset other than a note
-  or handing on; owning by an item type's name; naming someone the window has not read as a person, bot or script) is
-  the backend's own call: the last to move (see the top-level rule). So is a paste (`pasteThrough`): the window infers it (`inferPasted`), a file's bytes kept first by the
+  about is loaded first, so one not on screen goes as ops too. Only a change naming someone the window has not read
+  as a person, bot, script or item type (`Cache.setHolders`) is sent as the backend's own call, which resolves it. So is a paste (`pasteThrough`): the window infers it (`inferPasted`), a file's bytes kept first by the
   backend (`keepFile`), and writes it; an item whose id is its web address is made by ops too. The
   screenshot script runs on an egdb-server of its own (a temp file) so these screens have data.
 - **Undo and redo** (Ctrl+Z, and Ctrl+Shift+Z or Ctrl+Y, outside a text box: `useUndoKeys` in `App.tsx`; and Undo and
