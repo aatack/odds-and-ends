@@ -544,25 +544,6 @@ export class Engine extends EventEmitter {
   }
 
   /**
-   * Runs a tool for a person, from a task's chat input (`/`): any action, through `callAction` as theirs (so unsafe ones
-   * too: they pressed it). What it answered, or why it failed, is a note in the task.
-   */
-  async runTool(itemId: string, name: string, args: Record<string, unknown>, actor = this.me()): Promise<unknown> {
-    let out: unknown
-    try {
-      out = await this.callAction(name, args, { engine: this, author: this.isUser(actor) ? 'human' : 'bot', actor, itemId, runId: null })
-    } catch (e) {
-      this.add(itemId, [{ type: 'topic', params: { text: `Ran \`${name}\`: it failed: ${(e as Error).message}` } }], actor)
-      throw e
-    }
-    const shown = typeof out === 'string' ? out : JSON.stringify(out, null, 2)
-    const text = shown && shown !== 'null' ? `Ran \`${name}\`:\n\n\`\`\`${typeof out === 'string' ? '' : 'json'}\n${shown.length > 3000 ? `${shown.slice(0, 3000)}\n…` : shown}\n\`\`\`` : `Ran \`${name}\`.`
-    this.add(itemId, [{ type: 'topic', params: { text } }], actor)
-    await this.idle()
-    return out
-  }
-
-  /**
    * Sets one value on an item (null clears it): any key, any value (a topic's text, status or display, a bot's
    * instructions, a script's state on a topic it holds); a type's params are advice. Not how it stands (`type`, `state` and the like: those
    * have their own ways), nor what the app keeps for itself on a bot. egdb keeps every value it had. Whatever shows it

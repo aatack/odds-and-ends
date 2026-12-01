@@ -6,7 +6,6 @@ import type { Catalog, Item, PresetInfo } from '../../shared/types'
 import type { Someone } from './people'
 import { TypeIcon } from './icons'
 import { TextInput } from './TextInput'
-import { ToolRunner } from './ToolRunner'
 import type { Recent } from './sections'
 import { draftsAtom, withoutEmpty } from './views'
 import type { DefaultAction } from './defaultActions'
@@ -26,7 +25,7 @@ const lastSentences = (text: string): string => {
  * `draftKey`, until it is sent. An `@` typed at the start of a word opens the
  * finder, bots first; what is picked (or made, with Tab) takes the `@`'s place
  * as a reference, `[id]()` (TextInput). A bot referred to in a note is handed the task as it
- * is sent, and the human is taken off it. Escape leaves the `@` as typed. `/` typed first runs a tool (ToolRunner).
+ * is sent, and the human is taken off it. Escape leaves the `@` as typed.
  */
 export function Composer({
   catalog,
@@ -78,19 +77,6 @@ export function Composer({
     el.focus()
     el.setSelectionRange(el.value.length, el.value.length)
   }, [at])
-  // `/` typed into an empty input: run a tool.
-  const [runningTool, setRunningTool] = useState(false)
-  /** Puts the cursor back in the text box, at the end, once a modal over it has closed. */
-  const refocus = () => {
-    const put = () => {
-      const el = box.current
-      if (!el) return
-      el.focus()
-      el.setSelectionRange(el.value.length, el.value.length)
-    }
-    requestAnimationFrame(put)
-    setTimeout(put, 50)
-  }
   const send = async () => {
     if (empty) return void (await defaults[at]?.run())
     // Cleared at once (what is sent shows in the chat straight away); put back if it fails, unless something new is typed.
@@ -123,11 +109,7 @@ export function Composer({
           value={text}
           mentions={{ ...mention, bots: assignees }}
           aria-label={preset.name}
-          onText={(value) => {
-            // `/` as the first thing typed: pick a tool to run, rather than typing it.
-            if (!text && value === '/') return setRunningTool(true)
-            setText(value)
-          }}
+          onText={setText}
           onKeyDown={(e) => {
             if (e.key === 'Tab') {
               e.preventDefault()
@@ -168,16 +150,6 @@ export function Composer({
           <SendHorizontal className="icon" />
         </span>
       </span>
-      {runningTool && (
-        <ToolRunner
-          itemId={draftKey}
-          catalog={catalog}
-          onClose={() => {
-            setRunningTool(false)
-            refocus()
-          }}
-        />
-      )}
     </div>
   )
 }

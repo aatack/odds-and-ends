@@ -230,7 +230,7 @@ window: there `window.workflows` is the preload's, as always.
   drawn, sent again (1, 2, 5, then 10 s, or at once when the backend is heard from), and the view says how many wait.
   What they add has an id chosen here (`ItemSpec.id`, `create`'s and `send`'s last argument: any string, a person's
   only), so sending one twice adds it once. The backend's other calls change nothing in the store from the window (running
-  a bot or script, a tool from `/`, files' bytes, settings).
+  a bot or script, files' bytes, settings).
 - **On the phone** the overview, the outbox and the catalog are kept in local storage (per person), the open items in
   the person's lists are loaded into egdb's cache ahead (40), and a phone signed in before opens straight onto what was
   kept while it signs in behind (refused: back to signing in). The phone's listener gzips what it answers when asked.
@@ -433,7 +433,7 @@ merging, sending, deploying and deleting, in any integration.
 - `unsafe` is a required field on `Action`, so every new action has to declare it. If in doubt, it is unsafe.
 - **For now it is a label, not a gate** (aatack, Nov 2026): bots, scripts and custom-made scripts are given every tool,
   unsafe ones too (the only ones are GitHub's, which a bot could run with its shell anyway). The
-  bots' instructions say to act outside the app only when a person asked. The MCP page and the `/` tool runner mark
+  bots' instructions say to act outside the app only when a person asked. The MCP page marks
   unsafe tools. There are no approvals any more: an older build's `approval` items are left out on load.
 - Slack (`slack.ts`) is the app's one integration with tools: its reads are safe (through a cache in the backend's
   memory: names a day, channels an hour, messages five minutes), and there are no writes: `slackCall` calls only read methods (`READS`), so nothing posts to Slack. A Slack message's link

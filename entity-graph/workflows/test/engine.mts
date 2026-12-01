@@ -645,18 +645,6 @@ await engine.drop(loose)
   assert.equal(engine.settings.integrationValue('github', 'default_repo'), null)
 }
 
-// `/` in the chat input: any tool, as the person; what it answered is a note. An unsafe one is theirs to run.
-{
-  const t = (await engine.create('Tools'))!
-  await engine.runTool(t, 'list_people', {})
-  assert.match(String(last(t, 'topic').params.text), /^Ran `list_people`:\n\n```json\n/)
-  await engine.runTool(t, 'post_somewhere', { text: 'by hand' })
-  assert.equal(posted.pop(), 'by hand')
-  await assert.rejects(engine.runTool(t, 'nope', {}), /No action nope/)
-  assert.match(String(last(t, 'topic').params.text), /it failed: No action nope/)
-  await engine.drop(t)
-}
-
 // A handoff: a run done for now leaves one; the next run starts a fresh session, told it once, with each task in full.
 {
   const t = (await engine.create('Handoff'))!

@@ -444,8 +444,6 @@ export interface WorkflowsAPI {
   fileText: (itemId: string) => Promise<{ text: string | null; editable: boolean; path: string | null; size: number | null; missing: boolean }>
   /** Writes text over the file on this machine a file item refers to. */
   saveFileText: (itemId: string, text: string) => Promise<void>
-  /** Runs a tool (any action: the same registry as the MCP and a script's tools) as the person, from a task's `/`: what it answered is a note in the task. */
-  runTool: (itemId: string, name: string, args: Record<string, unknown>) => Promise<unknown>
   /** Pins items to an item, or (with `on` false) unpins them. */
   pin: (itemId: string, itemIds: string[], on: boolean) => Promise<void>
   /** Sets one value on an item (null clears it): a topic's text, `section`, `open` (its status) or `display`. */
@@ -564,7 +562,7 @@ export interface LogEntry {
 
 /** WorkflowsAPI's calls (all but the subscriptions), by name: each goes to the backend as it is. */
 export const API_METHODS = [
-  'overview', 'catalog', 'create', 'send', 'runNow', 'drop', 'write', 'egdb', 'paste', 'keepFile', 'fileData', 'fileText', 'saveFileText', 'runTool', 'pin', 'setValue', 'setOwner',
+  'overview', 'catalog', 'create', 'send', 'runNow', 'drop', 'write', 'egdb', 'paste', 'keepFile', 'fileData', 'fileText', 'saveFileText', 'pin', 'setValue', 'setOwner',
   'rename',
   'assign', 'wakeBot', 'users', 'signIn', 'integrations', 'addSlack', 'removeSlack', 'setIntegrationValue', 'integrationStatus', 'clearSlackCache', 'trustBotFolders', 'slackView', 'slackConversations', 'setDeepgramKey', 'deepgramKey', 'hasDeepgram', 'mcp', 'regenerateMcpToken', 'setMcpPort',
   'source', 'phone', 'setPhoneTailnet', 'setPhonePort', 'setPhoneTailnetPort', 'regeneratePhoneToken',
