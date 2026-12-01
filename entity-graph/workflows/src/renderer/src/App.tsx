@@ -525,7 +525,7 @@ function ItemsMain({ mobile }: { mobile: boolean }) {
     )
   const onGo = (place: string) => (place === 'next' ? void w.next() : w.open({ kind: place } as View))
   if (w.view?.kind === 'types')
-    return page('Types', <><GuideDoc page="types" onGo={onGo} mobile={mobile} />{w.catalog && <TypesPage catalog={w.catalog} act={w.act} onOpen={openItem} version={w.overview} mobile={mobile} />}</>)
+    return page('Types', <><GuideDoc page="types" onGo={onGo} mobile={mobile} />{w.catalog && <TypesPage catalog={w.catalog} act={w.act} onOpen={openItem} overview={w.overview} mobile={mobile} />}</>)
   if (w.view?.kind === 'bots') return page('Bots', <BotsPage bots={w.overview.bots} act={w.act} onOpen={openItem} mobile={mobile} />)
   if (w.view?.kind === 'log')
     return page('Edit log', <LogPage key={w.view.id ?? ''} overview={w.overview} recent={w.recent} entities={w.view.id ? [w.view.id] : []} mobile={mobile} />)
@@ -573,7 +573,7 @@ function ItemsMain({ mobile }: { mobile: boolean }) {
       {home && w.empty && !inboxEmpty && <p className="muted view-note">Nothing needs you.</p>}
       <div className={`view-body ${!debug && (shown === 'comments' || shown === 'notes' || shown === 'split' || (shown === 'focus' && (e.type === 'file' || e.type === 'bot' || e.type === 'link' || e.type === 'github_pr'))) ? 'fill' : ''}`}>
         {debug ? (
-          <DebugView id={e.id} />
+          <DebugView id={e.id} types={w.catalog?.types.map((t) => t.type)} />
         ) : shown === 'assignments' ? (
           // What is assigned to it, what it owns, what is pinned to it: a person's or a bot's home. Yours, from Home,
           // makes topics with Tab, and what it opens takes its place.

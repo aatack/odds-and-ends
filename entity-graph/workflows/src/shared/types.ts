@@ -205,23 +205,44 @@ export interface User {
  * What the backend says that egdb can't: who is looking, who there is, and what only its memory holds. The lists
  * (`Overview.items`) are read from egdb by the window itself (state/items.ts `useListed`).
  */
+/**
+ * What the backend's overview says: who is looking, and only what its memory holds, which egdb doesn't (the window reads
+ * everything else from egdb, and lays this over it: `Overview`).
+ */
 export interface BackendOverview {
-  /** Who is looking: `withYou` and the recent lists are theirs. */
+  /** Who is looking. */
   me: User
+  /** The bot running on each item, by item. */
+  running?: Record<string, string>
+  /** Each script's runs since the backend started: how many, what went wrong last, and when it runs next. */
+  scriptRuns?: Record<string, { runs: number; lastError: string | null; nextCheckAt: number | null }>
+  /** Each bot's runs, as the runner holds them, by bot. */
+  botRuns?: Record<string, BotRuntime>
+  /** The scripts running now. */
+  checking?: string[]
+}
+
+/** What only the runner's memory holds of a bot. */
+export interface BotRuntime {
+  lastRun: LastRun | null
+  runId: string | null
+  /** When it runs next, on the first item it holds that is due. */
+  wakesAt: number | null
+  pausedUntil: number | null
+  offlineUntil: number | null
+  /** Its folder when its settings name none: one under the app's. */
+  folder: string
+}
+
+/** The overview as the window shows it: the bots, people, scripts and lists, read from egdb, with the backend's memory laid over them. */
+export interface Overview extends BackendOverview {
   bots: Agent[]
   users: User[]
   /** Whoever (people and bots) the person looking assigned things to, the most recent first: the chat input offers them first. */
   recentAssignees: string[]
-  /** The open scripts that have tasks: who they are, as an assignee. */
+  /** The scripts with tasks or a name of their own: who they are, as an assignee. */
   scripts: ScriptOwner[]
-  /** What only the backend's memory holds, which the window lays over what it reads from egdb: the bot running on each item, by item. */
-  running?: Record<string, string>
-  /** And each script's runs since the backend started: how many, what went wrong last, and when it runs next. */
-  scriptRuns?: Record<string, { runs: number; lastError: string | null; nextCheckAt: number | null }>
-}
-
-/** The backend's overview with the lists, as the window reads them from egdb: every item someone has or owns (shared/reads.ts `LISTED`). */
-export interface Overview extends BackendOverview {
+  /** Every item someone has or owns (shared/reads.ts `LISTED`). */
   items: Item[]
 }
 
@@ -388,16 +409,12 @@ export interface PhoneView {
 export interface WorkflowsAPI {
   overview: () => Promise<BackendOverview>
   catalog: () => Promise<Catalog>
-  /** An item as egdb holds it: its values and links. */
-  inspect: (id: string) => Promise<Inspection>
   /** A new item, in `parentId` or in none. */
   /** With `id` (a UUID the app chose), it is that; made already, nothing is made again. */
   create: (title: string, parentId: string | null, id?: string) => Promise<string>
   /** Sends from the chat input: `text` through a preset. */
   /** With `commentId` (a UUID the app chose), what it adds has that id; sent already, nothing happens again. */
   send: (id: string, preset: string, text: string, commentId?: string) => Promise<void>
-  /** The old name for `drop`: takes its owner and every assignee off. */
-  cancel: (itemId: string) => Promise<void>
   /** Runs an open script that has no schedule, once. */
   /** Runs a script now: on `item` (left out, the first topic it holds), with `focus` the item on screen. */
   runNow: (itemId: string, given?: { item?: string | null; focus?: string | null }) => Promise<void>
@@ -414,13 +431,6 @@ export interface WorkflowsAPI {
    * hooks read the window's data with (renderer/src/egdb.ts).
    */
   egdb: (route: string, body: unknown) => Promise<unknown>
-  /** The edit log: what was done, by whom and when, the newest first. */
-  editLog: (query: LogQuery) => Promise<LogEntry[]>
-  /** Adds items in a task, as the person signed in: what the chat input's default actions do. */
-  /** Adds items in an item: in its comments, or (`via` notes) in its notes. */
-  addItems: (itemId: string | null, specs: ItemSpec[], via?: 'comments' | 'notes') => Promise<string[]>
-  /** Keeps a file (its bytes, base64) with the source, as a file item in the task: answers its id. */
-  uploadFile: (itemId: string, name: string, base64: string) => Promise<string>
   /**
    * Something pasted or dropped, made the item it looks like (`inferPasted`: a web address what it is, a file a file,
    * other text a topic) and put where it was pasted (`PasteTarget`). Answers the item's id.
@@ -440,31 +450,15 @@ export interface WorkflowsAPI {
   pin: (itemId: string, itemIds: string[], on: boolean) => Promise<void>
   /** Sets one value on an item (null clears it): a topic's text, `section`, `open` (its status) or `display`. */
   setValue: (itemId: string, key: string, value: unknown) => Promise<void>
-  /** Sets an item's status and nothing else: no owner or assignees taken off or given back (a note, in the notes view). */
-  setOpen: (itemId: string, open: boolean | null) => Promise<void>
-  /** Moves an item into another's notes (null: into none). */
-  moveItem: (itemId: string, to: string | null) => Promise<void>
-  /** Makes a set of notes: a topic titled so that shows its notes, in no item, pinned to `pinTo`. Answers its id. */
-  newNotes: (title: string, pinTo: string | null) => Promise<string>
-  /** Sets an item's type to the one it looks like (or makes an id no item has into it): the debug view's correction. */
-  setInferredType: (itemId: string) => Promise<void>
   /** Gives an item to an owner (a username or a bot), or to nobody (null). */
   setOwner: (itemId: string, owner: string | null) => Promise<void>
-  /** The open scripts an item type owns (`set_owner` to the type's name): the Types page's, and every item of it offers them. */
-  typeScripts: (type: string) => Promise<ItemInfo[]>
   /** Renames an item: its title changes (egdb keeps the old one). */
   rename: (id: string, title: string) => Promise<void>
-  /** Makes a bot (no id) or changes its settings. */
-  saveBot: (bot: { id?: string; name: string; instructions: string; provider: string; model: string; cycleMinutes?: number; folder?: string }) => Promise<string>
-  /** Deletes a bot: what it was assigned goes back to the human. */
-  deleteBot: (id: string) => Promise<void>
   /** Assigns an item to a person or a bot (on), or takes the assignment away (off). */
   /** `own` false: only the assignee changes; a topic nobody owns is not given an owner. */
   assign: (itemId: string, to: string, on: boolean, own?: boolean) => Promise<void>
   /** Every person. */
   users: () => Promise<User[]>
-  /** Adds a person (or renames one): their username is their id. */
-  saveUser: (username: string, name: string) => Promise<User>
   /** Checks a username, to sign in with: no password, as the app is local. */
   signIn: (username: string) => Promise<User>
   /** Who the calls from here on are made as (kept by the preload, sent with each call). */
@@ -570,9 +564,9 @@ export interface LogEntry {
 
 /** WorkflowsAPI's calls (all but the subscriptions), by name: each goes to the backend as it is. */
 export const API_METHODS = [
-  'overview', 'inspect', 'catalog', 'create', 'send', 'cancel', 'runNow', 'drop', 'write', 'egdb', 'addItems', 'uploadFile', 'paste', 'keepFile', 'fileData', 'fileText', 'saveFileText', 'runTool', 'pin', 'setValue', 'setOpen', 'moveItem', 'newNotes', 'setInferredType', 'setOwner', 'editLog',
-  'typeScripts', 'rename', 'saveBot', 'deleteBot',
-  'assign', 'wakeBot', 'users', 'saveUser', 'signIn', 'integrations', 'addSlack', 'removeSlack', 'setIntegrationValue', 'integrationStatus', 'clearSlackCache', 'trustBotFolders', 'slackView', 'slackConversations', 'setDeepgramKey', 'deepgramKey', 'hasDeepgram', 'mcp', 'regenerateMcpToken', 'setMcpPort',
+  'overview', 'catalog', 'create', 'send', 'runNow', 'drop', 'write', 'egdb', 'paste', 'keepFile', 'fileData', 'fileText', 'saveFileText', 'runTool', 'pin', 'setValue', 'setOwner',
+  'rename',
+  'assign', 'wakeBot', 'users', 'signIn', 'integrations', 'addSlack', 'removeSlack', 'setIntegrationValue', 'integrationStatus', 'clearSlackCache', 'trustBotFolders', 'slackView', 'slackConversations', 'setDeepgramKey', 'deepgramKey', 'hasDeepgram', 'mcp', 'regenerateMcpToken', 'setMcpPort',
   'source', 'phone', 'setPhoneTailnet', 'setPhonePort', 'setPhoneTailnetPort', 'regeneratePhoneToken',
 ] as const satisfies readonly ApiMethod[]
 

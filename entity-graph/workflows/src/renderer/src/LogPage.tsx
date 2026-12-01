@@ -1,11 +1,12 @@
-import { useContext, useEffect, useState } from 'react'
-import type { LogEntry, Overview } from '../../shared/types'
+import { useContext, useEffect, useMemo, useState } from 'react'
+import { useLog } from 'egdb-client/react'
+import { logEntryOf } from '../../shared/history'
+import type { Overview } from '../../shared/types'
 import { PickPill } from './Assignees'
 import { ItemRefContext } from './components/ui/Markdown'
 import { nameOf } from './people'
 import type { Recent } from './sections'
 import { time } from './time'
-import { api } from './useWorkflows'
 
 /** How many lines a page of the log holds: Older shows another. */
 const PAGE = 100
@@ -29,24 +30,17 @@ export function LogPage({ overview, recent, entities: given = [], mobile = false
   const [authors, setAuthors] = useState<string[]>([])
   const [entities, setEntities] = useState<string[]>(given)
   const [limit, setLimit] = useState(PAGE)
-  const [log, setLog] = useState<LogEntry[] | null>(null)
-  const [error, setError] = useState<string | null>(null)
   // A new choice starts again from the first page.
   useEffect(() => setLimit(PAGE), [authors, entities])
-  useEffect(() => {
-    let live = true
-    setError(null)
-    api()
-      .editLog({
-        // A bot's writes are by its runs (`bot:<id>`).
-        authors: authors.length ? authors.map((a) => (overview.bots.some((b) => b.id === a) ? `bot:${a}` : a)) : undefined,
-        entities: entities.length ? entities : undefined,
-        limit,
-      })
-      .then((l) => live && setLog(l))
-      .catch((e) => live && setError((e as Error).message))
-    return () => void (live = false)
-  }, [authors, entities, limit, overview.bots])
+  // egdb's log, read through the window's egdb (`useLog`), again as each change reaches it.
+  const read = useLog({
+    // A bot's writes are by its runs (`bot:<id>`).
+    authors: authors.length ? authors.map((a) => (overview.bots.some((b) => b.id === a) ? `bot:${a}` : a)) : undefined,
+    entities: entities.length ? entities : undefined,
+    limit,
+  })
+  const log = useMemo(() => (read.loading && !read.events.length ? null : read.events.map(logEntryOf)), [read])
+  const error = read.error ? (read.error as Error).message ?? String(read.error) : null
   return (
     <div className={`page log-page ${mobile ? 'mobile' : ''}`}>
       <div className="log-filters">

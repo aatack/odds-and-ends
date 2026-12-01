@@ -10,7 +10,7 @@ import { botOps, type BotDraft } from './state/ops'
 
 type Act = (fn: () => Promise<unknown>) => Promise<void>
 
-/** A bot's settings, as WorkflowsAPI.saveBot takes them. */
+/** A bot's settings, as the bots page edits them (written as ops: `botOps`). */
 export type { BotDraft } from './state/ops'
 
 /** All a bot's settings, on its own page. */

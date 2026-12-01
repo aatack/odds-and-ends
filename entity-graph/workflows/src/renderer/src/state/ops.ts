@@ -37,8 +37,8 @@ function known(_s: Shown, id: string, view: EntityView | null): Known | null {
   return d ? { type: d.type, owner: d.owner, assignees: d.assignees ?? [], text: typeof d.params.text === 'string' ? d.params.text : null } : null
 }
 
-/** Who may hold items (people, bots, scripts with tasks), as the overview lists them. */
-const holders = (s: Shown) => new Set([...(s.overview?.users ?? []).map((u) => u.id), ...(s.overview?.bots ?? []).map((b) => b.id), ...(s.overview?.scripts ?? []).map((x) => x.id)])
+/** Who may hold items (people, bots, scripts with tasks), as the window read them from egdb (`Cache.setHolders`). */
+const holders = (s: Shown): ReadonlySet<string> => s.holders ?? new Set()
 
 /** A refusal the engine would give, said here rather than written. */
 class Refused extends Error {}

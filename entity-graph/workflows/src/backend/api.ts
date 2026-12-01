@@ -15,16 +15,14 @@ type Methods = Omit<WorkflowsAPI, 'onChange' | 'onBack' | 'onForward' | 'onLinkS
 type Handlers = { [K in keyof Methods]: (...args: Parameters<Methods[K]>) => unknown }
 
 /** Calls that need nobody signed in: signing in, seeing who there is to sign in as, and which source it is (the phone asks first). */
-export const OPEN_METHODS = new Set(['signIn', 'users', 'saveUser', 'catalog', 'source'])
+export const OPEN_METHODS = new Set(['signIn', 'users', 'catalog', 'source'])
 
 export function handlers(engine: Engine, admin: Admin, me: string, source = '', egdb: EgdbTarget | null = null): Handlers {
   return {
     overview: () => engine.overview(me),
     catalog: () => catalog(engine),
-    inspect: (id) => engine.inspect(id),
     create: (title, parentId, id) => engine.create(title, { parentId, actor: me, id }),
     send: (id, preset, text, commentId) => engine.send(id, preset, text, me, commentId),
-    cancel: (itemId) => engine.cancel(itemId, me),
     runNow: (itemId, given) => engine.runNow(itemId, me, given ?? {}),
     drop: (id) => engine.drop(id, { actor: me }),
     write: (ops) => engine.write(ops, me),
@@ -32,8 +30,6 @@ export function handlers(engine: Engine, admin: Admin, me: string, source = '', 
       if (!egdb) throw new Error('This backend has no egdb.')
       return egdbCall(egdb, engine, route, body, me)
     },
-    addItems: (itemId, specs, via) => engine.addItems(itemId, specs, me, 'human', via ?? 'comments'),
-    uploadFile: (itemId, name, base64) => engine.uploadFile(itemId, name, base64, me),
     paste: (target, pasted) => engine.paste(target, pasted, me),
     keepFile: async (name, base64) => engine.keepFile(name, base64),
     fileData: async (itemId) => engine.fileData(itemId),
@@ -42,20 +38,11 @@ export function handlers(engine: Engine, admin: Admin, me: string, source = '', 
     runTool: (itemId, name, args) => engine.runTool(itemId, name, args, me),
     pin: (itemId, itemIds, on) => engine.pin(itemId, itemIds, on, me),
     setValue: (itemId, key, value) => engine.setValue(itemId, key, value, me),
-    setOpen: (itemId, open) => engine.setOpen(itemId, open, me),
-    moveItem: (itemId, to) => engine.moveItem(itemId, to, me),
-    newNotes: (title, pinTo) => engine.newNotes(title, pinTo, me),
-    setInferredType: (itemId) => engine.setInferredType(itemId, me),
     setOwner: (itemId, owner) => engine.setOwner(itemId, owner, me),
-    editLog: (query) => engine.db.log(query),
     rename: (id, title) => engine.rename(id, title, me),
-    typeScripts: (type) => engine.typeScripts(type),
-    saveBot: (bot) => engine.saveAgent(bot, me),
-    deleteBot: (id) => engine.deleteAgent(id, me),
     assign: (itemId, to, on, own) => engine.assign(itemId, to, on, me, null, own !== false),
     wakeBot: (id) => engine.wakeAgent(id),
     users: () => engine.users(),
-    saveUser: (username, name) => engine.saveUser(username, name, me),
     signIn: (username) => engine.signIn(username),
     integrations: () => admin.integrations(),
     addSlack: (token) => admin.addSlack(token),

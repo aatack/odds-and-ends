@@ -1186,7 +1186,7 @@ await engine.drop(bad)
   assert.deepEqual(types.map((t: { type: string }) => t.type), engine.itemTypes.map((t) => t.type))
   const { ids: [made] } = JSON.parse(await outside.call('add_items', { items: [{ type: 'bot', params: { name: 'Sneaky' } }] }))
   assert.equal(engine.findAgent('sneaky')!.id, made, 'agents may make bots')
-  assert.ok((await engine.overview()).bots.some((b) => b.id === made), "the overview asks egdb's find once what was written has landed")
+  assert.ok((await engine.overview()).botRuns?.[made], "the overview says what the runner holds of each bot")
   await engine.deleteAgent(made)
   // The tools' old names (from when items were called items) still answer, with their old parameters, but are not listed.
   const listed = (await outside.client.listTools()).tools.map((t) => t.name)

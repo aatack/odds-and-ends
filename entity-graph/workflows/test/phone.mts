@@ -279,7 +279,7 @@ if (qrencode) {
 
 // ---- 7. The cache: the backend's overview kept; changes in an outbox, answered at once, kept until they land ----
 {
-  const server: BackendOverview = { me: { id: 'human', name: 'human' }, bots: [], users: [], recentAssignees: [], scripts: [] }
+  const server: BackendOverview = { me: { id: 'human', name: 'human' } }
   let gate: Promise<void> | null = null
   let mode: 'ok' | 'refuse' | 'offline' = 'ok'
   const sent: unknown[][] = []

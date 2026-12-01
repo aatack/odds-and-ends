@@ -31,6 +31,27 @@ fb114a46 "Remove closed restrictions" and bde479d1 "Tidy up unused scripts").
 - A new bot or script is owned as it is made (by the person signed in when nobody else would own it); unowned, it would
   never run.
 
+## TOP-LEVEL RULE: all data is stored in egdb
+
+**This is core, top-level logic. Never add to the exceptions below without aatack's very explicit approval** (decided
+in topic 7cf13c1c "Review: the workflows app's endpoints, and which go through egdb-client").
+
+- **Every piece of data the app keeps is in egdb**, and is read and written only through egdb-client: in the window,
+  its cache and hooks (state/items.ts, state/detail.ts, shared/history.ts) and its `write`; in the backend, the engine's
+  `EgdbSink`. Items, people, bots, scripts, their settings, who owns and has what, and the history are all egdb's.
+  Never add a backend call that reads or writes the store for the window: read with egdb-client in the window, and
+  write ops with its `write` (state/ops.ts), so the window's Undo covers them.
+- **The only exceptions** (none of them data in the store's sense):
+  1. **Configuration and secrets**: `<source>.data/settings.json` and its key (integrations' tokens, ports, the MCP and
+     phone settings), and the main process's `remote.json`.
+  2. **File bytes**: a kept file's bytes (`keepFile`), files on disk a file item names, and the bots' folders.
+  3. **The backend's runtime state**, in memory only: what is running, bots' last runs and marks, scripts' runs, and
+     what is cached from outside (Slack). The overview carries only this, and who is signed in.
+  4. **The window's own state**: local and session storage (the views' stack, what was viewed lately, the source and
+     person signed in, and the phone's kept copies of the overview, the outbox and the catalog).
+- Anything not on that list goes in egdb. If something seems to need a new exception, ask aatack first, in a topic,
+  and add nothing until they explicitly agree.
+
 ## Never run the app
 
 Do not start the app (`npm start`, `npm run dev`, `electron-vite`, `electron`)
@@ -120,9 +141,10 @@ window: there `window.workflows` is the preload's, as always.
   it (`useEntityView`, ops through `Egdb.write`); a note made by a write is bare (nobody owns it or has it). The
   outbox's changes go through it too, as ops (`state/ops.ts`'s `opsFor`, worked out from what was shown before the
   change: `cache.writeVia`, set by `WithEgdb`): a comment (and handing on), a new task (given to its maker, pinned in
-  the topic it is made in), dropping, assigning, owning, renaming, a value, pinning. What has no ops
-  (a bot dropped, which stops its run; an item type owning a script; an item not shown) is the backend's own call, as
-  before. So is a paste (`pasteThrough`): the window infers it (`inferPasted`), a file's bytes kept first by the
+  the topic it is made in), dropping, assigning, owning, renaming, a value, pinning. The item a change is
+  about is loaded first, so one not on screen goes as ops too. What still has no ops (a chat preset other than a note
+  or handing on; owning by an item type's name; naming someone the window has not read as a person, bot or script) is
+  the backend's own call: the last to move (see the top-level rule). So is a paste (`pasteThrough`): the window infers it (`inferPasted`), a file's bytes kept first by the
   backend (`keepFile`), and writes it; an item whose id is its web address is made by ops too. The
   screenshot script runs on an egdb-server of its own (a temp file) so these screens have data.
 - **Undo and redo** (Ctrl+Z, and Ctrl+Shift+Z or Ctrl+Y, outside a text box: `useUndoKeys` in `App.tsx`; and Undo and
@@ -140,6 +162,12 @@ window: there `window.workflows` is the preload's, as always.
   So a change made here shows at once (egdb's pending write), and anyone else's as the change feed brings it. Outside
   React (copy as text) the same is `loadDetail` (`src/shared/reads.ts`). Only what the backend keeps in memory (the
   bot running on an item, a script's runs: `Overview.running`, `Overview.scriptRuns`) comes from the overview.
+- **The bots, people and scripts are read from the window's egdb** (`useOverview` in `state/items.ts`): egdb's `find`
+  for each, read by the shared model (`agentOf`, `userOf`, `scriptOwnerOf`, `recentAssigneesIn` in
+  `src/shared/overview.ts`, which the engine uses too), with what the backend's memory holds laid over them
+  (`BackendOverview.botRuns`, `scriptRuns`, `checking`). The backend's overview holds nothing egdb does. The Debug view
+  and the Edit log read egdb's history from the window too (`inspectItem`, `useLog` and `logEntryOf` in
+  `src/shared/history.ts`), and the Types page each type's scripts (`useTypeScripts`).
 - **The overview is cached** (`state/cache.ts`, in the app's window too): as the backend last said it, drawn at once,
   and asked again in the background after a change (one refresh at a time, once more if changes came meanwhile).
   `/events` is listened to once.
@@ -246,11 +274,11 @@ When in doubt, remove the check and handle the bad value where it is read.
   key and `includeAncestors` came about this way.
 - **Sync or async.** A sync read inside an action (`Egdb.batch`: name lookup, assigning, a type's scripts) uses
   `findLoaded` over the cache, which sees the batch's own pending writes. An async read calls egdb's `find` directly
-  (`findIds` in shared/reads.ts), after the backend's writes so far have landed (`EgdbSink.flush`): the backend's
-  `overview` finds its bots, people, scripts and `recentAssignees` so. In the window, `useFind` shows the cache's
+  (`findIds` in shared/reads.ts), after the backend's writes so far have landed (`EgdbSink.flush`). In the window, `useFind` shows the cache's
   matches first and fills in from the server.
-- **No known exceptions.** `overview` carries only what egdb doesn't hold besides: who is signed in, and the backend's
-  memory (the bot running on each item, a bot's last run, a script's runs).
+- **No known exceptions.** `overview` carries only what egdb doesn't hold: who is signed in, and the backend's memory
+  (the bot running on each item, each bot's runs, each script's runs, which scripts are running). See the top-level
+  rule: all data is stored in egdb.
 
 ## Deploying it on a server
 
@@ -536,7 +564,7 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
   local storage), with a second for what Back took off (`forwardAtom`), each kept to 250 (`HISTORY_LIMIT`). Opening any
   view (the list, Next, links, Open, Debug) pushes it and clears the second; Back moves the top onto the second;
   Forward moves it back. Nothing else touches either. A view is `{ kind, id }`: `item` shows an item in the view its `display` says (see Views); `debug`
-  (`DebugView`) shows the item as egdb holds it (`Engine.inspect`): its id, who made it and when (who set its
+  (`DebugView`) shows the item as egdb holds it (`inspectItem`, read from the window's egdb): its id, who made it and when (who set its
   `type`), its values (a comment's are just `type` and `text`), and its links, each with when and by whom. A new kind of view is a new `kind`.
 - **Three columns, the same for every view** (on a desktop; a phone has the middle alone, and its menu at the top
   right). **Left** (`SideNav`): the pages (Help, Inbox, Bots, with how many are working, Integrations, Types, MCP, Phone

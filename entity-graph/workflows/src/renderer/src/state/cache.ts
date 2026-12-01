@@ -20,6 +20,8 @@ export interface Shown {
   unsent: number
   /** The last try to send them could not reach the backend. */
   offline: boolean
+  /** Who may hold items (people, bots, scripts with tasks), as the window last read them from egdb (`setHolders`). */
+  holders?: ReadonlySet<string>
 }
 
 /** A change made here, as sent: a call of WorkflowsAPI's, by name. */
@@ -28,7 +30,7 @@ export interface Write {
   args: unknown[]
 }
 
-const EMPTY_OVERVIEW: BackendOverview = { me: { id: '', name: '' }, bots: [], users: [], recentAssignees: [], scripts: [] }
+const EMPTY_OVERVIEW: BackendOverview = { me: { id: '', name: '' } }
 /** Where it is kept, in a browser. */
 const KEEP_KEY = 'workflows.cache'
 const OUTBOX_KEY = 'workflows.outbox'
@@ -44,6 +46,7 @@ export class Cache {
   private offline = false
   private tries = 0
   private retryTimer: ReturnType<typeof setTimeout> | null = null
+  private holders: ReadonlySet<string> = new Set()
   private shown: Shown = { ...this.server, unsent: 0, offline: false }
   private listeners = new Set<() => void>()
   private errorListeners = new Set<(message: string) => void>()
@@ -80,8 +83,13 @@ export class Cache {
     return () => this.errorListeners.delete(fn)
   }
 
+  /** Who may hold items, as the window reads them from egdb: what the outbox's changes check who they name against. Draws nothing. */
+  setHolders(ids: Iterable<string>): void {
+    this.holders = new Set(ids)
+    this.shown = { ...this.shown, holders: this.holders }
+  }
   private emit(): void {
-    this.shown = { ...this.server, unsent: this.outbox.filter((o) => o.settled === null).length, offline: this.offline }
+    this.shown = { ...this.server, unsent: this.outbox.filter((o) => o.settled === null).length, offline: this.offline, holders: this.holders }
     for (const fn of this.listeners) fn()
     this.scheduleKeep()
   }

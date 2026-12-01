@@ -1,8 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { useEgdb } from 'egdb-client/react'
+import { useEgdb, useLog } from 'egdb-client/react'
+import { inspectItem } from '../../shared/history'
+import { inferType } from '../../shared/infer'
 import type { Inspection } from '../../shared/types'
 import { time } from './Chat'
-import { api } from './useWorkflows'
 import { setInferredType } from './state/ops'
 
 /**
@@ -10,15 +11,27 @@ import { setInferredType } from './state/ops'
  * its `text`), each with when it was set and by whom, and its links, each with
  * who wrote it and when; then (`children`) the cards of what is pinned to it and where it is pinned.
  */
-export function DebugView({ id, children }: { id: string; children?: ReactNode }) {
+export function DebugView({ id, types = [], children }: { id: string; types?: string[]; children?: ReactNode }) {
   const [it, setIt] = useState<Inspection | null>(null)
   const [error, setError] = useState<string | null>(null)
   const egdb = useEgdb()
+  // Read from the window's egdb (shared/history.ts), again as each change to it reaches it (its newest event in egdb's log).
+  const last = useLog({ entities: [id], limit: 1 }).events[0]
+  const head = last ? `${last.event.seq}:${last.event.timestamp}` : ''
+  const typeKey = types.join(',')
   useEffect(() => {
-    const load = () => void api().inspect(id).then(setIt, (e: Error) => setError(e.message))
-    load()
-    return api().onChange(load)
-  }, [id])
+    let live = true
+    inspectItem(egdb, id).then(
+      (got) => {
+        if (!live) return
+        // The type it looks like, offered when it is one of the app's types.
+        const inferred = inferType(id, got.values)?.type ?? null
+        setIt({ ...got, inferred: inferred && typeKey.split(',').includes(inferred) ? inferred : null })
+      },
+      (e: Error) => live && setError(e.message),
+    )
+    return () => void (live = false)
+  }, [egdb, id, head, typeKey])
   if (error) return <div className="error">{error}</div>
   if (!it) return <p className="muted">Reading…</p>
   return (

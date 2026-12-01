@@ -39,6 +39,8 @@ export function useWorkflows() {
   // Each time the backend says something changed: the lists ask egdb again for what this window hasn't loaded.
   const [changed, setChanged] = useState(0)
   const overview = useOverview(useMemo(() => shown.overview ?? cache.overview(), [shown.overview]), changed)
+  // Who may hold items, for the outbox's changes to check who they name against (state/ops.ts).
+  useEffect(() => cache.setHolders([...overview.users, ...overview.bots, ...overview.scripts].map((x) => x.id)), [overview.users, overview.bots, overview.scripts])
   const [views, setViews] = useAtom(viewsAtom)
   const [forwards, setForwards] = useAtom(forwardAtom)
   const view = views[views.length - 1] ?? null

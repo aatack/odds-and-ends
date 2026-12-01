@@ -9,7 +9,7 @@ import { mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod'
-import type { Agent, ItemInfoDetail, ItemSpec, Pasted, PasteTarget, Item, ItemDetail, ItemInfo, LastRun, BackendOverview, User } from '../shared/types'
+import type { Agent, ItemInfoDetail, ItemSpec, Pasted, PasteTarget, Item, ItemDetail, ItemInfo, LastRun, BackendOverview, BotRuntime, User } from '../shared/types'
 import { current, itemActions } from './actions'
 import { asTopic, ITEM_TYPES, scriptResult } from './itemTypes'
 import { execCli, type Action, type ActionContext, type Author, type ItemType, type Exec, type Integration } from './integrations'
@@ -24,6 +24,7 @@ import { assignedTo, byTouched, changesTo, findIds, LISTED, ofType, runnableScri
 import { genericKind } from '../shared/kinds'
 import { detailOf, inferredInfoOf, infoOf, itemOf, key, notAnItem, others, placeOf } from '../shared/model'
 import { legacyValues } from '../shared/legacy'
+import { agentOf, agentParams, cycleMinutesOf, DEFAULT_MODEL } from '../shared/overview'
 import { focusKind, titleKey } from '../shared/views'
 import { inferPasted, inferType, inferUrl } from '../shared/infer'
 
@@ -31,10 +32,7 @@ import { inferPasted, inferType, inferUrl } from '../shared/infer'
 const OWN_KEYS = new Set(['session_id', 'seen', 'last_run', 'last_wake', 'last_seen', 'handoff', 'key', 'last_owner', 'last_assignees'])
 
 const MINUTE = 60_000
-/** A bot's model, unless it says another. */
-export const DEFAULT_MODEL = 'opus'
-/** How long a bot or script waits before running on an item again that it still holds, unless it says otherwise (`cycle_minutes`). */
-export const CYCLE_MINUTES = 30
+export { CYCLE_MINUTES, DEFAULT_MODEL } from '../shared/overview'
 /** Who the engine acts as when nobody is said and there is nobody yet (the tests, mostly). */
 export const NOBODY = 'human'
 
@@ -452,44 +450,29 @@ export class Engine extends EventEmitter {
   }
 
   /**
-   * What only the backend knows, as `viewer` sees it: who they are, the bots and people, and what its memory holds. The
-   * lists are `listed`. Async, so it asks egdb's `find` (the server) which bots, people and scripts there are, and
-   * reads each from the cache.
+   * What only the backend knows, as `viewer` sees it: who they are, and what its memory holds (the bot on each item, each
+   * bot's runs, each script's runs). The window reads the bots, people and scripts from egdb (shared/overview.ts).
    */
   async overview(viewer = this.me()): Promise<BackendOverview> {
-    // What was written here before lands first, so the server's `find` has it (a bot just made, say).
-    await this.db.flush()
-    const owned = (type: string): Filter => ({ and: [{ eq: { key: 'type', value: type } }, { has_link: { link_type: 'owns', direction: 'inbound' } }] })
-    const [botIds, userIds, scriptIds, givenIds] = await Promise.all([
-      findIds(this.egdb, owned('bot')),
-      findIds(this.egdb, { eq: { key: 'type', value: 'user' } }),
-      findIds(this.egdb, owned('script')),
-      findIds(this.egdb, { has_link: { link_type: 'assignees', direction: 'outbound' } }),
-    ])
-    const byMade = (a: { createdAt: number }, b: { createdAt: number }) => a.createdAt - b.createdAt
-    const bots = botIds.flatMap((id) => this.agent(id) ?? []).sort(byMade)
-    const users = userIds.flatMap((id) => (this.row(id) ? [this.row(id)!] : [])).sort(byMade).flatMap((r) => this.user(r.id) ?? [])
-    const scripts = scriptIds
-      .flatMap((id) => this.row(id) ?? [])
-      .filter((r) => r.params.name || this.assignedTo(r.id).length)
-      .map((r) => ({ id: r.id, named: !!r.params.name, name: String(r.params.name ?? r.params.description ?? 'Script'), wakesAt: r.nextCheckAt, running: this.checking.has(r.id) }))
     const running = Object.fromEntries([...this.running.values()].flatMap((run) => run.itemIds.map((i) => [i, run.agentId] as const)))
     // A script's runs are only in the backend's memory.
     const scriptRuns = Object.fromEntries([...this.scriptRuns].map(([id, r]) => [id, { runs: r.runs, lastError: r.lastError, nextCheckAt: r.nextCheckAt }] as const))
-    return {
-      me: this.user(viewer) ?? { id: viewer, name: viewer }, bots, users, recentAssignees: this.recentAssignees(viewer, givenIds), scripts,
-      running, scriptRuns,
-    }
+    const botRuns = Object.fromEntries(this.ofType('bot').map((id) => [id, this.botRuntime(id)] as const))
+    return { me: this.user(viewer) ?? { id: viewer, name: viewer }, running, scriptRuns, botRuns, checking: [...this.checking] }
   }
 
-  /** Whoever `viewer` gave the tasks they have now (of `given`, the items someone has), the most recently first. */
-  private recentAssignees(viewer: string, given: string[]): string[] {
-    const view = this.cached()
-    const gave = given
-      .flatMap((id) => view.get(id)?.links[key(['assignees', 'outbound'])] ?? [])
-      .flatMap((l) => (l.event && l.event.author === viewer && l.destination !== viewer ? [{ to: l.destination, given: l.event }] : []))
-      .sort((a, b) => b.given.timestamp - a.given.timestamp || seqOf(b.given) - seqOf(a.given))
-    return [...new Set(gave.map((a) => a.to))]
+  /** What the runner's memory holds of a bot. */
+  botRuntime(id: string): BotRuntime {
+    const p = this.agentParams(id)
+    const provider = String(p.provider ?? 'claude')
+    return {
+      lastRun: this.lastRuns.get(id) ?? null,
+      runId: this.running.get(id)?.id ?? null,
+      wakesAt: this.owner(id) ? (this.due(id)?.at ?? null) : null,
+      pausedUntil: this.pausedUntil(provider),
+      offlineUntil: this.offlineUntil(),
+      folder: join(this.dataDir, 'bots', `${slug(String(p.name))}-${id.slice(0, 8)}`),
+    }
   }
 
   /** Any item in full, its comments being its chat (a bot's or script's own chat; a person's, a file's: any item has one). */
@@ -691,8 +674,7 @@ export class Engine extends EventEmitter {
 
   /** A bot's settings: its params (egdb keeps every value they had). A script's too, where both run alike. */
   private agentParams(id: string): Record<string, unknown> {
-    const v = this.cached().get(id)?.values
-    return v && (v.type === 'bot' || v.type === 'script') ? (legacyValues(v as Record<string, unknown>) as Record<string, unknown>) : {}
+    return agentParams(this.cached(), id)
   }
 
   private agentName(id: string): string {
@@ -736,28 +718,7 @@ export class Engine extends EventEmitter {
   }
 
   agent(id: string): Agent | null {
-    const r = this.row(id)
-    if (r?.type !== 'bot') return null
-    const p = this.agentParams(id)
-    const name = String(p.name)
-    return {
-      id,
-      name,
-      instructions: String(p.instructions ?? ''),
-      provider: String(p.provider ?? 'claude'),
-      model: String(p.model || DEFAULT_MODEL),
-      cycleMinutes: this.cycleMinutes(id),
-      folder: p.folder ? String(p.folder) : join(this.dataDir, 'bots', `${slug(name)}-${id.slice(0, 8)}`),
-      sessionId: (p.session_id as string) ?? null,
-      lastRun: this.lastRuns.get(id) ?? null,
-      createdAt: r.createdAt,
-      owner: this.owner(id),
-      runId: this.running.get(id)?.id ?? null,
-      wakesAt: this.owner(id) ? (this.due(id)?.at ?? null) : null,
-      pausedUntil: this.pausedUntil(String(p.provider ?? 'claude')),
-      offlineUntil: this.offlineUntil(),
-      assigned: this.assignedTo(id),
-    }
+    return this.row(id)?.type === 'bot' ? agentOf(this.cached(), id, this.botRuntime(id)) : null
   }
 
   /** Every bot someone owns (only those run), the oldest first. */
@@ -817,8 +778,7 @@ export class Engine extends EventEmitter {
 
   /** How long a bot or script waits before running on an item again that it still holds. */
   private cycleMinutes(id: string): number {
-    const c = Number(this.agentParams(id).cycle_minutes ?? CYCLE_MINUTES)
-    return Number.isFinite(c) ? Math.max(0, c) : CYCLE_MINUTES
+    return cycleMinutesOf(this.cached(), id)
   }
 
   /** When a bot or script last ran on an item (its mark there), if it has. */

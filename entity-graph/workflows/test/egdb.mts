@@ -12,6 +12,7 @@ import { join, relative } from 'node:path'
 import { EgdbClient, groupKey, type Op } from 'egdb-client'
 import { newEgdb } from '../src/renderer/src/egdb.ts'
 import { Cache, withOptimism } from '../src/renderer/src/state/cache.ts'
+import { inspectItem, readLog } from '../src/shared/history.ts'
 import { botOps, newNotesOps, newTypeScriptOps, opsFor, pasteThrough, setInferredType, subjectOf } from '../src/renderer/src/state/ops.ts'
 import { loadDetail, loadItems, unassignedFrom, unassignedLog } from '../src/shared/reads.ts'
 import { httpApi, TOKEN_KEY } from '../src/renderer/src/transport.ts'
@@ -20,7 +21,7 @@ import { API_METHODS, type WorkflowsAPI } from '../src/shared/types.ts'
 import { egdbServerPath, loadStore, LOADED_GROUPS, startEgdb, STORE_BRANCH, storeBranch } from '../src/engine/egdb.ts'
 import { Engine } from '../src/engine/engine.ts'
 import { walk } from '../src/shared/walk.ts'
-import { GROUPS } from '../src/shared/model.ts'
+import { GROUPS, others } from '../src/shared/model.ts'
 
 /** Nobody owns it and nobody has it: what dropping leaves. */
 const dropped = (e: { owner: (id: string) => string | null; assignees: (id: string) => string[] }, id: string) => !e.owner(id) && !e.assignees(id).length
@@ -104,19 +105,19 @@ const file = join(dir, 'round-trip.egdb')
   assert.equal(sink.egdb.view().get('from-elsewhere')?.values?.text, 'hello')
   unfollow()
   await client.write({ branch: sink.egdb.branch, author: 'elsewhere', ops: [{ set: { entity: 'from-elsewhere', key: 'type', value: null } }] })
-  const before = { items: engine.listed(), overview: await engine.overview(), detail: engine.detail(id)!, bot: engine.agent(bot)! }
+  const before = { items: engine.listed(), bots: engine.agents(), detail: engine.detail(id)!, bot: engine.agent(bot)! }
   egdb.stop()
   await new Promise((r) => setTimeout(r, 300))
 
   // A new server on the same file, and a new engine.
   const again = await open(file)
   const engine2 = new Engine({ db: again.sink, now, dataDir: dir })
-  const after = { items: engine2.listed(), overview: await engine2.overview(), detail: engine2.detail(id)!, bot: engine2.agent(bot)! }
+  const after = { items: engine2.listed(), bots: engine2.agents(), detail: engine2.detail(id)!, bot: engine2.agent(bot)! }
   const listed = (items: typeof before.items) => items.map((i) => [i.id, i.title, i.owner, i.assignees]).sort((a, b) => String(a[0]).localeCompare(String(b[0])))
   assert.deepEqual(listed(after.items), listed(before.items))
-  assert.deepEqual(after.overview.bots.map((b) => [b.id, b.name, b.instructions, b.model, b.cycleMinutes, b.sessionId]),
-    before.overview.bots.map((b) => [b.id, b.name, b.instructions, b.model, b.cycleMinutes, b.sessionId]))
-  assert.equal(after.overview.bots[0].instructions, 'Be very polite.')
+  assert.deepEqual(after.bots.map((b) => [b.id, b.name, b.instructions, b.model, b.cycleMinutes, b.sessionId]),
+    before.bots.map((b) => [b.id, b.name, b.instructions, b.model, b.cycleMinutes, b.sessionId]))
+  assert.equal(after.bots[0].instructions, 'Be very polite.')
   // Items keep their params, data, memo and order; waits are checked again at once.
   assert.deepEqual(after.detail.children.map((e) => [e.id, e.type, e.params, e.data, e.owner, e.createdBy]),
     before.detail.children.map((e) => [e.id, e.type, e.params, e.data, e.owner, e.createdBy]))
@@ -302,8 +303,8 @@ const file = join(dir, 'round-trip.egdb')
   assert.match(String((await as(null, 'overview')).error), /Sign in first/)
   assert.match(String((await as('nobody', 'overview')).error), /Nobody is called nobody/)
   assert.deepEqual((await as(null, 'signIn', 'Tester')).result, { id: 'tester', name: 'tester' })
-  const overview = (await call('overview')) as { bots: unknown[]; users: unknown[]; me: { id: string } }
-  assert.deepEqual([overview.me.id, overview.users.length, overview.bots.length], ['tester', 1, 0], 'a fresh source has nothing in it but who signed in')
+  const overview = (await call('overview')) as { botRuns: Record<string, unknown>; me: { id: string } }
+  assert.deepEqual([overview.me.id, Object.keys(overview.botRuns).length], ['tester', 0], 'a fresh source has nothing in it but who signed in')
   assert.ok(existsSync(source), 'the source was made')
   const id = (await call('create', 'From the API', null)) as string
   await call('send', id, 'note', 'A note')
@@ -416,7 +417,14 @@ const file = join(dir, 'round-trip.egdb')
       return true
     }
     cache.setUser('tester')
+    // Who may hold items, as the window reads them from egdb (useOverview).
+    cache.setHolders(['tester'])
     await cache.refresh()
+    // The debug view and the edit log read egdb from the window too (shared/history.ts), as the engine's own do.
+    const seen = await inspectItem(win, id)
+    assert.ok(seen.values.type && seen.createdBy && seen.links.length, 'the debug view reads an item, who made it and its links')
+    const lines = await readLog(win, { entities: [id], limit: 20 })
+    assert.ok(lines.length && lines.every((l) => l.entity === id || l.other === id), 'and the edit log its history')
     // What the window has on screen (the topic the task is made in) is loaded, as its view loads it.
     await win.load([id], LOADED_GROUPS)
     const sent = async () => {
@@ -506,7 +514,8 @@ const file = join(dir, 'round-trip.egdb')
     // A script owned by an item type.
     const script = randomUUID()
     await win.write(newTypeScriptOps(script, 'topic'))
-    assert.ok(((await call('typeScripts', 'topic')) as { id: string }[]).some((x) => x.id === script), 'owned by its type, so its items offer it')
+    await win.load(['topic'], [['owns', 'outbound']])
+    assert.ok(others(win.view(), 'topic', ['owns', 'outbound']).includes(script), 'owned by its type, so its items (and the Types page) offer it')
     // A bot, made and then changed: only what changed is written.
     const bot = randomUUID()
     const draft = { name: '@Tester bot', instructions: 'Do things', provider: '', model: '' }

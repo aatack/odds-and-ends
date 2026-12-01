@@ -1,15 +1,15 @@
 import { Star } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useEgdb } from 'egdb-client/react'
-import type { Catalog, ItemInfo, ItemKind } from '../../shared/types'
+import type { BackendOverview, Catalog, ItemKind } from '../../shared/types'
 import { Markdown } from './components/ui/Markdown'
 import { itemActions } from './itemActions'
 import { Params } from './Params'
 import { TypeIcon, TYPE_NAME } from './icons'
 import { ScriptCard } from './ScriptCard'
-import { api } from './useWorkflows'
 import { uuid } from './state/cache'
 import { newTypeScriptOps } from './state/ops'
+import { useTypeScripts } from './state/items'
 
 type Act = (fn: () => Promise<unknown>) => Promise<void>
 
@@ -19,19 +19,12 @@ type Act = (fn: () => Promise<unknown>) => Promise<void>
  * type offers those scripts in its right pane. New script makes one owned by the type, and opens it; bots write them
  * just as well (see the script type's description).
  */
-export function TypesPage({ catalog, act, onOpen, version, mobile = false }: { catalog: Catalog; act: Act; onOpen: (id: string) => void; version: unknown; mobile?: boolean }) {
+export function TypesPage({ catalog, act, onOpen, overview, mobile = false }: { catalog: Catalog; act: Act; onOpen: (id: string) => void; overview: BackendOverview; mobile?: boolean }) {
   /** The type whose fields are open, if any. */
   const [fields, setFields] = useState<string | null>(null)
-  const [scripts, setScripts] = useState<Record<string, ItemInfo[]>>({})
   const egdb = useEgdb()
-  // Read again whenever anything changes (a bot may have given a type a script).
-  useEffect(() => {
-    let live = true
-    void Promise.all(catalog.types.map(async (t) => [t.type, await api().typeScripts(t.type)] as const)).then((all) => live && setScripts(Object.fromEntries(all)))
-    return () => {
-      live = false
-    }
-  }, [catalog, version])
+  // From the window's egdb, kept live by its change feed (a bot may give a type a script).
+  const scripts = useTypeScripts(useMemo(() => catalog.types.map((t) => t.type), [catalog]), overview)
   const newScript = (type: string) =>
     act(async () => {
       const id = uuid()

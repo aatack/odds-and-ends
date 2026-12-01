@@ -8,6 +8,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { Egdb, EgdbClient, groupKey, UNDO_WINDOW_MS, type EntityRecord, type EntityView, type LinkPair, type Op, type WriteResult } from 'egdb-client'
+import { inspectItem, LINK_TYPES, readLog } from '../shared/history'
 import { legacyValues } from '../shared/legacy'
 import { ITEM_TYPES } from './itemTypes'
 import { ROOT, type Inspection, type Landed, type LinkView, type Via } from './store'
@@ -16,7 +17,6 @@ import { ROOT, type Inspection, type Landed, type LinkView, type Via } from './s
 // `wf.custom_action`: an older build's custom actions, which are no more (scripts owned by a type do their job); skipped.
 const OWN_TYPES = ['wf.root', 'wf.setting', 'wf.custom_action']
 /** The links an item may have, as the loader and the debug view read them (`contains` and `assigned_to`: an older build's). */
-const LINK_TYPES = ['comments', 'notes', 'pins', 'assignees', 'owns', 'contains', 'assigned_to'] as const
 /** The setting that says up to when an older build's links have been read into this build's (`migrate`). */
 const MIGRATED = 'migration.links_until'
 /** Bytes per request, about: egdb-server takes requests of 2 MB at most, so `Egdb` sends a big change in several. */
@@ -238,55 +238,14 @@ export class EgdbSink {
   async log(query: LogQuery): Promise<LogEntry[]> {
     // What was written just now is in it.
     await this.flush()
-    const limit = query.limit ?? 200
-    // One read of egdb's log: values and links together, the newest first.
-    const { events } = await this.egdb.client.log(this.egdb.branch, { ...query, limit })
-    return events.map((c) =>
-      c.kind === 'value'
-        ? { at: c.event.timestamp, by: c.event.author, kind: 'value' as const, entity: c.entity, key: c.key, value: c.value, other: null, removed: false }
-        : { at: c.event.timestamp, by: c.event.author, kind: 'link' as const, entity: c.source, key: c.link_type, value: null, other: c.destination, removed: c.sort === null },
-    )
+    return readLog(this.egdb, query)
   }
 
   async inspect(id: string): Promise<Inspection> {
     // What was written just now is in it.
     await this.flush()
-    const { client, branch } = this.egdb
-    const values = (await client.values(branch, [id]))[id] ?? {}
-    const set = (await setBy(client, branch, null, [id])).get(id) ?? {}
-    const groups = LINK_TYPES.flatMap((t) => [[t, 'outbound'], [t, 'inbound']] as const)
-    const got = (await client.linksIncludingArchived(branch, [id], groups))[id] ?? []
-    const links: LinkView[] = got.flatMap((g) =>
-      g.links.map((l) => ({
-        type: g.link_type,
-        direction: g.direction,
-        other: g.direction === 'outbound' ? l.destination : l.source,
-        sort: l.sort ?? null,
-        at: l.event?.timestamp ?? null,
-        by: l.event?.author ?? null,
-      })),
-    )
-    return { id, values, set, links, createdAt: set.type?.at ?? null, createdBy: set.type?.by ?? null }
+    return inspectItem(this.egdb, id)
   }
-}
-
-/**
- * Who set each value now held, and when: the newest event per entity and key in egdb's log (a cleared value left out),
- * for `keys` (or all) of `entities` (or all).
- */
-async function setBy(client: EgdbClient, branch: string, keys: string[] | null, entities?: string[]): Promise<Map<string, Record<string, { at: number; by: string }>>> {
-  const { events } = await client.log(branch, { kind: 'values', ...(keys && { keys }), ...(entities && { entities }) })
-  const out = new Map<string, Record<string, { at: number; by: string }>>()
-  const seen = new Set<string>()
-  for (const c of events) {
-    if (c.kind !== 'value' || seen.has(`${c.entity}\0${c.key}`)) continue
-    seen.add(`${c.entity}\0${c.key}`)
-    if (c.value === null) continue
-    const keys = out.get(c.entity) ?? {}
-    keys[c.key] = { at: c.event.timestamp, by: c.event.author }
-    out.set(c.entity, keys)
-  }
-  return out
 }
 
 interface Placed {
