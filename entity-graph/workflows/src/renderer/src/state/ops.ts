@@ -35,8 +35,17 @@ function known(_s: Shown, id: string, view: EntityView | null): Known | null {
   return d ? { type: d.type, owner: d.owner, assignees: d.assignees ?? [], text: typeof d.params.text === 'string' ? d.params.text : null } : null
 }
 
-/** Who may hold items (people, bots, scripts with tasks, item types), as the window read them (`Cache.setHolders`). */
-const holders = (s: Shown): ReadonlySet<string> => s.holders ?? new Set()
+/** The item types, as the window lists them from its catalog (`Cache.setHolders`). */
+const listed = (s: Shown): ReadonlySet<string> => s.holders ?? new Set()
+
+/** The types that hold items: a person, a bot, a script. */
+const HOLDER_TYPES = new Set(['user', 'bot', 'script'])
+
+/**
+ * Whether an id may hold items, as the window's egdb has it (the outbox loads who a change names first: `loadsFor`):
+ * a person, bot or script, or one the overview lists (an item type, which has no values of its own).
+ */
+const holds = (s: Shown, view: EntityView | null, id: string): boolean => listed(s).has(id) || HOLDER_TYPES.has(String(view?.get(id)?.values?.type ?? ''))
 
 /** A refusal the engine would give, said here rather than written. */
 class Refused extends Error {}
@@ -53,10 +62,10 @@ export function opsFor(w: Write, s: Shown, me: string, view: EntityView | null =
       if (!me) return null
       const assignTo = presetId.startsWith('assign:') ? presetId.slice('assign:'.length) : null
       if (presetId !== 'note' && !assignTo) return null
-      const live = holders(s)
-      if (assignTo && !live.has(assignTo)) return null
+      const live = (id: string) => holds(s, view, id)
+      if (assignTo && !live(assignTo)) return null
       // It goes to whoever is named in it, and to nobody else.
-      const to = [...new Set([...(assignTo ? [assignTo] : []), ...refsIn(text).filter((id) => live.has(id))])].filter((id) => id !== me)
+      const to = [...new Set([...(assignTo ? [assignTo] : []), ...refsIn(text).filter(live)])].filter((id) => id !== me)
       const said = text.trim()
       if (!said && !to.length) throw new Refused('Nothing to send.')
       return [
@@ -89,13 +98,13 @@ export function opsFor(w: Write, s: Shown, me: string, view: EntityView | null =
     case 'assign': {
       const [id, who, on] = a as [string, string, boolean]
       const item = known(s, id, view)
-      if (!item || (on && !holders(s).has(who))) return null
+      if (!item || (on && !holds(s, view, who))) return null
       return [on ? op.link(id, who, 'assignees') : op.unlink(id, who, 'assignees')]
     }
     case 'setOwner': {
       const [id, owner] = a as [string, string | null]
       const item = known(s, id, view)
-      if (!item || (owner !== null && !holders(s).has(owner))) return null
+      if (!item || (owner !== null && !holds(s, view, owner))) return null
       if (owner === item.owner) return []
       return owner ? [op.link(owner, id, 'owns')] : item.owner ? [op.unlink(item.owner, id, 'owns')] : []
     }
@@ -130,11 +139,20 @@ export function subjectOf(w: Write): string | null {
   return typeof id === 'string' && id ? id : null
 }
 
-/** What the outbox loads before working out a change's ops: the item it is about, and the URLs in what it says. */
+/**
+ * What the outbox loads into the window's egdb before working out a change's ops: the item it is about, whoever it
+ * names (who it is assigned or given to, or referred to in what it says), and the URLs in what it says.
+ */
 export function loadsFor(w: Write): string[] {
-  const text = w.method === 'send' ? w.args[2] : w.method === 'create' ? w.args[0] : null
+  const a = w.args
+  const text = w.method === 'send' ? a[2] : w.method === 'create' ? a[0] : null
   const subject = subjectOf(w)
-  return [...(subject ? [subject] : []), ...(typeof text === 'string' ? urlsIn(text) : [])]
+  const named = [
+    ...(w.method === 'send' && typeof a[1] === 'string' && a[1].startsWith('assign:') ? [a[1].slice('assign:'.length)] : []),
+    ...((w.method === 'assign' || w.method === 'setOwner') && typeof a[1] === 'string' ? [a[1]] : []),
+    ...(typeof text === 'string' ? refsIn(text) : []),
+  ]
+  return [...new Set([...(subject ? [subject] : []), ...named, ...(typeof text === 'string' ? urlsIn(text) : [])])]
 }
 
 /**

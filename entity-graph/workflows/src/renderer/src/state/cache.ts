@@ -20,7 +20,7 @@ export interface Shown {
   unsent: number
   /** The last try to send them could not reach the backend. */
   offline: boolean
-  /** Who may hold items (people, bots, scripts with tasks), as the window last read them from egdb (`setHolders`). */
+  /** The item types, which may own scripts but have no values of their own in egdb (`setHolders`). */
   holders?: ReadonlySet<string>
 }
 
@@ -83,7 +83,7 @@ export class Cache {
     return () => this.errorListeners.delete(fn)
   }
 
-  /** Who may hold items, as the window reads them from egdb: what the outbox's changes check who they name against. Draws nothing. */
+  /** The item types (the catalog's), which the outbox's changes may name as an owner. Draws nothing. */
   setHolders(ids: Iterable<string>): void {
     this.holders = new Set(ids)
     this.shown = { ...this.shown, holders: this.holders }

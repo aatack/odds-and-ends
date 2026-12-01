@@ -57,12 +57,9 @@ export function useWorkflows() {
       return null
     }
   })
-  // Who may hold items, for the outbox's changes to check who they name against (state/ops.ts): people, bots,
-  // scripts, and the item types (a type owns the scripts its items offer).
-  useEffect(
-    () => cache.setHolders([...overview.users, ...overview.bots, ...overview.scripts, ...(catalog?.types ?? []).map((t) => ({ id: t.type }))].map((x) => x.id)),
-    [overview.users, overview.bots, overview.scripts, catalog],
-  )
+  // The item types, which may own scripts but have no values in egdb, for the outbox's changes (state/ops.ts). People,
+  // bots and scripts are read from egdb as each change names them.
+  useEffect(() => cache.setHolders((catalog?.types ?? []).map((t) => t.type)), [catalog])
   useEffect(
     () =>
       void api()

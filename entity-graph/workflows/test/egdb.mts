@@ -417,8 +417,8 @@ const file = join(dir, 'round-trip.egdb')
       return true
     }
     cache.setUser('tester')
-    // Who may hold items, as the window reads them from egdb (useOverview).
-    cache.setHolders(['tester', 'topic'])
+    // The item types, as the window lists them from its catalog; people, bots and scripts are read from egdb as each change names them.
+    cache.setHolders(['topic'])
     await cache.refresh()
     // The debug view and the edit log read egdb from the window too (shared/history.ts), as the engine's own do.
     const seen = await inspectItem(win, id)
@@ -519,6 +519,12 @@ const file = join(dir, 'round-trip.egdb')
     assert.equal(win.store.get(win.undoAtom).undo, depth + 2, 'through egdb')
     await opt.setOwner(unseen, null)
     await sent()
+    // Given to a person the window has not read yet: read from egdb first (`loadsFor`), so it goes as ops too.
+    const deeper = win.store.get(win.undoAtom).undo
+    await opt.assign(unseen, 'tester', true)
+    await sent()
+    assert.deepEqual((await detail(unseen)).info.assignees, ['tester'], 'assigned')
+    assert.equal(win.store.get(win.undoAtom).undo, deeper + 1, 'through egdb')
     // A set of notes, pinned where it was made, and one pinning the item it was made from.
     const notes = randomUUID()
     await win.write(newNotesOps(notes, 'Some notes', { pinTo: task }))
