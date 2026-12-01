@@ -417,8 +417,6 @@ const file = join(dir, 'round-trip.egdb')
       return true
     }
     cache.setUser('tester')
-    // The item types, as the window lists them from its catalog; people, bots and scripts are read from egdb as each change names them.
-    cache.setHolders(['topic'])
     await cache.refresh()
     // The debug view and the edit log read egdb from the window too (shared/history.ts), as the engine's own do.
     const seen = await inspectItem(win, id)

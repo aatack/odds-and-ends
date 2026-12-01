@@ -20,8 +20,6 @@ export interface Shown {
   unsent: number
   /** The last try to send them could not reach the backend. */
   offline: boolean
-  /** The item types, which may own scripts but have no values of their own in egdb (`setHolders`). */
-  holders?: ReadonlySet<string>
 }
 
 /** A change made here, as sent: a call of WorkflowsAPI's, by name. */
@@ -46,7 +44,6 @@ export class Cache {
   private offline = false
   private tries = 0
   private retryTimer: ReturnType<typeof setTimeout> | null = null
-  private holders: ReadonlySet<string> = new Set()
   private shown: Shown = { ...this.server, unsent: 0, offline: false }
   private listeners = new Set<() => void>()
   private errorListeners = new Set<(message: string) => void>()
@@ -83,13 +80,8 @@ export class Cache {
     return () => this.errorListeners.delete(fn)
   }
 
-  /** The item types (the catalog's), which the outbox's changes may name as an owner. Draws nothing. */
-  setHolders(ids: Iterable<string>): void {
-    this.holders = new Set(ids)
-    this.shown = { ...this.shown, holders: this.holders }
-  }
   private emit(): void {
-    this.shown = { ...this.server, unsent: this.outbox.filter((o) => o.settled === null).length, offline: this.offline, holders: this.holders }
+    this.shown = { ...this.server, unsent: this.outbox.filter((o) => o.settled === null).length, offline: this.offline }
     for (const fn of this.listeners) fn()
     this.scheduleKeep()
   }

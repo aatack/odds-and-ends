@@ -57,9 +57,6 @@ export function useWorkflows() {
       return null
     }
   })
-  // The item types, which may own scripts but have no values in egdb, for the outbox's changes (state/ops.ts). People,
-  // bots and scripts are read from egdb as each change names them.
-  useEffect(() => cache.setHolders((catalog?.types ?? []).map((t) => t.type)), [catalog])
   useEffect(
     () =>
       void api()

@@ -6,7 +6,7 @@
 // ops too, written with `egdb.write` where they are made.
 
 import { op, type Egdb, type EntityView, type Op, type Value } from 'egdb-client'
-import { GROUPS, infoOf, key } from '../../../shared/model'
+import { GROUPS, infoOf, key, others } from '../../../shared/model'
 import { inferPasted, inferType, pulledIn, urlsIn } from '../../../shared/infer'
 import { titleKey } from '../../../shared/views'
 import type { Pasted, PasteTarget } from '../../../shared/types'
@@ -35,17 +35,17 @@ function known(_s: Shown, id: string, view: EntityView | null): Known | null {
   return d ? { type: d.type, owner: d.owner, assignees: d.assignees ?? [], text: typeof d.params.text === 'string' ? d.params.text : null } : null
 }
 
-/** The item types, as the window lists them from its catalog (`Cache.setHolders`). */
-const listed = (s: Shown): ReadonlySet<string> => s.holders ?? new Set()
-
 /** The types that hold items: a person, a bot, a script. */
 const HOLDER_TYPES = new Set(['user', 'bot', 'script'])
 
 /**
- * Whether an id may hold items, as the window's egdb has it (the outbox loads who a change names first: `loadsFor`):
- * a person, bot or script, or one the overview lists (an item type, which has no values of its own).
+ * Whether what a text refers to (`[id]()`) is someone it goes to: a person, bot or script, as the window's egdb has it
+ * (the outbox loads whoever a change names first: `loadsFor`). A reference to anything else is only a reference.
  */
-const holds = (s: Shown, view: EntityView | null, id: string): boolean => listed(s).has(id) || HOLDER_TYPES.has(String(view?.get(id)?.values?.type ?? ''))
+const holds = (view: EntityView | null, id: string): boolean => HOLDER_TYPES.has(String(view?.get(id)?.values?.type ?? ''))
+
+/** Who has an item and who owns it, as the window's egdb has it (loaded first: `loadsFor`), whether or not an item is there. */
+const linksOf = (view: EntityView | null, id: string) => ({ assignees: view ? others(view, id, ['assignees', 'outbound']) : [], owner: view ? (others(view, id, ['owns', 'inbound'])[0] ?? null) : null })
 
 /** A refusal the engine would give, said here rather than written. */
 class Refused extends Error {}
@@ -62,9 +62,8 @@ export function opsFor(w: Write, s: Shown, me: string, view: EntityView | null =
       if (!me) return null
       const assignTo = presetId.startsWith('assign:') ? presetId.slice('assign:'.length) : null
       if (presetId !== 'note' && !assignTo) return null
-      const live = (id: string) => holds(s, view, id)
-      if (assignTo && !live(assignTo)) return null
-      // It goes to whoever is named in it, and to nobody else.
+      const live = (id: string) => holds(view, id)
+      // It goes to whoever it is handed to (an id, as picked), and whoever is referred to in it, and to nobody else.
       const to = [...new Set([...(assignTo ? [assignTo] : []), ...refsIn(text).filter(live)])].filter((id) => id !== me)
       const said = text.trim()
       if (!said && !to.length) throw new Refused('Nothing to send.')
@@ -90,21 +89,19 @@ export function opsFor(w: Write, s: Shown, me: string, view: EntityView | null =
     }
     case 'drop': {
       const [id] = a as [string]
-      const item = known(s, id, view)
+      const item = linksOf(view, id)
       // Dropping is only its owner and assignees off (AGENTS.md); the engine stops a bot's run when its owner goes.
-      if (!item) return null
       return [...item.assignees.map((x) => op.unlink(id, x, 'assignees')), ...(item.owner ? [op.unlink(item.owner, id, 'owns')] : [])]
     }
     case 'assign': {
+      // Anything may be assigned to any id, as picked.
       const [id, who, on] = a as [string, string, boolean]
-      const item = known(s, id, view)
-      if (!item || (on && !holds(s, view, who))) return null
       return [on ? op.link(id, who, 'assignees') : op.unlink(id, who, 'assignees')]
     }
     case 'setOwner': {
+      // Any id may own any item (a person, a bot, an item type's name), as picked; a new owner replaces the last.
       const [id, owner] = a as [string, string | null]
-      const item = known(s, id, view)
-      if (!item || (owner !== null && !holds(s, view, owner))) return null
+      const item = linksOf(view, id)
       if (owner === item.owner) return []
       return owner ? [op.link(owner, id, 'owns')] : item.owner ? [op.unlink(item.owner, id, 'owns')] : []
     }
