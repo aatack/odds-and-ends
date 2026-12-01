@@ -75,7 +75,7 @@ fn one_run(tag: usize, mw: usize, n: u64, m: u64) -> Sample {
     let db = TempDb::new(tag);
     let mut store = Store::open(&db.0).unwrap();
     store.set_mmap_size(0).unwrap();
-    let branch = store.create_branch("main", &[]).unwrap();
+    let branch = store.create_branch(bench_branch("main"), &[]).unwrap();
     for _ in 0..mw {
         store.add_middleware(|_: &WriteContext, _: &mut Vec<Op>| Ok(()));
     }
@@ -149,4 +149,14 @@ fn main() {
             median(samples.iter().map(|s| s.wall_s).collect()),
         );
     }
+}
+
+/// A bench's branch: a fixed id from its old name, so a built file is found again (branches have no names).
+fn bench_branch(name: &str) -> egdb::BranchId {
+    let mut h: u128 = 0x6c62272e07bb014262b821756295c58d;
+    for b in name.bytes() {
+        h ^= b as u128;
+        h = h.wrapping_mul(0x0000000001000000000000000000013B);
+    }
+    egdb::BranchId(uuid::Uuid::from_u128(h))
 }

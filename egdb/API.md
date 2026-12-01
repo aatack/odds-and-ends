@@ -23,8 +23,9 @@ The examples below use two shell variables:
 
 ```sh
 URL=http://127.0.0.1:7878
-B=$(curl -s -X POST $URL/create_branch -H 'content-type: application/json' \
-      -d '{"name":"main","parents":[]}' | sed 's/.*"branch":"\([^"]*\)".*/\1/')
+B=$(uuidgen)
+curl -s -X POST $URL/create_branch -H 'content-type: application/json' \
+  -d '{"id":"'$B'","parents":[]}'
 ```
 
 ## Embed the server
@@ -351,12 +352,14 @@ curl -s $URL/branches
 
 ### POST /create_branch
 
-Request: `{name, parents}`. A parent is `{branch, range: {start, end?}}`; an
-absent or null `end` is an open range. Response: `{branch}`.
+Request: `{id, parents}`. `id` is the branch's id, a UUID the caller chooses;
+one already in use is refused (400). A branch has no name: its id is how it is
+found again. A parent is `{branch, range: {start, end?}}`; an absent or null
+`end` is an open range. Response: `{branch}`, the id.
 
 ```sh
 curl -s -X POST $URL/create_branch -H 'content-type: application/json' \
-  -d '{"name":"main","parents":[]}'
+  -d '{"id":"0191...","parents":[]}'
 ```
 
 ```json
@@ -365,11 +368,12 @@ curl -s -X POST $URL/create_branch -H 'content-type: application/json' \
 
 ### POST /fork
 
-Request: `{from, name}`. Response: `{branch}`.
+Request: `{from, id}`: `id` is the new branch's, chosen by the caller as for
+`/create_branch`. Response: `{branch}`.
 
 ```sh
 curl -s -X POST $URL/fork -H 'content-type: application/json' \
-  -d '{"from":"'$B'","name":"agent"}'
+  -d '{"from":"'$B'","id":"'$(uuidgen)'"}'
 ```
 
 ### POST /merge

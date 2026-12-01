@@ -163,7 +163,7 @@ fn build(n: u64, dir: &Path) -> Built {
         let _ = std::fs::remove_file(format!("{}{ext}", path.display()));
     }
     let mut store = Store::open(&path).expect("open");
-    let main = store.create_branch("main", &[]).expect("branch");
+    let main = store.create_branch(bench_branch("main"), &[]).expect("branch");
     let mut rng = Rng(SEED ^ n);
     let mut ops = Vec::with_capacity(BATCH_OPS + 8);
     let mut events = 0;
@@ -218,7 +218,7 @@ fn build(n: u64, dir: &Path) -> Built {
     let write_secs = started.elapsed().as_secs_f64();
 
     // Fork, then supersede 10% of titles on main so history is not empty.
-    let fork = store.fork(main, "frozen").expect("fork");
+    let fork = store.fork(main, bench_branch("frozen")).expect("fork");
     let mut supersede_events = 0;
     for i in 0..n {
         if rng.chance(0.10) {
@@ -258,7 +258,7 @@ fn open_existing(n: u64, dir: &Path, cache_kib: Option<i64>) -> Built {
             .branches()
             .expect("branches")
             .into_iter()
-            .find(|b| b.name == name)
+            .find(|b| b.id == bench_branch(name))
             .map(|b| b.id)
             .expect("branch")
     };
@@ -530,4 +530,14 @@ fn main() {
     }
     println!();
     println!("peak RSS: {:.0} MB", peak_rss_mb());
+}
+
+/// A bench's branch: a fixed id from its old name, so a built file is found again (branches have no names).
+fn bench_branch(name: &str) -> egdb::BranchId {
+    let mut h: u128 = 0x6c62272e07bb014262b821756295c58d;
+    for b in name.bytes() {
+        h ^= b as u128;
+        h = h.wrapping_mul(0x0000000001000000000000000000013B);
+    }
+    egdb::BranchId(uuid::Uuid::from_u128(h))
 }

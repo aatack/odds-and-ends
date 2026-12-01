@@ -72,7 +72,7 @@ describe.skipIf(!haveServer)('Egdb against egdb-server', () => {
 
   beforeAll(async () => {
     server = await startServer()
-    branch = await server.client.createBranch('main')
+    branch = await server.client.createBranch(crypto.randomUUID())
     await server.client.write({ branch, author: 'test', ops: treeOps(3, 4) })
   })
   afterAll(() => server?.stop())

@@ -113,7 +113,7 @@ impl T {
         let mut s = Store::open_in_memory().unwrap();
         let clock = Arc::new(AtomicI64::new(1_700_000_000_000));
         s.set_clock(move || clock.fetch_add(1, Ordering::SeqCst));
-        let main = s.create_branch("main", &[]).unwrap();
+        let main = s.create_branch(BranchId::generate(), &[]).unwrap();
         (
             T {
                 s,
@@ -498,7 +498,7 @@ fn a_frozen_fork_after_rename_k_reads_the_names_as_of_k() {
             );
         }
         if k == 1 || k == 4 || k == 6 {
-            let f = t.s.fork(main, &format!("fork{k}")).unwrap();
+            let f = t.s.fork(main, BranchId::generate()).unwrap();
             forks.push((f, exp.clone(), k));
         }
     }
@@ -509,7 +509,7 @@ fn a_frozen_fork_after_rename_k_reads_the_names_as_of_k() {
     // A fork of a fork, then renames on the fork; the parent's later
     // renames stay invisible.
     let (f1, mut e1, _) = forks[0].clone();
-    let ff = t.s.fork(f1, "ff").unwrap();
+    let ff = t.s.fork(f1, BranchId::generate()).unwrap();
     let mut eff = e1.clone();
     t.rename(f1, &ids[0], "on fork", &mut [&mut e1]);
     t.rename(ff, &ids[1], "beta", &mut [&mut eff]);
@@ -545,7 +545,7 @@ fn archived_and_restored_entities_and_cleared_values() {
         vec![Op::unlink("root", ids[6].as_str(), "child")],
         &mut [&mut exp],
     );
-    let archived_fork = t.s.fork(main, "while archived").unwrap();
+    let archived_fork = t.s.fork(main, BranchId::generate()).unwrap();
     let mut exp_af = exp.clone();
     check(&t, main, &exp, "archived");
     // Restore: type back (a different one for some), names back, link back
@@ -605,7 +605,7 @@ fn three_branch_stacks_with_frozen_and_open_ranges() {
     for (i, e) in ids.iter().enumerate() {
         t.rename(base, e, NAMES[(i + 2) % NAMES.len()], &mut [&mut eb]);
     }
-    let mid = t.s.fork(base, "mid").unwrap();
+    let mid = t.s.fork(base, BranchId::generate()).unwrap();
     let mut mid_view = eb.clone(); // frozen copy of base
     let mut mid_own = Exp::default();
     for (i, e) in ids.iter().enumerate().filter(|(i, _)| i % 2 == 0) {
@@ -613,7 +613,7 @@ fn three_branch_stacks_with_frozen_and_open_ranges() {
         t.rename(mid, e, NAMES[(i + 4) % NAMES.len()], &mut [&mut mid_own]);
     }
     let top =
-        t.s.create_branch("top", &[ParentRef::new(mid, SeqRange::new(1, None))])
+        t.s.create_branch(BranchId::generate(), &[ParentRef::new(mid, SeqRange::new(1, None))])
             .unwrap();
     let mut top_own = Exp::default();
     for (i, e) in ids.iter().enumerate().filter(|(i, _)| i % 3 == 0) {
@@ -638,8 +638,7 @@ fn three_branch_stacks_with_frozen_and_open_ranges() {
     // open range of top on top of it.
     let head = t.s.branch(base).unwrap().head;
     let side =
-        t.s.create_branch(
-            "side",
+        t.s.create_branch(BranchId::generate(),
             &[
                 ParentRef::new(base, SeqRange::up_to(head)),
                 ParentRef::new(top, SeqRange::new(1, None)),
@@ -664,7 +663,7 @@ fn merge_after_renames_puts_the_branch_over_main() {
     let (mut t, main) = T::new();
     let mut em = Exp::default();
     let ids = seed(&mut t, main, 8, &mut [&mut em]);
-    let agent = t.s.fork(main, "agent").unwrap();
+    let agent = t.s.fork(main, BranchId::generate()).unwrap();
     let mut ea_view = em.clone();
     let mut ea_own = Exp::default();
     for (i, e) in ids.iter().enumerate() {
@@ -709,7 +708,7 @@ fn undo_of_renames_brings_the_old_names_back_everywhere() {
     let ids = seed(&mut t, main, 6, &mut [&mut em]);
     // A follower with an open range sees main live, including undo.
     let follower =
-        t.s.create_branch("follower", &[ParentRef::new(main, SeqRange::new(1, None))])
+        t.s.create_branch(BranchId::generate(), &[ParentRef::new(main, SeqRange::new(1, None))])
             .unwrap();
     let before = em.clone();
     t.rename(main, &ids[0], "beta", &mut [&mut em]);
@@ -759,12 +758,12 @@ fn pages_with_history_never_skip_or_repeat() {
             .collect();
         t.w(main, "a", ops, &mut [&mut em]);
         if round == fork_at {
-            fork = Some((t.s.fork(main, "f").unwrap(), em.clone()));
+            fork = Some((t.s.fork(main, BranchId::generate()).unwrap(), em.clone()));
         }
     }
     let (f, ef) = fork.unwrap();
     let top =
-        t.s.create_branch("top", &[ParentRef::new(f, SeqRange::new(1, None))])
+        t.s.create_branch(BranchId::generate(), &[ParentRef::new(f, SeqRange::new(1, None))])
             .unwrap();
     let mut top_own = Exp::default();
     let ops: Vec<Op> = ids

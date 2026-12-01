@@ -19,7 +19,7 @@ impl Fixture {
         let clock = Arc::new(AtomicI64::new(T0));
         let c = clock.clone();
         store.set_clock(move || c.load(Ordering::SeqCst));
-        let main = store.create_branch("main", &[]).unwrap();
+        let main = store.create_branch(BranchId::generate(), &[]).unwrap();
         Self { store, clock, main }
     }
 
@@ -154,12 +154,38 @@ fn migrates_a_new_file_and_refuses_a_newer_one() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+// --- Branches -------------------------------------------------------------
+
+#[test]
+fn a_branch_is_made_under_the_id_its_caller_gives() {
+    let mut f = Fixture::new();
+    let id = BranchId::generate();
+    assert_eq!(f.store.create_branch(id, &[]).unwrap(), id);
+    let info = f.store.branch(id).unwrap();
+    assert_eq!(info.id, id);
+    assert_eq!(info.name, "", "a branch has no name");
+    let forked = BranchId::generate();
+    assert_eq!(f.store.fork(id, forked).unwrap(), forked);
+    assert!(f.store.branch(forked).is_ok());
+}
+
+#[test]
+fn an_id_already_in_use_is_refused() {
+    let mut f = Fixture::new();
+    let id = BranchId::generate();
+    f.store.create_branch(id, &[]).unwrap();
+    assert!(matches!(f.store.create_branch(id, &[]), Err(Error::Invalid(_))));
+    assert!(matches!(f.store.fork(f.main, id), Err(Error::Invalid(_))));
+    assert!(matches!(f.store.fork(f.main, f.main), Err(Error::Invalid(_))));
+    assert_eq!(f.store.branches().unwrap().len(), 2, "nothing more was made");
+}
+
 // --- Writes ---------------------------------------------------------------
 
 #[test]
 fn sequence_ids_are_per_branch_and_count_events() {
     let mut f = Fixture::new();
-    let other = f.store.create_branch("other", &[]).unwrap();
+    let other = f.store.create_branch(BranchId::generate(), &[]).unwrap();
     let a = f.write(
         f.main,
         "alex",
@@ -456,7 +482,7 @@ fn link_reads_show_only_entities_with_a_type() {
     f.write(f.main, "alex", vec![Op::set("p", TYPE_KEY, "list")]);
     assert_eq!(f.live(f.main, "live", Direction::Inbound, "child").len(), 1);
     // A type from a parent branch counts; the winning event decides.
-    let agent = f.store.fork(f.main, "agent").unwrap();
+    let agent = f.store.fork(f.main, BranchId::generate()).unwrap();
     assert_eq!(
         ids(f.live(agent, "p", Direction::Outbound, "child")),
         ["live"]
@@ -496,7 +522,7 @@ fn the_type_index_serves_a_search_by_type() {
 fn a_fork_does_not_see_later_parent_events() {
     let mut f = Fixture::new();
     f.write(f.main, "alex", vec![Op::set("n", "text", "before")]);
-    let agent = f.store.fork(f.main, "agent").unwrap();
+    let agent = f.store.fork(f.main, BranchId::generate()).unwrap();
     assert_eq!(
         f.store.branch(agent).unwrap().parents,
         vec![ParentRef::new(f.main, SeqRange::up_to(1))]
@@ -519,9 +545,9 @@ fn a_fork_does_not_see_later_parent_events() {
 fn a_fork_of_a_fork_copies_the_whole_view_frozen() {
     let mut f = Fixture::new();
     f.write(f.main, "alex", vec![Op::set("a", "text", "main")]);
-    let one = f.store.fork(f.main, "one").unwrap();
+    let one = f.store.fork(f.main, BranchId::generate()).unwrap();
     f.write(one, "bot", vec![Op::set("b", "text", "one")]);
-    let two = f.store.fork(one, "two").unwrap();
+    let two = f.store.fork(one, BranchId::generate()).unwrap();
     f.write(f.main, "alex", vec![Op::set("a", "text", "main later")]);
     f.write(one, "bot", vec![Op::set("b", "text", "one later")]);
     assert_eq!(f.text(two, "a", "text").as_deref(), Some("main"));
@@ -536,7 +562,7 @@ fn merge_puts_the_branch_on_top_of_what_main_had() {
         "alex",
         vec![Op::set("n", "text", "v1"), Op::set("n", "x", 1)],
     );
-    let agent = f.store.fork(f.main, "agent").unwrap();
+    let agent = f.store.fork(f.main, BranchId::generate()).unwrap();
     f.write(
         agent,
         "bot",
@@ -586,7 +612,7 @@ fn merge_puts_the_branch_on_top_of_what_main_had() {
 #[test]
 fn pull_reads_a_range_and_open_ranges_follow_growth() {
     let mut f = Fixture::new();
-    let feed = f.store.create_branch("feed", &[]).unwrap();
+    let feed = f.store.create_branch(BranchId::generate(), &[]).unwrap();
     f.write(feed, "slack", vec![Op::set("m1", "text", "one")]);
     f.write(feed, "slack", vec![Op::set("m2", "text", "two")]);
     f.write(feed, "slack", vec![Op::set("m3", "text", "three")]);
@@ -610,8 +636,8 @@ fn pull_reads_a_range_and_open_ranges_follow_growth() {
 #[test]
 fn parent_list_order_decides_and_own_events_sit_on_top() {
     let mut f = Fixture::new();
-    let a = f.store.create_branch("a", &[]).unwrap();
-    let b = f.store.create_branch("b", &[]).unwrap();
+    let a = f.store.create_branch(BranchId::generate(), &[]).unwrap();
+    let b = f.store.create_branch(BranchId::generate(), &[]).unwrap();
     // B writes first in time; order across branches ignores time.
     f.write(b, "bot", vec![Op::set("n", "text", "b")]);
     f.write(a, "bot", vec![Op::set("n", "text", "a")]);
@@ -659,7 +685,7 @@ fn parent_list_order_decides_and_own_events_sit_on_top() {
 fn rebase_retargets_the_parent_list() {
     let mut f = Fixture::new();
     f.write(f.main, "alex", vec![Op::set("n", "text", "v1")]);
-    let agent = f.store.fork(f.main, "agent").unwrap();
+    let agent = f.store.fork(f.main, BranchId::generate()).unwrap();
     f.write(f.main, "alex", vec![Op::set("n", "text", "v2")]);
     assert_eq!(f.text(agent, "n", "text").as_deref(), Some("v1"));
     f.store
@@ -676,7 +702,7 @@ fn rebase_retargets_the_parent_list() {
 fn frozen_and_merged_branches_accept_writes_but_archived_ones_do_not() {
     let mut f = Fixture::new();
     f.write(f.main, "alex", vec![Op::set("n", "x", 1)]);
-    let agent = f.store.fork(f.main, "agent").unwrap();
+    let agent = f.store.fork(f.main, BranchId::generate()).unwrap();
     f.store.merge(f.main, agent).unwrap();
     f.write(agent, "bot", vec![Op::set("n", "x", 2)]);
 
@@ -818,7 +844,7 @@ fn undo_reaches_back_five_minutes_only() {
 fn undo_is_refused_inside_another_branchs_frozen_range() {
     let mut f = Fixture::new();
     f.write(f.main, "alex", vec![Op::set("n", "x", 1)]);
-    let agent = f.store.fork(f.main, "agent").unwrap();
+    let agent = f.store.fork(f.main, BranchId::generate()).unwrap();
     // The fork froze main at seq 1, so seq 1 can no longer be removed.
     assert!(matches!(
         f.store.undo(f.main, "alex"),
@@ -845,7 +871,7 @@ fn undo_is_refused_inside_another_branchs_frozen_range() {
 #[test]
 fn undo_is_allowed_under_an_open_pull_and_the_follower_sees_it() {
     let mut f = Fixture::new();
-    let feed = f.store.create_branch("feed", &[]).unwrap();
+    let feed = f.store.create_branch(BranchId::generate(), &[]).unwrap();
     f.store.pull(f.main, feed, SeqRange::ALL).unwrap();
     f.write(feed, "slack", vec![Op::set("m", "text", "oops")]);
     assert!(f.exists(f.main, "m"));
@@ -864,7 +890,7 @@ fn undo_on_a_fork_brings_back_what_it_saw_from_its_parent() {
             Op::link("n", "c", "child", SortOrder::Explicit(1.0)),
         ],
     );
-    let agent = f.store.fork(f.main, "agent").unwrap();
+    let agent = f.store.fork(f.main, BranchId::generate()).unwrap();
     f.write(
         agent,
         "bot",
@@ -882,7 +908,7 @@ fn undo_on_a_fork_brings_back_what_it_saw_from_its_parent() {
 #[test]
 fn reads_of_own_and_open_ranges_do_not_use_history() {
     let mut f = Fixture::new();
-    let feed = f.store.create_branch("feed", &[]).unwrap();
+    let feed = f.store.create_branch(BranchId::generate(), &[]).unwrap();
     f.store.pull(f.main, feed, SeqRange::ALL).unwrap();
     for i in 0..3 {
         f.write(
@@ -986,7 +1012,7 @@ fn frozen_and_head_reads_agree_through_the_shared_roll_up() {
         vec![Op::unlink("n", "c1", "child"), Op::clear("n", "text")],
     );
     // The fork reads main through a bounded range: current UNION ALL history.
-    let fork = f.store.fork(f.main, "fork").unwrap();
+    let fork = f.store.fork(f.main, BranchId::generate()).unwrap();
     let head = snapshot(&f, f.main);
     assert_eq!(snapshot(&f, fork), head);
     // Main moves on; the fork still matches main's old state.
@@ -997,14 +1023,14 @@ fn frozen_and_head_reads_agree_through_the_shared_roll_up() {
 #[test]
 fn open_ranges_chain_through_the_expansion() {
     let mut f = Fixture::new();
-    let m = f.store.create_branch("m", &[]).unwrap();
+    let m = f.store.create_branch(BranchId::generate(), &[]).unwrap();
     let a = f
         .store
-        .create_branch("a", &[ParentRef::new(m, SeqRange::ALL)])
+        .create_branch(BranchId::generate(), &[ParentRef::new(m, SeqRange::ALL)])
         .unwrap();
     let b = f
         .store
-        .create_branch("b", &[ParentRef::new(m, SeqRange::ALL)])
+        .create_branch(BranchId::generate(), &[ParentRef::new(m, SeqRange::ALL)])
         .unwrap();
     f.write(
         m,
@@ -1016,8 +1042,7 @@ fn open_ranges_chain_through_the_expansion() {
     // even though b (which never touched the key) is higher in the list.
     let x = f
         .store
-        .create_branch(
-            "x",
+        .create_branch(BranchId::generate(),
             &[
                 ParentRef::new(a, SeqRange::ALL),
                 ParentRef::new(b, SeqRange::ALL),
@@ -1029,7 +1054,7 @@ fn open_ranges_chain_through_the_expansion() {
     f.write(m, "x", vec![Op::set("n", "y", 2)]);
     assert_eq!(f.store.value(x, "n", "y").unwrap(), Some(Value::Int(2)));
     // B1: a fork of x is frozen along the whole chain.
-    let fork = f.store.fork(x, "fork").unwrap();
+    let fork = f.store.fork(x, BranchId::generate()).unwrap();
     f.write(m, "x", vec![Op::set("n", "y", 3)]);
     f.write(a, "x", vec![Op::set("n", "text", "a2")]);
     assert_eq!(f.store.value(fork, "n", "y").unwrap(), Some(Value::Int(2)));
@@ -1040,10 +1065,10 @@ fn open_ranges_chain_through_the_expansion() {
 #[test]
 fn a_frozen_range_gives_only_that_branchs_own_events() {
     let mut f = Fixture::new();
-    let m = f.store.create_branch("m", &[]).unwrap();
+    let m = f.store.create_branch(BranchId::generate(), &[]).unwrap();
     let a = f
         .store
-        .create_branch("a", &[ParentRef::new(m, SeqRange::ALL)])
+        .create_branch(BranchId::generate(), &[ParentRef::new(m, SeqRange::ALL)])
         .unwrap();
     f.write(m, "x", vec![Op::set("n", "text", "m")]);
     f.write(a, "x", vec![Op::set("k", "text", "a")]);
@@ -1055,11 +1080,11 @@ fn a_frozen_range_gives_only_that_branchs_own_events() {
 #[test]
 fn an_open_range_wins_over_a_frozen_range_of_the_same_branch() {
     let mut f = Fixture::new();
-    let m = f.store.create_branch("m", &[]).unwrap();
+    let m = f.store.create_branch(BranchId::generate(), &[]).unwrap();
     f.write(m, "x", vec![Op::set("n", "text", "m")]);
     let a = f
         .store
-        .create_branch("a", &[ParentRef::new(m, SeqRange::ALL)])
+        .create_branch(BranchId::generate(), &[ParentRef::new(m, SeqRange::ALL)])
         .unwrap();
     f.write(a, "x", vec![Op::set("n", "text", "a")]);
     // m comes in twice: open through a (below a), and frozen on top. After
@@ -1080,8 +1105,8 @@ fn an_open_range_wins_over_a_frozen_range_of_the_same_branch() {
 fn a_cached_view_sees_parent_changes_from_another_connection() {
     let path = std::env::temp_dir().join(format!("egdb-cache-{}.db", uuid::Uuid::now_v7()));
     let mut one = Store::open(&path).unwrap();
-    let main = one.create_branch("main", &[]).unwrap();
-    let feed = one.create_branch("feed", &[]).unwrap();
+    let main = one.create_branch(BranchId::generate(), &[]).unwrap();
+    let feed = one.create_branch(BranchId::generate(), &[]).unwrap();
     one.write(WriteBatch::new(
         feed,
         "x",
@@ -1149,8 +1174,8 @@ fn roll_up_queries_use_indexes() {
 #[test]
 fn a_parent_list_keeps_each_branch_at_its_first_place_with_the_greatest_range() {
     let mut f = Fixture::new();
-    let a = f.store.create_branch("a", &[]).unwrap();
-    let b = f.store.create_branch("b", &[]).unwrap();
+    let a = f.store.create_branch(BranchId::generate(), &[]).unwrap();
+    let b = f.store.create_branch(BranchId::generate(), &[]).unwrap();
     f.store
         .set_parents(
             f.main,
@@ -1188,11 +1213,11 @@ fn a_parent_list_keeps_each_branch_at_its_first_place_with_the_greatest_range() 
 #[test]
 fn a_branch_reached_twice_sits_where_it_first_appears() {
     let mut f = Fixture::new();
-    let m = f.store.create_branch("m", &[]).unwrap();
-    let a = f.store.create_branch("a", &[]).unwrap();
+    let m = f.store.create_branch(BranchId::generate(), &[]).unwrap();
+    let a = f.store.create_branch(BranchId::generate(), &[]).unwrap();
     let c = f
         .store
-        .create_branch("c", &[ParentRef::new(m, SeqRange::ALL)])
+        .create_branch(BranchId::generate(), &[ParentRef::new(m, SeqRange::ALL)])
         .unwrap();
     f.write(m, "x", vec![Op::set("n", "text", "m")]);
     f.write(a, "x", vec![Op::set("n", "text", "a")]);
@@ -1217,10 +1242,10 @@ fn a_branch_reached_twice_sits_where_it_first_appears() {
 #[test]
 fn open_cycles_are_cut_by_the_dedupe() {
     let mut f = Fixture::new();
-    let a = f.store.create_branch("a", &[]).unwrap();
+    let a = f.store.create_branch(BranchId::generate(), &[]).unwrap();
     let b = f
         .store
-        .create_branch("b", &[ParentRef::new(a, SeqRange::ALL)])
+        .create_branch(BranchId::generate(), &[ParentRef::new(a, SeqRange::ALL)])
         .unwrap();
     f.store.pull(a, b, SeqRange::ALL).unwrap();
     f.write(a, "x", vec![Op::set("from_a", "text", "a")]);
@@ -1250,7 +1275,7 @@ fn batch_reads_key_results_by_id_and_match_single_reads() {
     );
     f.store.write(WriteBatch::new(f.main, "alex", vec![Op::clear("b", TYPE_KEY)])).unwrap();
     // A frozen view, so the batch also reads through history.
-    let fork = f.store.fork(f.main, "fork").unwrap();
+    let fork = f.store.fork(f.main, BranchId::generate()).unwrap();
     for b in [f.main, fork] {
         let ids = ["a", "b", "never"];
         let values = f.store.values(b, &ids).unwrap();
@@ -1602,7 +1627,7 @@ fn walk_does_not_revisit_the_path_but_repeats_other_paths() {
 fn walk_applies_the_archived_filter_and_reads_frozen_views() {
     let mut f = Fixture::new();
     walk_tree(&mut f);
-    let fork = f.store.fork(f.main, "fork").unwrap();
+    let fork = f.store.fork(f.main, BranchId::generate()).unwrap();
     let before = walk_all(&f, f.main, &["root"], 100);
     f.store.write(WriteBatch::new(f.main, "alex", vec![Op::clear("a", TYPE_KEY)])).unwrap();
     f.write(
@@ -2022,20 +2047,19 @@ fn the_sql_type_filter_equals_reading_the_type_for_stacks_forks_and_archives() {
             f.write(b, "alex", vec![op]);
             if round % 5 == 4 && branches.len() < 5 {
                 let from = branches[rnd(branches.len() as u64) as usize];
-                let name = format!("b{round}");
                 let nb = match rnd(3) {
                     0 => {
-                        let nb = f.store.fork(from, &name).unwrap();
+                        let nb = f.store.fork(from, BranchId::generate()).unwrap();
                         frozen_forks.push(nb);
                         nb
                     }
                     1 => f
                         .store
-                        .create_branch(&name, &[ParentRef::new(from, SeqRange::ALL)])
+                        .create_branch(BranchId::generate(), &[ParentRef::new(from, SeqRange::ALL)])
                         .unwrap(),
                     _ => f
                         .store
-                        .create_branch(&name, &[ParentRef::new(from, SeqRange::up_to(2))])
+                        .create_branch(BranchId::generate(), &[ParentRef::new(from, SeqRange::up_to(2))])
                         .unwrap(),
                 };
                 branches.push(nb);

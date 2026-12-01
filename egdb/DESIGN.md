@@ -157,7 +157,7 @@ Later rules (2026-10-12). These rules replace parts of the rules above and of dr
   - `(branch, seq)` is unique (R1).
   - `(branch ID, seq)` is also a globally unique event ID, because branch IDs are UUIDs (R9).
 - **Batch**: the events of one write call. A batch is one transaction and one unit of undo.
-- **Branch**: a fixed UUIDv7 ID, a name, an archived flag, and a parent list (R3, R9).
+- **Branch**: a fixed UUID ID chosen by whoever creates it, an archived flag, and a parent list (R3, R9). It has no name: the ID is how it is found again (an older file's branches keep the names they were given, read only).
 - **View**: the events that a branch can see: its own events, plus the parent ranges in its parent list.
 
 ---
@@ -561,8 +561,8 @@ Shortcut:
 ### 9.2 Operations
 
 ```rust
-fn create_branch(&mut self, name: &str, parents: &[ParentRef]) -> Result<BranchId>;
-fn fork(&mut self, from: BranchId, name: &str) -> Result<BranchId>;
+fn create_branch(&mut self, id: BranchId, parents: &[ParentRef]) -> Result<BranchId>; // an id in use is refused
+fn fork(&mut self, from: BranchId, id: BranchId) -> Result<BranchId>;
 fn pull(&mut self, into: BranchId, from: BranchId, range: SeqRange) -> Result<()>;
 fn merge(&mut self, into: BranchId, from: BranchId) -> Result<()>;
 fn set_parents(&mut self, branch: BranchId, parents: &[ParentRef]) -> Result<()>; // rebase (R5)
@@ -917,7 +917,7 @@ Still open:
 
 - **Q18. Middleware store reads.** Write middleware (8.1.1) cannot read the store this version. Must it be able to, for example to look up the current value of a field it edits?
 
-- **Q19. Branch name in the context.** The middleware context does not give the branch name, only the branch ID, to keep the write path cheap. Must the name be added?
+- **Q19. Branch name in the context.** Settled: branches have no names, only IDs, which the context gives.
 
 - **Q20. Dropped-to-empty batch.** A middleware that drops every op writes nothing and returns an empty range. Must this be an error instead?
 

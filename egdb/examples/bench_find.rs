@@ -235,7 +235,7 @@ fn main() {
             .branches()
             .unwrap()
             .into_iter()
-            .find(|b| b.name == name)
+            .find(|b| b.id == bench_branch(name))
             .map(|b| b.id)
             .unwrap_or_else(|| panic!("no branch {name}"))
     };
@@ -342,4 +342,14 @@ fn main() {
             }
         }
     }
+}
+
+/// A bench's branch: a fixed id from its old name, so a built file is found again (branches have no names).
+fn bench_branch(name: &str) -> egdb::BranchId {
+    let mut h: u128 = 0x6c62272e07bb014262b821756295c58d;
+    for b in name.bytes() {
+        h ^= b as u128;
+        h = h.wrapping_mul(0x0000000001000000000000000000013B);
+    }
+    egdb::BranchId(uuid::Uuid::from_u128(h))
 }

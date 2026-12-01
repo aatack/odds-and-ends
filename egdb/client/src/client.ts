@@ -149,12 +149,17 @@ export class EgdbClient {
     return this.call('GET', '/branches')
   }
 
-  async createBranch(name: string, parents: readonly ParentRef[] = []): Promise<BranchId> {
-    return (await this.call<{ branch: BranchId }>('POST', '/create_branch', { name, parents })).branch
+  /**
+   * Makes a branch under the id the caller chose (a UUID: `crypto.randomUUID()` for a fresh one); an id already in
+   * use is refused. A branch has no name: its id is how it is found again. Answers the id.
+   */
+  async createBranch(id: BranchId, parents: readonly ParentRef[] = []): Promise<BranchId> {
+    return (await this.call<{ branch: BranchId }>('POST', '/create_branch', { id, parents })).branch
   }
 
-  async fork(from: BranchId, name: string): Promise<BranchId> {
-    return (await this.call<{ branch: BranchId }>('POST', '/fork', { from, name })).branch
+  /** Makes a branch under the id the caller chose that sees what `from` sees now, and nothing written after. */
+  async fork(from: BranchId, id: BranchId): Promise<BranchId> {
+    return (await this.call<{ branch: BranchId }>('POST', '/fork', { from, id })).branch
   }
 
   async merge(into: BranchId, from: BranchId): Promise<void> {

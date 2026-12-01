@@ -9,7 +9,7 @@ fn store() -> (Store, BranchId) {
     let mut s = Store::open_in_memory().unwrap();
     let clock = Arc::new(AtomicI64::new(1_700_000_000_000));
     s.set_clock(move || clock.fetch_add(1, Ordering::SeqCst));
-    let main = s.create_branch("main", &[]).unwrap();
+    let main = s.create_branch(BranchId::generate(), &[]).unwrap();
     (s, main)
 }
 
@@ -171,7 +171,7 @@ fn find_reads_the_final_value_through_the_stack() {
         ],
     );
     let child = s
-        .create_branch("child", &[ParentRef::new(main, SeqRange::ALL)])
+        .create_branch(BranchId::generate(), &[ParentRef::new(main, SeqRange::ALL)])
         .unwrap();
     w(
         &mut s,
@@ -193,7 +193,7 @@ fn a_frozen_fork_finds_values_that_are_now_in_history() {
         main,
         vec![Op::set("x", TYPE_KEY, "task"), Op::set("x", "p", 1)],
     );
-    let fork = s.fork(main, "fork").unwrap();
+    let fork = s.fork(main, BranchId::generate()).unwrap();
     w(
         &mut s,
         main,
@@ -443,7 +443,7 @@ fn contains_ignore_case_folds_ascii_only_on_every_path() {
         ops.push(Op::set(e.as_str(), "name", *n));
     }
     w(&mut s, b, ops);
-    let fork = s.fork(b, "f").unwrap();
+    let fork = s.fork(b, BranchId::generate()).unwrap();
     let mut ops = Vec::new();
     for i in 0..FOLD_NAMES.len() {
         ops.push(Op::set(format!("x{i:02}").as_str(), "name", "renamed"));
@@ -531,7 +531,7 @@ fn sparse_overfetch_pages_are_the_same_as_one_chunk_pages() {
     }
     w(&mut s, base, ops);
     let top = s
-        .create_branch("top", &[ParentRef::new(base, SeqRange::new(1, None))])
+        .create_branch(BranchId::generate(), &[ParentRef::new(base, SeqRange::new(1, None))])
         .unwrap();
     let mut ops = Vec::new();
     for i in (0..3000u32).filter(|i| i % 10 != 0) {
@@ -604,7 +604,7 @@ fn lone_eq_gives_the_same_pages_at_every_dense_cap() {
         .map(|i| Op::set(id(i).as_str(), TYPE_KEY, "doc"))
         .collect();
     w(&mut s, base, ops);
-    let mid = s.fork(base, "mid").unwrap();
+    let mid = s.fork(base, BranchId::generate()).unwrap();
     let ops = (0..2000u32)
         .filter(|i| i % 5 == 0)
         .map(|i| Op::set(id(i).as_str(), TYPE_KEY, "task"))
@@ -616,7 +616,7 @@ fn lone_eq_gives_the_same_pages_at_every_dense_cap() {
         .collect();
     w(&mut s, mid, ops);
     let top = s
-        .create_branch("top", &[ParentRef::new(mid, SeqRange::new(1, None))])
+        .create_branch(BranchId::generate(), &[ParentRef::new(mid, SeqRange::new(1, None))])
         .unwrap();
     let ops = (0..2000u32)
         .filter(|i| i % 13 == 0)
@@ -774,7 +774,7 @@ fn has_link_reads_a_child_branch_and_its_frozen_parent() {
         ],
     );
     let child = s
-        .create_branch("child", &[ParentRef::new(main, SeqRange::up_to(5))])
+        .create_branch(BranchId::generate(), &[ParentRef::new(main, SeqRange::up_to(5))])
         .unwrap();
     // After the fork: main drops a's link (so the child reads it from
     // history) and adds b's; the child drops c's.

@@ -72,7 +72,7 @@ fn a_writer_killed_at_random_moments_leaves_whole_batches() {
     let path = dir.join("store.db");
     {
         let mut s = Store::open(&path).unwrap();
-        s.create_branch("main", &[]).unwrap();
+        s.create_branch(BranchId::generate(), &[]).unwrap();
     }
     let exe = std::env::current_exe().unwrap();
     let rounds: u64 = std::env::var("EGDB_CRASH_ROUNDS")
@@ -106,8 +106,8 @@ fn readers_on_other_connections_see_whole_batches_and_new_parent_lists() {
     let (main, other);
     {
         let mut w = Store::open(&path).unwrap();
-        main = w.create_branch("main", &[]).unwrap();
-        other = w.create_branch("other", &[]).unwrap();
+        main = w.create_branch(BranchId::generate(), &[]).unwrap();
+        other = w.create_branch(BranchId::generate(), &[]).unwrap();
         w.write(WriteBatch::new(
             main,
             "a",
@@ -179,7 +179,7 @@ fn two_writers_on_one_file_keep_sequence_ids_unique() {
     let path = dir.join("store.db");
     let main = Store::open(&path)
         .unwrap()
-        .create_branch("main", &[])
+        .create_branch(BranchId::generate(), &[])
         .unwrap();
     let handles: Vec<_> = (0..4)
         .map(|t| {
@@ -208,7 +208,7 @@ fn two_writers_on_one_file_keep_sequence_ids_unique() {
 #[test]
 fn large_ids_round_trip() {
     let mut store = Store::open_in_memory().unwrap();
-    let main = store.create_branch("main", &[]).unwrap();
+    let main = store.create_branch(BranchId::generate(), &[]).unwrap();
     // Entity IDs: very long, and with unusual characters.
     let long = "é".repeat(500_000);
     let odd = "a\u{0}b 'quoted' \"x\" \n 日本語 🦀";
@@ -283,7 +283,7 @@ fn large_ids_round_trip() {
     assert_eq!(v["s"]["min"], Value::Int(i64::MIN));
     assert_eq!(v["s"]["max"], Value::Int(i64::MAX));
     assert_eq!(v["s"]["f"], Value::Float(f64::MAX));
-    let fork = store.fork(main, "fork").unwrap();
+    let fork = store.fork(main, BranchId::generate()).unwrap();
     assert_eq!(
         store.value(fork, "s", "max").unwrap(),
         Some(Value::Int(i64::MAX))

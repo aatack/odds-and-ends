@@ -20,7 +20,7 @@ impl Fix {
         let clock = Arc::new(AtomicI64::new(T0));
         let c = clock.clone();
         store.set_clock(move || c.load(Ordering::SeqCst));
-        let main = store.create_branch("main", &[]).unwrap();
+        let main = store.create_branch(BranchId::generate(), &[]).unwrap();
         Self { store, clock, main }
     }
 
@@ -539,7 +539,7 @@ fn merge_brings_in_the_link() {
         ("org", "child", Outbound, None),
         ("folder", "child", Outbound, None),
     ]);
-    let agent = f.store.fork(main, "agent").unwrap();
+    let agent = f.store.fork(main, BranchId::generate()).unwrap();
     f.typ(agent, "I", "doc");
     f.link(agent, "M", "I", "child");
     assert_eq!(prove(&f, main, &["R"], "I", &r), ProveOutcome::NoPath);
@@ -555,10 +555,10 @@ fn past_link_absent_at_head_present_on_frozen_view_and_fork() {
     f.typ(b, "D", "doc");
     f.link(b, "O", "D", "child");
     let with_link = f.store.branch(b).unwrap().head;
-    let snap = f.store.fork(b, "snap").unwrap();
+    let snap = f.store.fork(b, BranchId::generate()).unwrap();
     let frozen = f
         .store
-        .create_branch("frozen", &[ParentRef::new(b, SeqRange::up_to(with_link))])
+        .create_branch(BranchId::generate(), &[ParentRef::new(b, SeqRange::up_to(with_link))])
         .unwrap();
     f.write(b, vec![Op::unlink("O", "D", "child")]);
     let r = fol(&[("org", "child", Outbound, Some("doc"))]);
@@ -577,13 +577,13 @@ fn three_branch_stack_links_from_different_layers() {
     let head0 = f.store.branch(b0).unwrap().head;
     let b1 = f
         .store
-        .create_branch("b1", &[ParentRef::new(b0, SeqRange::up_to(head0))])
+        .create_branch(BranchId::generate(), &[ParentRef::new(b0, SeqRange::up_to(head0))])
         .unwrap();
     f.typ(b1, "C", "folder");
     f.link(b1, "B", "C", "child");
     let b2 = f
         .store
-        .create_branch("b2", &[ParentRef::new(b1, SeqRange::ALL)])
+        .create_branch(BranchId::generate(), &[ParentRef::new(b1, SeqRange::ALL)])
         .unwrap();
     f.typ(b2, "D", "doc");
     f.link(b2, "C", "D", "child");

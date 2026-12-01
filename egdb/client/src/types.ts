@@ -283,6 +283,7 @@ export interface ParentRef {
 
 export interface BranchInfo {
   id: BranchId
+  /** An older build's label: empty for a branch made now (branches have no names; the id finds one). */
   name: string
   archived: boolean
   head: number

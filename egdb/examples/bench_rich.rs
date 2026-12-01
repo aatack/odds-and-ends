@@ -152,7 +152,7 @@ fn build(n: u64, dir: &Path) -> Built {
         let _ = std::fs::remove_file(format!("{}{ext}", path.display()));
     }
     let mut store = Store::open(&path).expect("open");
-    let base = store.create_branch("base", &[]).expect("branch");
+    let base = store.create_branch(bench_branch("base"), &[]).expect("branch");
     let started = Instant::now();
     // The tree: identical generator calls to bench_walk's `build`.
     let mut rng = Rng(SEED ^ n);
@@ -236,10 +236,10 @@ fn build(n: u64, dir: &Path) -> Built {
     let base_secs = started.elapsed().as_secs_f64();
 
     // The stack.
-    let mid_frozen = w.store.fork(base, "mid_frozen").expect("fork");
+    let mid_frozen = w.store.fork(base, bench_branch("mid_frozen")).expect("fork");
     let mid_open = w
         .store
-        .create_branch("mid_open", &[ParentRef::new(base, SeqRange::ALL)])
+        .create_branch(bench_branch("mid_open"), &[ParentRef::new(base, SeqRange::ALL)])
         .expect("branch");
     for b in [mid_frozen, mid_open] {
         let mut m = Rng(SEED ^ n ^ 0xB0B);
@@ -261,10 +261,10 @@ fn build(n: u64, dir: &Path) -> Built {
         }
         w.flush(b);
     }
-    let top_frozen = w.store.fork(mid_frozen, "top_frozen").expect("fork");
+    let top_frozen = w.store.fork(mid_frozen, bench_branch("top_frozen")).expect("fork");
     let top_open = w
         .store
-        .create_branch("top_open", &[ParentRef::new(mid_open, SeqRange::ALL)])
+        .create_branch(bench_branch("top_open"), &[ParentRef::new(mid_open, SeqRange::ALL)])
         .expect("branch");
     for b in [top_frozen, top_open] {
         let mut t = Rng(SEED ^ n ^ 0x70B);
@@ -323,7 +323,7 @@ fn branch_map(store: &Store) -> HashMap<&'static str, BranchId> {
     let all = store.branches().expect("branches");
     NAMES
         .iter()
-        .map(|n| (*n, all.iter().find(|b| b.name == *n).expect("branch").id))
+        .map(|n| (*n, all.iter().find(|b| b.id == bench_branch(n)).expect("branch").id))
         .collect()
 }
 
@@ -442,4 +442,14 @@ fn main() {
             read as f64 / RUNS as f64 / 1e6
         );
     }
+}
+
+/// A bench's branch: a fixed id from its old name, so a built file is found again (branches have no names).
+fn bench_branch(name: &str) -> egdb::BranchId {
+    let mut h: u128 = 0x6c62272e07bb014262b821756295c58d;
+    for b in name.bytes() {
+        h ^= b as u128;
+        h = h.wrapping_mul(0x0000000001000000000000000000013B);
+    }
+    egdb::BranchId(uuid::Uuid::from_u128(h))
 }

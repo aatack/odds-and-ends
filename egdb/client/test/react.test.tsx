@@ -18,7 +18,7 @@ describe.skipIf(!haveServer)('hooks', () => {
 
   beforeAll(async () => {
     server = await startServer()
-    branch = await server.client.createBranch('main')
+    branch = await server.client.createBranch(crypto.randomUUID())
     await server.client.write({ branch, author: 'test', ops: treeOps(5, 6) })
     const all = await server.client.walk(branch, { start: ['root'], follow: query.follow, options: { steps: 100_000 } })
     order = all.paths.map((p) => p.join('/'))

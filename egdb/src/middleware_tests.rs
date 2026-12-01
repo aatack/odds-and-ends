@@ -12,7 +12,7 @@ use crate::*;
 fn new_store() -> (Store, BranchId) {
     let mut store = Store::open_in_memory().unwrap();
     store.set_clock(|| 1000);
-    let branch = store.create_branch("main", &[]).unwrap();
+    let branch = store.create_branch(BranchId::generate(), &[]).unwrap();
     (store, branch)
 }
 
@@ -242,7 +242,7 @@ fn applies_on_a_forked_branch() {
     store
         .write(WriteBatch::new(b, "a", vec![Op::set("e", "type", "T")]))
         .unwrap();
-    let f = store.fork(b, "f").unwrap();
+    let f = store.fork(b, BranchId::generate()).unwrap();
     store.add_middleware(Lowercase);
     store
         .write(WriteBatch::new(f, "a", vec![Op::set("e", "name", "HELLO")]))
@@ -260,8 +260,8 @@ fn applies_on_a_forked_branch() {
 #[test]
 fn transformed_events_are_seen_through_a_merge() {
     let (mut store, _main) = new_store();
-    let a = store.create_branch("a", &[]).unwrap();
-    let src = store.create_branch("b", &[]).unwrap();
+    let a = store.create_branch(BranchId::generate(), &[]).unwrap();
+    let src = store.create_branch(BranchId::generate(), &[]).unwrap();
     store.add_middleware(Lowercase);
     store
         .write(WriteBatch::new(src, "a", vec![Op::set("e", "k", "XYZ")]))
@@ -280,7 +280,7 @@ fn a_frozen_range_sees_the_transformed_events() {
     store
         .write(WriteBatch::new(b, "a", vec![Op::set("e", "name", "FIRST")]))
         .unwrap();
-    let f = store.fork(b, "f").unwrap(); // frozen here
+    let f = store.fork(b, BranchId::generate()).unwrap(); // frozen here
     store
         .write(WriteBatch::new(
             b,

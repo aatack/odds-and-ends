@@ -35,10 +35,10 @@ The design is in [`DESIGN.md`](DESIGN.md).
 ## Use
 
 ```rust
-use egdb::{Direction, Op, SortOrder, Store, WriteBatch};
+use egdb::{BranchId, Direction, Op, SortOrder, Store, WriteBatch};
 
 let mut store = Store::open("notes.db")?;
-let main = store.create_branch("main", &[])?;
+let main = store.create_branch(BranchId::generate(), &[])?;
 store.write(WriteBatch::new(main, "alex", vec![
     Op::set("@index", "text", "Index"),
     Op::link("@index", "note-1", "child", SortOrder::Timestamp),

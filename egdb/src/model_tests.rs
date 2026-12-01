@@ -511,7 +511,7 @@ impl Rig {
         let clock = Arc::new(AtomicI64::new(T0));
         let c = clock.clone();
         store.set_clock(move || c.load(Ordering::SeqCst));
-        let main = store.create_branch("main", &[]).unwrap();
+        let main = store.create_branch(BranchId::generate(), &[]).unwrap();
         let m = Model {
             bs: vec![MBranch {
                 id: main,
@@ -638,7 +638,7 @@ fn step(rig: &mut Rig, r: &mut Rng, seed: u64, i: usize) {
             if tr {
                 eprintln!("{ctx}: fork b{b} -> b{n} entries {entries:?}");
             }
-            let id = rig.store.fork(rig.ids[b], "f").unwrap();
+            let id = rig.store.fork(rig.ids[b], BranchId::generate()).unwrap();
             rig.add_branch(id, entries);
         }
         10 if n < 6 => {
@@ -652,7 +652,7 @@ fn step(rig: &mut Rig, r: &mut Rng, seed: u64, i: usize) {
             if tr {
                 eprintln!("{ctx}: create_branch b{n} parents {entries:?}");
             }
-            let id = rig.store.create_branch("c", &prefs).unwrap();
+            let id = rig.store.create_branch(BranchId::generate(), &prefs).unwrap();
             rig.add_branch(id, entries);
         }
         11 => {
@@ -775,7 +775,7 @@ fn rename_burst(rig: &mut Rig, r: &mut Rng, b: usize, ctx: &str, tr: bool) {
                     rig.ids.len()
                 );
             }
-            let id = rig.store.fork(rig.ids[b], "f").unwrap();
+            let id = rig.store.fork(rig.ids[b], BranchId::generate()).unwrap();
             rig.add_branch(id, entries);
             bump(&stats::BURST_FORKS);
         }

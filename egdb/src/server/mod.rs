@@ -473,9 +473,10 @@ async fn branches(State(state): State<AppState>) -> ApiResult<Vec<BranchInfoDto>
     Ok(Json(list.into_iter().map(Into::into).collect()))
 }
 
+/// The caller chooses the branch's id (a UUID); there is no name.
 #[derive(Deserialize)]
 struct CreateBranchReq {
-    name: String,
+    id: String,
     #[serde(default)]
     parents: Vec<ParentRefDto>,
 }
@@ -484,20 +485,20 @@ async fn create_branch(
     State(state): State<AppState>,
     ApiJson(body): ApiJson<CreateBranchReq>,
 ) -> ApiResult<serde_json::Value> {
-    let name = body.name;
+    let id = parse_branch(&body.id)?;
     let parents: Vec<ParentRef> = body
         .parents
         .into_iter()
         .map(ParentRef::try_from)
         .collect::<Result<_>>()?;
-    let id = on_store(&state, move |s| s.create_branch(&name, &parents)).await?;
+    let id = on_store(&state, move |s| s.create_branch(id, &parents)).await?;
     Ok(Json(json!({ "branch": id.to_string() })))
 }
 
 #[derive(Deserialize)]
 struct ForkReq {
     from: String,
-    name: String,
+    id: String,
 }
 
 async fn fork(
@@ -505,8 +506,8 @@ async fn fork(
     ApiJson(body): ApiJson<ForkReq>,
 ) -> ApiResult<serde_json::Value> {
     let from = parse_branch(&body.from)?;
-    let name = body.name;
-    let id = on_store(&state, move |s| s.fork(from, &name)).await?;
+    let id = parse_branch(&body.id)?;
+    let id = on_store(&state, move |s| s.fork(from, id)).await?;
     Ok(Json(json!({ "branch": id.to_string() })))
 }
 

@@ -389,7 +389,7 @@ fn find_branch(store: &Store, name: &str) -> BranchId {
         .branches()
         .unwrap()
         .into_iter()
-        .find(|b| b.name == name)
+        .find(|b| b.id == bench_branch(name))
         .map(|b| b.id)
         .unwrap_or_else(|| panic!("no branch {name}"))
 }
@@ -406,7 +406,7 @@ fn build_stack(store: &mut Store, main: BranchId, land: &Land) {
         id(land.rp_team),
     );
     let child = store
-        .create_branch(CHILD_B, &[ParentRef::new(main, SeqRange::ALL)])
+        .create_branch(bench_branch(CHILD_B), &[ParentRef::new(main, SeqRange::ALL)])
         .unwrap();
     store
         .write(WriteBatch::new(
@@ -415,7 +415,7 @@ fn build_stack(store: &mut Store, main: BranchId, land: &Land) {
             vec![Op::set(f.as_str(), "title", "renamed on child")],
         ))
         .unwrap();
-    store.fork(child, FROZEN_B).unwrap();
+    store.fork(child, bench_branch(FROZEN_B)).unwrap();
     store
         .write(WriteBatch::new(
             child,
@@ -429,7 +429,7 @@ fn build_stack(store: &mut Store, main: BranchId, land: &Land) {
         ))
         .unwrap();
     store
-        .create_branch(GRAND_B, &[ParentRef::new(child, SeqRange::ALL)])
+        .create_branch(bench_branch(GRAND_B), &[ParentRef::new(child, SeqRange::ALL)])
         .unwrap();
 }
 
@@ -722,7 +722,7 @@ fn build(path: &Path, size: u64) -> (BranchId, Land, f64) {
     }
     let mut store = Store::open(path).unwrap();
     tune(&store);
-    let main = store.create_branch("main", &[]).unwrap();
+    let main = store.create_branch(bench_branch("main"), &[]).unwrap();
     let t = Instant::now();
     let land = generate(size, Some((&mut store, main)));
     build_stack(&mut store, main, &land);
@@ -769,7 +769,7 @@ fn main() {
     let main0 = store
         .branches()
         .ok()
-        .and_then(|bs| bs.into_iter().find(|b| b.name == "main").map(|b| b.id));
+        .and_then(|bs| bs.into_iter().find(|b| b.id == bench_branch("main")).map(|b| b.id));
     let (land, build_s) = match main0 {
         Some(m) if marker(&store, m) == Some(size as i64) => {
             eprintln!("reusing {}", path.display());
@@ -820,4 +820,14 @@ fn main() {
     ));
     std::fs::write(&out, format!("{header}{body}")).unwrap();
     eprintln!("wrote {}", out.display());
+}
+
+/// A bench's branch: a fixed id from its old name, so a built file is found again (branches have no names).
+fn bench_branch(name: &str) -> egdb::BranchId {
+    let mut h: u128 = 0x6c62272e07bb014262b821756295c58d;
+    for b in name.bytes() {
+        h ^= b as u128;
+        h = h.wrapping_mul(0x0000000001000000000000000000013B);
+    }
+    egdb::BranchId(uuid::Uuid::from_u128(h))
 }

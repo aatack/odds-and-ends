@@ -169,13 +169,16 @@ impl Store {
 
     // --- Branches -------------------------------------------------------
 
-    /// Create a branch with an explicit parent list.
-    pub fn create_branch(&mut self, name: &str, parents: &[ParentRef]) -> Result<BranchId> {
+    /// Create a branch with an explicit parent list, under the id the caller
+    /// chose (`BranchId::generate()` for a fresh one). An id already in use
+    /// is refused. Answers the id. A branch has no name: the id is how it is
+    /// found again.
+    pub fn create_branch(&mut self, id: BranchId, parents: &[ParentRef]) -> Result<BranchId> {
         let now = self.now();
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let id = insert_branch(&tx, name, now)?;
+        insert_branch(&tx, id, now)?;
         let bid = branch_row(&tx, id)?.bid;
         write_parents(&tx, bid, parents)?;
         tx.commit()?;
@@ -183,15 +186,15 @@ impl Store {
         Ok(id)
     }
 
-    /// Create a branch that sees what `from` sees now, and nothing that
-    /// `from` or its parents write later.
-    pub fn fork(&mut self, from: BranchId, name: &str) -> Result<BranchId> {
+    /// Create a branch, under the id the caller chose, that sees what `from`
+    /// sees now, and nothing that `from` or its parents write later.
+    pub fn fork(&mut self, from: BranchId, id: BranchId) -> Result<BranchId> {
         let now = self.now();
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let entries = frozen_view(&tx, branch_row(&tx, from)?.bid)?;
-        let id = insert_branch(&tx, name, now)?;
+        insert_branch(&tx, id, now)?;
         let bid = branch_row(&tx, id)?.bid;
         write_parents(&tx, bid, &entries)?;
         tx.commit()?;
@@ -319,11 +322,18 @@ pub(crate) fn branch_row(conn: &Connection, id: BranchId) -> Result<BranchRow> {
         .ok_or(Error::UnknownBranch(id))
 }
 
-fn insert_branch(conn: &Connection, name: &str, now: Timestamp) -> Result<BranchId> {
-    let id = BranchId::generate();
-    conn.prepare_cached("INSERT INTO branches (id, name, created_at) VALUES (?1, ?2, ?3)")?
-        .execute(params![id.0.as_bytes().as_slice(), name, now])?;
-    Ok(id)
+/// A new branch row under `id`; one already there is refused. Its `name`
+/// column is left empty: names are an older build's, kept only to be read.
+fn insert_branch(conn: &Connection, id: BranchId, now: Timestamp) -> Result<()> {
+    let taken: bool = conn
+        .prepare_cached("SELECT EXISTS (SELECT 1 FROM branches WHERE id = ?1)")?
+        .query_row(params![id.0.as_bytes().as_slice()], |r| r.get(0))?;
+    if taken {
+        return Err(Error::Invalid(format!("a branch with id {id} exists already")));
+    }
+    conn.prepare_cached("INSERT INTO branches (id, name, created_at) VALUES (?1, '', ?2)")?
+        .execute(params![id.0.as_bytes().as_slice(), now])?;
+    Ok(())
 }
 
 fn read_parents(conn: &Connection, bid: i64) -> Result<Vec<ParentRef>> {

@@ -96,7 +96,7 @@ async fn make_branch(base: &str) -> String {
     let v = post_ok(
         base,
         "/create_branch",
-        json!({ "name": "main", "parents": [] }),
+        json!({ "id": uuid::Uuid::now_v7().to_string(), "parents": [] }),
     )
     .await;
     v["branch"].as_str().unwrap().to_owned()
@@ -146,7 +146,10 @@ async fn branch_create_list_get() {
     assert_eq!(list.as_array().unwrap().len(), 1);
     let info = &list[0];
     assert_eq!(info["id"], b);
-    assert_eq!(info["name"], "main");
+    assert_eq!(info["name"], "", "a branch has no name");
+    // Its id is the one given, and taken: the same id again is refused.
+    let again = post(&s.base, "/create_branch", json!({ "id": b, "parents": [] })).await;
+    assert_eq!(again.status().as_u16(), 400);
     assert_eq!(info["head"], 0);
     assert_eq!(info["archived"], false);
     assert_eq!(info["parents"], json!([]));
@@ -597,7 +600,7 @@ async fn branch_operations() {
     .await;
 
     // fork
-    let fork = post_ok(&s.base, "/fork", json!({ "from": main, "name": "agent" })).await["branch"]
+    let fork = post_ok(&s.base, "/fork", json!({ "from": main, "id": uuid::Uuid::now_v7().to_string() })).await["branch"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -621,7 +624,7 @@ async fn branch_operations() {
     let other = post_ok(
         &s.base,
         "/create_branch",
-        json!({ "name": "other", "parents": [] }),
+        json!({ "id": uuid::Uuid::now_v7().to_string(), "parents": [] }),
     )
     .await["branch"]
         .as_str()
@@ -724,7 +727,7 @@ async fn undo_ok_and_refused() {
         { "set": { "entity": "e", "key": "x", "value": 1 } } ] }),
     )
     .await;
-    post_ok(&s.base, "/fork", json!({ "from": c, "name": "frozen" })).await;
+    post_ok(&s.base, "/fork", json!({ "from": c, "id": uuid::Uuid::now_v7().to_string() })).await;
     let r = post(&s.base, "/undo", json!({ "branch": c, "author": "u" })).await;
     assert_eq!(r.status().as_u16(), 409);
     assert_eq!(r.json::<Value>().await.unwrap()["error"], "undo_refused");

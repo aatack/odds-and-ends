@@ -234,7 +234,7 @@ fn build(n: u64, dir: &Path) {
     }
     let cdf = word_cdf();
     let mut store = Store::open(&path).expect("open");
-    let base = store.create_branch("base", &[]).expect("branch");
+    let base = store.create_branch(bench_branch("base"), &[]).expect("branch");
     let started = Instant::now();
     let mut w = Writer {
         store: &mut store,
@@ -270,10 +270,10 @@ fn build(n: u64, dir: &Path) {
         }
     }
     w.flush(base);
-    let mid_frozen = w.store.fork(base, "mid_frozen").expect("fork");
+    let mid_frozen = w.store.fork(base, bench_branch("mid_frozen")).expect("fork");
     let mid_open = w
         .store
-        .create_branch("mid_open", &[ParentRef::new(base, SeqRange::ALL)])
+        .create_branch(bench_branch("mid_open"), &[ParentRef::new(base, SeqRange::ALL)])
         .expect("branch");
     for b in [mid_frozen, mid_open] {
         let mut m = Rng(SEED ^ n ^ 0xB0B);
@@ -290,10 +290,10 @@ fn build(n: u64, dir: &Path) {
         }
         w.flush(b);
     }
-    let top_frozen = w.store.fork(mid_frozen, "top_frozen").expect("fork");
+    let top_frozen = w.store.fork(mid_frozen, bench_branch("top_frozen")).expect("fork");
     let top_open = w
         .store
-        .create_branch("top_open", &[ParentRef::new(mid_open, SeqRange::ALL)])
+        .create_branch(bench_branch("top_open"), &[ParentRef::new(mid_open, SeqRange::ALL)])
         .expect("branch");
     for b in [top_frozen, top_open] {
         let mut t = Rng(SEED ^ n ^ 0x70B);
@@ -533,7 +533,7 @@ fn branch_named(store: &Store, name: &str) -> BranchId {
         .branches()
         .unwrap()
         .into_iter()
-        .find(|b| b.name == name)
+        .find(|b| b.id == bench_branch(name))
         .map(|b| b.id)
         .unwrap_or_else(|| panic!("no branch {name}"))
 }
@@ -636,3 +636,12 @@ fn main() {
     }
 }
 
+/// A bench's branch: a fixed id from its old name, so a built file is found again (branches have no names).
+fn bench_branch(name: &str) -> egdb::BranchId {
+    let mut h: u128 = 0x6c62272e07bb014262b821756295c58d;
+    for b in name.bytes() {
+        h ^= b as u128;
+        h = h.wrapping_mul(0x0000000001000000000000000000013B);
+    }
+    egdb::BranchId(uuid::Uuid::from_u128(h))
+}

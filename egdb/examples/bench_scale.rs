@@ -272,7 +272,7 @@ fn main() {
         c.pragma_update_and_check(None, "journal_mode", "WAL", |_| Ok(())).unwrap();
     }
     let mut store = Store::open(&path).unwrap();
-    let main = store.create_branch("main", &[]).unwrap();
+    let main = store.create_branch(bench_branch("main"), &[]).unwrap();
     let mut w = World { store, main, path: path.clone(), cache_kib, mmap };
     w.tune();
     println!("# bench_scale {name}: batch {batch} ops, page size {page_size:?}, cache {cache_kib} KiB, mmap {mmap}, {} ids", if flag("--sequential-ids") { "sequential" } else { "hashed" });
@@ -415,3 +415,12 @@ fn measure(w: &mut World, nodes: u64, internal: u64, events: u64, ck: f64, rng: 
     println!("| ---: | ---: | ---: | ---: | ---: |");
 }
 
+/// A bench's branch: a fixed id from its old name, so a built file is found again (branches have no names).
+fn bench_branch(name: &str) -> egdb::BranchId {
+    let mut h: u128 = 0x6c62272e07bb014262b821756295c58d;
+    for b in name.bytes() {
+        h ^= b as u128;
+        h = h.wrapping_mul(0x0000000001000000000000000000013B);
+    }
+    egdb::BranchId(uuid::Uuid::from_u128(h))
+}
