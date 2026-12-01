@@ -363,7 +363,7 @@ if (qrencode) {
     const qapi = withOptimism(fake, quick)
     qapi.setUser('human')
     await qapi.drop('a')
-    await qapi.assign('b', ['x'])
+    await qapi.assign('b', 'x', true)
     await settle()
     assert.deepEqual(handed, ['drop', 'assign'], 'the second is handed on before the first lands')
     assert.equal(quick.get().unsent, 1, 'the first still waits to land')

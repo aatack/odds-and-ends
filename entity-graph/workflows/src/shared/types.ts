@@ -352,7 +352,24 @@ export interface SlackMessage {
   /** How many replies it has, when it starts a thread. */
   replies?: number
   files?: string[]
+  /**
+   * What it carries from elsewhere: a message forwarded into it or linked from it (its author, text, files and link),
+   * or a link's preview (its title and text).
+   */
+  shared?: SlackShared[]
   permalink?: string
+}
+
+/** A message forwarded or linked in a Slack message, or a link's preview. */
+export interface SlackShared {
+  author?: string
+  /** Its title, for a link's preview. */
+  title?: string
+  /** Its text, as markdown. */
+  text: string
+  files?: string[]
+  /** Where it is: the message's link, or the page's. */
+  link?: string
 }
 
 /** What a Slack item's card and view show: its messages, oldest first, and which one it is about. */

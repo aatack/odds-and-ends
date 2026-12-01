@@ -7,7 +7,7 @@
 // are shown. To wait for a reply, a script checks with these actions.
 
 import { z } from 'zod'
-import type { SlackMessage, SlackView } from '../shared/types'
+import type { SlackMessage, SlackShared, SlackView } from '../shared/types'
 import type { Engine } from './engine'
 import type { Action } from './integrations'
 import { parseSlackLink } from '../shared/slack'
@@ -138,10 +138,58 @@ type Raw = {
   text?: string
   thread_ts?: string
   reply_count?: number
-  files?: { id?: string; name?: string; title?: string; mimetype?: string; size?: number; url_private?: string; url_private_download?: string }[]
+  files?: RawFile[]
+  /** Forwarded and linked messages (`is_share`, `is_msg_unfurl`) and links' previews. */
+  attachments?: RawAttachment[]
   channel?: { id: string; name?: string }
   permalink?: string
 }
+
+type RawFile = { id?: string; name?: string; title?: string; mimetype?: string; size?: number; url_private?: string; url_private_download?: string }
+
+/** A message forwarded or linked in another, or a link's preview, as Slack answers it. */
+type RawAttachment = {
+  author_id?: string
+  author_name?: string
+  author_subname?: string
+  title?: string
+  title_link?: string
+  text?: string
+  fallback?: string
+  pretext?: string
+  from_url?: string
+  original_url?: string
+  files?: RawFile[]
+  /** A forwarded message's blocks, when its text is not given. */
+  message_blocks?: { message?: { blocks?: Block[] } }[]
+}
+type Block = { type?: string; text?: string | { text?: string }; url?: string; user_id?: string; channel_id?: string; name?: string; elements?: Block[] }
+
+/** A forwarded message's rich text as mrkdwn, for when Slack gives no `text`. */
+function blocksText(blocks: readonly Block[]): string {
+  const el = (b: Block): string => {
+    switch (b.type) {
+      case 'text': return typeof b.text === 'string' ? b.text : ''
+      case 'link': return b.url ? `<${b.url}${typeof b.text === 'string' && b.text ? `|${b.text}` : ''}>` : ''
+      case 'user': return b.user_id ? `<@${b.user_id}>` : ''
+      case 'channel': return b.channel_id ? `<#${b.channel_id}>` : ''
+      case 'emoji': return b.name ? `:${b.name}:` : ''
+      case 'rich_text_list': return (b.elements ?? []).map((e) => `- ${el(e)}`).join('\n') + '\n'
+      case 'rich_text_preformatted': return '```' + (b.elements ?? []).map(el).join('') + '```\n'
+      case 'rich_text_quote': return '> ' + (b.elements ?? []).map(el).join('') + '\n'
+      case 'section': return (typeof b.text === 'object' && b.text?.text) || ''
+      default: return (b.elements ?? []).map(el).join('')
+    }
+  }
+  return blocks.map(el).join('\n').trim()
+}
+
+/** An attachment's text, as mrkdwn: its own, else its blocks', else its fallback. */
+const attachmentText = (a: RawAttachment): string =>
+  a.text || blocksText((a.message_blocks ?? []).flatMap((m) => m.message?.blocks ?? [])) || (a.title ? '' : a.fallback ?? '')
+
+/** A message's files, and those of the messages forwarded in it. */
+const filesOf = (m: Raw): RawFile[] => [...(m.files ?? []), ...(m.attachments ?? []).flatMap((a) => a.files ?? [])]
 
 async function userName(engine: Engine, w: SlackWorkspace, id: string): Promise<string | undefined> {
   try {
@@ -188,9 +236,12 @@ export async function render(engine: Engine, w: SlackWorkspace, channel: string 
   const channels = new Set<string>()
   for (const m of raw) {
     if (m.user) users.add(m.user)
-    const said = mentioned(m.text ?? '')
-    said.users.forEach((u) => users.add(u))
-    said.channels.forEach((c) => channels.add(c))
+    for (const text of [m.text ?? '', ...(m.attachments ?? []).map(attachmentText)]) {
+      const said = mentioned(text)
+      said.users.forEach((u) => users.add(u))
+      said.channels.forEach((c) => channels.add(c))
+    }
+    for (const a of m.attachments ?? []) if (a.author_id) users.add(a.author_id)
   }
   const names = new Map<string, string | undefined>()
   await Promise.all([...users].map(async (u) => names.set(u, await userName(engine, w, u))))
@@ -200,6 +251,15 @@ export async function render(engine: Engine, w: SlackWorkspace, channel: string 
     const where = channel ?? m.channel?.id ?? ''
     const files = (m.files ?? []).map((f) => f.title || f.name || 'a file')
     const link = m.permalink ?? permalink(w, where, m)
+    const md = (text: string) => mrkdwnToMarkdown(text, { user: (id) => names.get(id), channel: (id) => chans.get(id) })
+    const shared: SlackShared[] = (m.attachments ?? []).flatMap((a) => {
+      const text = md(attachmentText(a))
+      const author = (a.author_id && names.get(a.author_id)) || a.author_name || a.author_subname
+      const attached = (a.files ?? []).map((f) => f.title || f.name || 'a file')
+      const at = a.from_url || a.title_link || a.original_url
+      if (!text && !a.title && !attached.length) return []
+      return [{ ...(author ? { author } : {}), ...(a.title ? { title: a.title } : {}), text, ...(attached.length ? { files: attached } : {}), ...(at ? { link: at } : {}) }]
+    })
     return {
       ts: m.ts,
       ...(m.thread_ts ? { thread_ts: m.thread_ts } : {}),
@@ -208,6 +268,7 @@ export async function render(engine: Engine, w: SlackWorkspace, channel: string 
       text: mrkdwnToMarkdown(m.text ?? '', { user: (id) => names.get(id), channel: (id) => chans.get(id) }),
       ...(m.reply_count ? { replies: m.reply_count } : {}),
       ...(files.length ? { files } : {}),
+      ...(shared.length ? { shared } : {}),
       ...(link ? { permalink: link } : {}),
     }
   })
@@ -400,7 +461,7 @@ export const slackActions: Action[] = [
     name: 'slack_files',
     unsafe: false,
     description:
-      "Downloads a message's files (screenshots, GIFs, logs…) and answers where each was saved, to open with Read. " +
+      "Downloads a message's files (screenshots, GIFs, logs…), and those of a message forwarded in it, and answers where each was saved, to open with Read. " +
       'A video (a screen recording) or GIF is also cut into stills (`frames`, each with its time in seconds), to Read in turn. ' +
       "Saved in the calling bot's folder (`slack-files/`), else the app's. Needs the token's files:read scope.",
     input: {
@@ -416,7 +477,8 @@ export const slackActions: Action[] = [
       const raw = await threadOf(engine, at.w, at.channel, at.thread_ts ?? at.ts)
       const message = raw.find((m) => m.ts === at.ts)
       if (!message) throw new Error(`No message ${at.ts} in ${at.channel}.`)
-      const files = message.files ?? []
+      // Its own, and those of a message forwarded in it.
+      const files = filesOf(message)
       if (!files.length) return []
       const run = ctx.runId ? engine.activeRun(ctx.runId) : null
       const folder = (run && engine.agent(run.agentId)?.folder) || engine.dataDir

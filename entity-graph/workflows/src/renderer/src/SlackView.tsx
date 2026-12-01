@@ -122,6 +122,18 @@ function Message({ m, itemId, focus, threaded }: { m: SlackMessage; itemId: stri
       </div>
       {m.text && <Markdown text={m.text} />}
       {m.files && <p className="muted">Attached: {m.files.join(', ')}</p>}
+      {m.shared?.map((x, i) => (
+        <blockquote key={i} className="slack-shared">
+          {(x.author || x.title) && (
+            <div className="slack-meta">
+              {x.link ? <a href={x.link} target="_blank" rel="noreferrer"><b>{x.author || x.title}</b></a> : <b>{x.author || x.title}</b>}
+              {x.author && x.title ? <span className="muted"> {x.title}</span> : null}
+            </div>
+          )}
+          {x.text && <Markdown text={x.text} />}
+          {x.files && <p className="muted">Attached: {x.files.join(', ')}</p>}
+        </blockquote>
+      ))}
       {threaded && m.replies ? (
         <button data-ui className="link" onClick={() => void toggle()}>
           {open ? 'Hide' : 'Show'} {m.replies} {m.replies === 1 ? 'reply' : 'replies'}

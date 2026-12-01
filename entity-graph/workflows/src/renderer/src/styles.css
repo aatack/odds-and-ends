@@ -61,6 +61,7 @@ button[data-ui].link { background: none; color: var(--muted); padding: 0; }
 .slack-message { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; }
 .slack-message.focus { background: var(--color-gray-100); border-radius: 6px; padding: 6px 8px; margin: -6px -8px; align-self: stretch; }
 .slack-message.reply, .slack-thread { padding-left: 16px; }
+.slack-shared { margin: 2px 0; padding: 2px 0 2px 10px; border-left: 3px solid var(--color-gray-300); align-self: stretch; }
 .slack-thread { display: flex; flex-direction: column; gap: 10px; margin-top: 6px; align-self: stretch; }
 .slack-meta { font-size: 12px; display: flex; align-items: center; gap: 4px; }
 .slack-meta .icon { width: 13px; height: 13px; color: var(--muted); }

@@ -216,6 +216,29 @@ return out`
   delete lunch.files
 }
 
+// A forwarded message (and a linked one, its text only in blocks) is read with the message it is in, and its files too.
+{
+  const lunch = eng.find((m) => m.ts === '1700000200.000500')! as Record<string, unknown>
+  lunch.attachments = [
+    {
+      is_share: true, author_id: 'USAM', text: 'Can <@UME> look at this?', from_url: 'https://acme.slack.com/archives/C1/p1690000000000100',
+      files: [{ id: 'F3', name: 'fwd.png', mimetype: 'image/png', size: 4, url_private: 'https://files.slack.com/files-pri/T1-F3/fwd.png' }],
+    },
+    { is_msg_unfurl: true, author_name: 'Dana', from_url: 'https://acme.slack.com/archives/C1/p1690000000000200', message_blocks: [{ message: { blocks: [{ type: 'rich_text', elements: [{ type: 'rich_text_section', elements: [{ type: 'text', text: 'Only in ' }, { type: 'text', text: 'blocks' }] }] }] } }] },
+  ]
+  await admin.clearSlackCache()
+  const read = engine.actions.find((a) => a.name === 'slack_message')!
+  const got = (await read.run({ channel: 'C9', ts: '1700000200.000500' }, ctx)) as { message: { shared?: { author?: string; text: string; files?: string[]; link?: string }[] } }
+  assert.deepEqual(got.message.shared, [
+    { author: 'Sam', text: 'Can @Alex look at this?', files: ['fwd.png'], link: 'https://acme.slack.com/archives/C1/p1690000000000100' },
+    { author: 'Dana', text: 'Only in blocks', link: 'https://acme.slack.com/archives/C1/p1690000000000200' },
+  ])
+  const files = (await engine.actions.find((a) => a.name === 'slack_files')!.run({ channel: 'C9', ts: '1700000200.000500' }, ctx)) as { name: string; path?: string }[]
+  assert.equal(files[0].name, 'fwd.png', "a forwarded message's file is downloaded")
+  delete lunch.attachments
+  await admin.clearSlackCache()
+}
+
 // A video is cut into stills for a bot to Read (when ffmpeg is here).
 {
   const { execFileSync } = await import('node:child_process')
