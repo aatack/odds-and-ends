@@ -246,7 +246,7 @@ The walk reads `root, a, a1, a2, b, c`, one node at a time.
 
 ## 14a. HTTP API
 
-- An optional HTTP API wraps the store. It is one JSON endpoint per store operation, with no logic of its own.
+- An optional HTTP API wraps the store. It is a minimal subset of the store API (15 JSON endpoints), not one per store operation, with no logic of its own. Operations without an endpoint that remain as library helpers (`value`, `links_including_archived`, `exists`, `is_archived`, `pull`, …) are composed from the endpoints that remain (see `API.md`). `archive_entity`, `value_events`, `children` and `parents` were also removed from the library.
 - Why a separate cargo feature: the library gains no web dependencies when it is not used. The store itself still needs no server.
 - Why thin: the HTTP layer only maps JSON to store calls, so the store stays the one place with the rules.
 - The embedder registers write middleware on the store before it serves it, so the HTTP writes go through the same hook.

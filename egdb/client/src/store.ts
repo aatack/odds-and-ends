@@ -798,7 +798,9 @@ export class Egdb {
       while (!stopped) {
         try {
           if (cursor === null) {
-            cursor = (await this.client.branch(this.branch)).head
+            // `/log` without `after` returns the branch's head: seed the cursor
+            // from it (no `/branch` call; the workflows proxy is POST-only).
+            cursor = (await this.client.log(this.branch, { limit: 1 })).head
             this.store.set(this.headAtom, cursor)
             continue
           }
@@ -806,7 +808,7 @@ export class Egdb {
           if (stopped) return
           failures = 0
           if (page.reset) {
-            cursor = (await this.client.branch(this.branch)).head
+            cursor = (await this.client.log(this.branch, { limit: 1 })).head
             await this.refresh()
           } else if (page.events.length > 0) {
             const since = ++this.writes

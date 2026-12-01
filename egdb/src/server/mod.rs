@@ -1,5 +1,5 @@
-//! A thin HTTP wrapper over the public API: JSON in, JSON out, one endpoint
-//! per operation, no business logic. Behind the `server` cargo feature.
+//! A thin HTTP wrapper over a minimal subset of the public API: JSON in,
+//! JSON out, 15 endpoints, no business logic. Behind the `server` cargo feature.
 //!
 //! An embedder opens a [`Store`], registers any write middleware, then builds
 //! a router with [`router`] or serves it with [`serve`]. The store is not
@@ -25,7 +25,7 @@ use tokio::net::TcpListener;
 
 use crate::error::Result;
 use crate::store::Store;
-use crate::types::{BranchId, Direction, ParentRef, Seq, SeqRange, WriteBatch};
+use crate::types::{BranchId, Direction, ParentRef, Seq, WriteBatch};
 use crate::{Change, Filter, FindOptions, Follow, LogFilter, LogKind, ProveOptions, WalkOptions};
 use dto::query::{
     node_predicate, FilterDto, FindDto, FindOptionsDto, FollowDto, ProveDto, ProveOptionsDto,
@@ -33,8 +33,8 @@ use dto::query::{
 };
 use dto::{
     link_groups_to_dto, parse_branch, value_map_to_json, value_to_json, BranchInfoDto,
-    DirectionDto, EventRefDto, LinkGroupDto, ParentRefDto, SeqRangeDto, UndoOutcomeDto,
-    WriteBatchDto, WriteResultDto,
+    DirectionDto, EventRefDto, LinkGroupDto, ParentRefDto, UndoOutcomeDto, WriteBatchDto,
+    WriteResultDto,
 };
 use error::{ApiError, ApiJson};
 
@@ -81,19 +81,13 @@ pub fn router_with(store: SharedStore, config: Config) -> Router {
         .route("/undo", post(undo))
         .route("/values", post(values))
         .route("/log", post(log))
-        .route("/value", post(value))
         .route("/links", post(links))
-        .route("/links_including_archived", post(links_including_archived))
-        .route("/exists", post(exists))
-        .route("/is_archived", post(is_archived))
         .route("/find", post(find))
         .route("/walk", post(walk))
         .route("/prove", post(prove))
         .route("/branches", get(branches))
-        .route("/branch", post(branch))
         .route("/create_branch", post(create_branch))
         .route("/fork", post(fork))
-        .route("/pull", post(pull))
         .route("/merge", post(merge))
         .route("/set_parents", post(set_parents))
         .route("/archive_branch", post(archive_branch))
@@ -312,41 +306,22 @@ async fn values(
 }
 
 #[derive(Deserialize)]
-struct ValueReq {
-    branch: String,
-    entity: String,
-    key: String,
-}
-
-async fn value(
-    State(state): State<AppState>,
-    ApiJson(body): ApiJson<ValueReq>,
-) -> ApiResult<serde_json::Value> {
-    let id = parse_branch(&body.branch)?;
-    let (entity, key) = (body.entity, body.key);
-    let found = on_store(&state, move |s| s.value(id, &entity, &key)).await?;
-    Ok(Json(
-        found
-            .as_ref()
-            .map(value_to_json)
-            .unwrap_or(serde_json::Value::Null),
-    ))
-}
-
-#[derive(Deserialize)]
 struct LinksReq {
     branch: String,
     entities: Vec<String>,
     groups: Vec<(String, DirectionDto)>,
+    /// When true, include links whose endpoints are archived. Default false.
+    #[serde(default)]
+    include_archived: bool,
 }
 
-async fn do_links(
-    state: AppState,
-    body: LinksReq,
-    typed_only: bool,
+async fn links(
+    State(state): State<AppState>,
+    ApiJson(body): ApiJson<LinksReq>,
 ) -> ApiResult<HashMap<String, Vec<LinkGroupDto>>> {
     let id = parse_branch(&body.branch)?;
     let entities = body.entities;
+    let include_archived = body.include_archived;
     let groups: Vec<(String, Direction)> = body
         .groups
         .into_iter()
@@ -355,10 +330,10 @@ async fn do_links(
     let map = on_store(&state, move |s| {
         let erefs: Vec<&str> = entities.iter().map(String::as_str).collect();
         let grefs: Vec<(&str, Direction)> = groups.iter().map(|(t, d)| (t.as_str(), *d)).collect();
-        if typed_only {
-            s.links(id, &erefs, &grefs)
-        } else {
+        if include_archived {
             s.links_including_archived(id, &erefs, &grefs)
+        } else {
+            s.links(id, &erefs, &grefs)
         }
     })
     .await?;
@@ -367,48 +342,6 @@ async fn do_links(
         .map(|(id, groups)| (id, link_groups_to_dto(groups)))
         .collect();
     Ok(Json(out))
-}
-
-async fn links(
-    State(state): State<AppState>,
-    ApiJson(body): ApiJson<LinksReq>,
-) -> ApiResult<HashMap<String, Vec<LinkGroupDto>>> {
-    do_links(state, body, true).await
-}
-
-async fn links_including_archived(
-    State(state): State<AppState>,
-    ApiJson(body): ApiJson<LinksReq>,
-) -> ApiResult<HashMap<String, Vec<LinkGroupDto>>> {
-    do_links(state, body, false).await
-}
-
-async fn exists(
-    State(state): State<AppState>,
-    ApiJson(body): ApiJson<EntitiesReq>,
-) -> ApiResult<HashMap<String, bool>> {
-    let id = parse_branch(&body.branch)?;
-    let entities = body.entities;
-    let map = on_store(&state, move |s| {
-        let refs: Vec<&str> = entities.iter().map(String::as_str).collect();
-        s.exists(id, &refs)
-    })
-    .await?;
-    Ok(Json(map))
-}
-
-async fn is_archived(
-    State(state): State<AppState>,
-    ApiJson(body): ApiJson<EntitiesReq>,
-) -> ApiResult<HashMap<String, bool>> {
-    let id = parse_branch(&body.branch)?;
-    let entities = body.entities;
-    let map = on_store(&state, move |s| {
-        let refs: Vec<&str> = entities.iter().map(String::as_str).collect();
-        s.is_archived(id, &refs)
-    })
-    .await?;
-    Ok(Json(map))
 }
 
 // --- find / walk / prove --------------------------------------------------
@@ -541,20 +474,6 @@ async fn branches(State(state): State<AppState>) -> ApiResult<Vec<BranchInfoDto>
 }
 
 #[derive(Deserialize)]
-struct BranchReq {
-    branch: String,
-}
-
-async fn branch(
-    State(state): State<AppState>,
-    ApiJson(body): ApiJson<BranchReq>,
-) -> ApiResult<BranchInfoDto> {
-    let id = parse_branch(&body.branch)?;
-    let info = on_store(&state, move |s| s.branch(id)).await?;
-    Ok(Json(info.into()))
-}
-
-#[derive(Deserialize)]
 struct CreateBranchReq {
     name: String,
     #[serde(default)]
@@ -589,25 +508,6 @@ async fn fork(
     let name = body.name;
     let id = on_store(&state, move |s| s.fork(from, &name)).await?;
     Ok(Json(json!({ "branch": id.to_string() })))
-}
-
-#[derive(Deserialize)]
-struct PullReq {
-    into: String,
-    from: String,
-    range: SeqRangeDto,
-}
-
-async fn pull(
-    State(state): State<AppState>,
-    ApiJson(body): ApiJson<PullReq>,
-) -> ApiResult<serde_json::Value> {
-    let into = parse_branch(&body.into)?;
-    let from = parse_branch(&body.from)?;
-    let range: SeqRange = body.range.into();
-    on_store(&state, move |s| s.pull(into, from, range)).await?;
-    state.wrote();
-    Ok(Json(json!({})))
 }
 
 #[derive(Deserialize)]

@@ -113,7 +113,7 @@ store.add_middleware(|ctx: &WriteContext, _ops: &mut Vec<Op>| {
 
 ## REST API
 
-An optional HTTP wrapper, behind the `server` cargo feature, gives one JSON endpoint per store operation. The library has no web dependencies without the feature.
+An optional HTTP wrapper, behind the `server` cargo feature, exposes a minimal subset of the store API (15 JSON endpoints), not one per store operation. Library-only operations that remain (`value`, `links_including_archived`, `exists`, `is_archived`, `pull`, …) are reached over HTTP by composing those endpoints; see the "Replaced endpoints" section of [`API.md`](API.md). The library has no web dependencies without the feature.
 
 ```sh
 cargo run --release --features server --bin egdb-server -- notes.db --addr 127.0.0.1:7878
@@ -123,7 +123,7 @@ An embedder can open a `Store`, register middleware, and serve it with `egdb::se
 
 ## TypeScript client and demo
 
-- [`client/`](client) is the `egdb-client` npm package: a typed client for every endpoint, and React hooks (`useWalk`, `useWalkViewport`, `useFind`, `useWrite`) over a browser cache with optimistic writes. [`client/PARADIGM.md`](client/PARADIGM.md) explains how it reads a large tree.
+- [`client/`](client) is the `egdb-client` npm package: a typed client for the HTTP API, plus a few client-side helpers (`valueEvents`, `linksIncludingArchived`), and React hooks (`useWalk`, `useWalkViewport`, `useFind`, `useWrite`) over a browser cache with optimistic writes. [`client/PARADIGM.md`](client/PARADIGM.md) explains how it reads a large tree.
 - [`demo/`](demo) is an outline app on the hooks, to try them.
 
 ## Develop

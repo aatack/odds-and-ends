@@ -114,7 +114,7 @@ interface FindRowView {
 
 ## Without React
 
-`Egdb` is plain TypeScript over a Jotai store (`egdb.store`): read `egdb.viewAtom`, subscribe with `egdb.store.sub`, and call `computeWindow(egdb.view(), request)` and `egdb.preloadWalk(...)` yourself. `EgdbClient` alone is a stateless client for every endpoint (`log(branch, filter)` reads the log, and with `after` and `wait` is the change feed).
+`Egdb` is plain TypeScript over a Jotai store (`egdb.store`): read `egdb.viewAtom`, subscribe with `egdb.store.sub`, and call `computeWindow(egdb.view(), request)` and `egdb.preloadWalk(...)` yourself. `EgdbClient` alone is a stateless client for the HTTP API, plus a helper (`linksIncludingArchived`) (`log(branch, filter)` reads the log, and with `after` and `wait` is the change feed).
 
 ## Develop
 

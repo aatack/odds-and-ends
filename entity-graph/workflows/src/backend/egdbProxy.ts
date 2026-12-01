@@ -10,7 +10,7 @@ import type { Engine } from '../engine/engine'
 import type { Op } from 'egdb-client'
 
 /** The egdb routes that only read, which the window may ask. */
-export const READS = new Set(['values', 'value', 'links', 'exists', 'find', 'walk', 'log', 'branch'])
+export const READS = new Set(['values', 'links', 'find', 'walk', 'log'])
 
 export interface EgdbTarget {
   url: string

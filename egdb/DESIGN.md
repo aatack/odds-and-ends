@@ -927,7 +927,9 @@ Still open:
 
 An optional HTTP API wraps the store. It is behind the `server` cargo feature, so the library has no web dependencies by default.
 
-- It is a thin wrapper. There is one endpoint for each public store operation. The server holds no logic of its own: it parses JSON, calls one store method, and returns JSON.
+- It is a thin wrapper. The HTTP surface is a minimal subset of the store API (15 endpoints), not one endpoint per public store operation. Library helpers that still exist (`value`, `links_including_archived`, `exists`, `is_archived`, `branch`, `pull`, …) stay on `Store`; the removed routes are reached by composing the ones that remain (see `API.md` "Replaced endpoints"). `archive_entity`, `restore_entity`, `value_events`, `children` and `parents` were also removed from the library. Each endpoint still parses JSON, calls store methods, and returns JSON, holding no rules of its own.
+- `include_archived` on `/links` is a small flag on the request (default `false`, routing to `links` vs `links_including_archived`), not a separate route.
+- `/fork` and `/merge` stay as endpoints because they are not equivalent to a plain `/create_branch` or a single-parent append: `fork` freezes `from`'s whole current view, and `merge` freezes `into`'s tail, appends `from`'s frozen view, and drops `from` entries that name `into`. `pull` (append one parent) has no endpoint; a client reads the current parents and calls `/set_parents`.
 - The default bind address is loopback (`127.0.0.1`). A bearer token can protect it.
 - The store is not thread safe, so the server keeps it behind one mutex and runs each call on a blocking task. Calls do not run in parallel.
 - The library types keep no serde derives. The server has its own wire types that convert to and from them.

@@ -1,9 +1,10 @@
 # egdb HTTP API
 
 A thin REST wrapper over the `egdb` store. JSON goes in and JSON comes out.
-There is one endpoint per store operation and no business logic in the server.
-The API is behind the `server` cargo feature, so the library has no web
-dependencies by default.
+The HTTP surface is a minimal subset of the store API: 15 endpoints. Many store
+operations have no endpoint of their own and are reached by composing these (see
+[Replaced endpoints](#replaced-endpoints)). The API is behind the `server` cargo
+feature, so the library has no web dependencies by default.
 
 ## Run the server
 
@@ -209,25 +210,14 @@ head: it came from another store, so a client must read what it holds again.
   "head": 4, "reset": false }
 ```
 
-### POST /value
-
-Request: `{branch, entity, key}`. Response: the value, or `null`.
-
-```sh
-curl -s -X POST $URL/value -H 'content-type: application/json' \
-  -d '{"branch":"'$B'","entity":"a","key":"type"}'
-```
-
-```json
-"task"
-```
-
 ### POST /links
 
-Request: `{branch, entities, groups}`. A group is a `[link_type, direction]`
-pair; direction is `"outbound"` or `"inbound"`. Response: a map of entity ID to
-an array of groups, each with its links. A JSON object cannot key on the
-`(type, direction)` pair, so the groups are an array.
+Request: `{branch, entities, groups, include_archived?}`. A group is a
+`[link_type, direction]` pair; direction is `"outbound"` or `"inbound"`.
+`include_archived` is a bool (default `false`); when `false` the response hides
+links to archived entities (those with a null type), when `true` it keeps them.
+Response: a map of entity ID to an array of groups, each with its links. A JSON
+object cannot key on the `(type, direction)` pair, so the groups are an array.
 
 ```sh
 curl -s -X POST $URL/links -H 'content-type: application/json' \
@@ -243,38 +233,6 @@ curl -s -X POST $URL/links -H 'content-type: application/json' \
     ] }
   ]
 }
-```
-
-### POST /links_including_archived
-
-The same as [`/links`](#post-links), but it does not hide links to archived
-entities (those with a null type).
-
-```sh
-curl -s -X POST $URL/links_including_archived -H 'content-type: application/json' \
-  -d '{"branch":"'$B'","entities":["a"],"groups":[["child","outbound"]]}'
-```
-
-### POST /exists
-
-Request: `{branch, entities}`. Response: a map of entity ID to a boolean.
-
-```sh
-curl -s -X POST $URL/exists -H 'content-type: application/json' \
-  -d '{"branch":"'$B'","entities":["a","zzz"]}'
-```
-
-```json
-{ "a": true, "zzz": false }
-```
-
-### POST /is_archived
-
-Request: `{branch, entities}`. Response: a map of entity ID to a boolean.
-
-```sh
-curl -s -X POST $URL/is_archived -H 'content-type: application/json' \
-  -d '{"branch":"'$B'","entities":["a"]}'
 ```
 
 ### POST /find
@@ -391,14 +349,6 @@ curl -s $URL/branches
 [ { "id": "...", "name": "main", "archived": false, "head": 2, "parents": [], "created_at": 1700000000000 } ]
 ```
 
-### POST /branch
-
-Request: `{branch}`. Response: one branch.
-
-```sh
-curl -s -X POST $URL/branch -H 'content-type: application/json' -d '{"branch":"'$B'"}'
-```
-
 ### POST /create_branch
 
 Request: `{name, parents}`. A parent is `{branch, range: {start, end?}}`; an
@@ -420,15 +370,6 @@ Request: `{from, name}`. Response: `{branch}`.
 ```sh
 curl -s -X POST $URL/fork -H 'content-type: application/json' \
   -d '{"from":"'$B'","name":"agent"}'
-```
-
-### POST /pull
-
-Request: `{into, from, range: {start, end?}}`. Response: `{}`.
-
-```sh
-curl -s -X POST $URL/pull -H 'content-type: application/json' \
-  -d '{"into":"'$B'","from":"'$B'","range":{"start":1}}'
 ```
 
 ### POST /merge
@@ -459,3 +400,33 @@ restores it. Response: `{}`.
 curl -s -X POST $URL/archive_branch -H 'content-type: application/json' \
   -d '{"branch":"'$B'","archived":true}'
 ```
+
+---
+
+## Replaced endpoints
+
+Earlier versions had an endpoint for every store operation. The surface is now a
+minimal subset; the operations below have no endpoint of their own and are done
+by composing the ones above. `value`, `links_including_archived`, `exists`,
+`is_archived`, `branch` and `pull` stay as library helpers on `Store`.
+`archive_entity`, `restore_entity`, `value_events`, `children` and `parents`
+were also removed from the library: archiving is a plain write of `type = null`,
+who set a value is the newest event in the log, and a one-group link read goes
+through `links`.
+
+| Removed route | Do this instead |
+| --- | --- |
+| `/archive_entity` | `/write` with `type: null` (a `set` whose `value` is `null`). |
+| `/restore_entity` | `/write` with the old `type` (the caller supplies it). |
+| `/value` | `/values`, then take the one key. |
+| `/value_events` | `/log` filtered by `entities` (and `keys` if you want), newest event per key. A clear (`value: null`) means that key has no current value, so drop it. |
+| `/links_including_archived` | `/links` with `include_archived: true`. |
+| `/children` | `/links` with one `[link_type, "outbound"]` group. |
+| `/parents` | `/links` with one `[link_type, "inbound"]` group. |
+| `/exists` | `/log` with those `entities`; an entity exists if any event mentions it (a batch needs more than `limit: 1` across all of them). |
+| `/is_archived` | `/log` on key `type`; archived iff the newest `type` event is a clear (`value: null`). An entity that never had a type is not archived. |
+| `/branch` | `GET /branches`, then pick the one you want. |
+| `/pull` | `GET /branches` (the branch's current parents), then `/set_parents` with that list plus the new `ParentRef`. |
+
+`/fork` and `/merge` are **not** in this table: they are not equivalent to a
+plain `/create_branch` or a single-parent append, so they stay as endpoints.

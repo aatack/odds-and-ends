@@ -102,6 +102,27 @@ async fn make_branch(base: &str) -> String {
     v["branch"].as_str().unwrap().to_owned()
 }
 
+/// Read one value via POST /values, taking the key from the map (null if the
+/// entity has no such live value).
+async fn value(base: &str, branch: &str, entity: &str, key: &str) -> Value {
+    let map = post_ok(base, "/values", json!({ "branch": branch, "entities": [entity] })).await;
+    map.get(entity)
+        .and_then(|vals| vals.get(key))
+        .cloned()
+        .unwrap_or(Value::Null)
+}
+
+/// The current parents of a branch, read from GET /branches.
+async fn parents_of(base: &str, branch: &str) -> Value {
+    let list = get(base, "/branches").await.json::<Value>().await.unwrap();
+    list.as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["id"] == branch)
+        .expect("branch in /branches")["parents"]
+        .clone()
+}
+
 // --- tests ----------------------------------------------------------------
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -123,9 +144,8 @@ async fn branch_create_list_get() {
         .await
         .unwrap();
     assert_eq!(list.as_array().unwrap().len(), 1);
-    assert_eq!(list[0]["id"], b);
-
-    let info = post_ok(&s.base, "/branch", json!({ "branch": b })).await;
+    let info = &list[0];
+    assert_eq!(info["id"], b);
     assert_eq!(info["name"], "main");
     assert_eq!(info["head"], 0);
     assert_eq!(info["archived"], false);
@@ -173,27 +193,16 @@ async fn write_and_reads() {
     assert_eq!(events[0]["entity"], "a");
     assert_eq!(events[0]["value"], "alpha");
     assert!(events[0]["event"]["author"].is_string());
+    assert!(events[0]["event"]["timestamp"].as_i64().unwrap() > 0);
     assert!(log["head"].as_i64().unwrap() > 0);
     assert_eq!(log["reset"], false);
     let none = post_ok(&s.base, "/log", json!({ "branch": b, "kind": "links", "authors": ["nobody"] })).await;
     assert_eq!(none["events"], json!([]));
     assert_eq!(post(&s.base, "/log", json!({ "branch": b, "kind": "nope" })).await.status(), 400);
 
-    // value
-    let one = post_ok(
-        &s.base,
-        "/value",
-        json!({ "branch": b, "entity": "a", "key": "title" }),
-    )
-    .await;
-    assert_eq!(one, json!("alpha"));
-    let missing = post_ok(
-        &s.base,
-        "/value",
-        json!({ "branch": b, "entity": "a", "key": "nope" }),
-    )
-    .await;
-    assert_eq!(missing, Value::Null);
+    // value: one key out of the values map, null when missing
+    assert_eq!(value(&s.base, &b, "a", "title").await, json!("alpha"));
+    assert_eq!(value(&s.base, &b, "a", "nope").await, Value::Null);
 
     // links: a's outbound children, sorted by sort key (explicit 2.5, then ts)
     let links = post_ok(
@@ -211,22 +220,31 @@ async fn write_and_reads() {
     assert_eq!(ls[0]["destination"], "c");
     assert_eq!(ls[0]["sort"], 2.5);
 
-    // exists / is_archived
-    let ex = post_ok(
+    // children / parents via /links with one group
+    let kids = post_ok(
         &s.base,
-        "/exists",
-        json!({ "branch": b, "entities": ["a", "zzz"] }),
+        "/links",
+        json!({ "branch": b, "entities": ["a"], "groups": [["child", "outbound"]] }),
     )
     .await;
-    assert_eq!(ex["a"], true);
-    assert_eq!(ex["zzz"], false);
-    let ar = post_ok(
+    assert_eq!(kids["a"][0]["links"].as_array().unwrap().len(), 2);
+    let ps = post_ok(
         &s.base,
-        "/is_archived",
-        json!({ "branch": b, "entities": ["a"] }),
+        "/links",
+        json!({ "branch": b, "entities": ["c"], "groups": [["child", "inbound"]] }),
     )
     .await;
-    assert_eq!(ar["a"], false);
+    assert_eq!(ps["c"][0]["links"][0]["source"], "a");
+
+    // exists via /log: an entity exists if any event mentions it; zzz has none
+    let a_log = post_ok(&s.base, "/log", json!({ "branch": b, "entities": ["a"] })).await;
+    assert!(!a_log["events"].as_array().unwrap().is_empty());
+    let zzz_log = post_ok(&s.base, "/log", json!({ "branch": b, "entities": ["zzz"] })).await;
+    assert!(zzz_log["events"].as_array().unwrap().is_empty());
+    // is_archived via /log on key `type`: a's newest type event is non-null -> live
+    let a_type =
+        post_ok(&s.base, "/log", json!({ "branch": b, "entities": ["a"], "keys": ["type"] })).await;
+    assert_eq!(a_type["events"][0]["value"], "task");
 
     // removed sort: unlink a->c; it drops out of children.
     post_ok(
@@ -251,7 +269,7 @@ async fn write_and_reads() {
         .collect();
     assert_eq!(dests, vec!["d"]);
 
-    // archive d (type = null); links hides it, links_including_archived shows it.
+    // archive d (write type null); links hides it, include_archived shows it.
     post_ok(
         &s.base,
         "/write",
@@ -268,18 +286,15 @@ async fn write_and_reads() {
     assert_eq!(shown["a"][0]["links"].as_array().unwrap().len(), 0);
     let all = post_ok(
         &s.base,
-        "/links_including_archived",
-        json!({ "branch": b, "entities": ["a"], "groups": [["child", "outbound"]] }),
+        "/links",
+        json!({ "branch": b, "entities": ["a"], "groups": [["child", "outbound"]], "include_archived": true }),
     )
     .await;
     assert_eq!(all["a"][0]["links"].as_array().unwrap().len(), 1);
-    let ar = post_ok(
-        &s.base,
-        "/is_archived",
-        json!({ "branch": b, "entities": ["d"] }),
-    )
-    .await;
-    assert_eq!(ar["d"], true);
+    // d's newest `type` event is null, so it is archived.
+    let d_type =
+        post_ok(&s.base, "/log", json!({ "branch": b, "entities": ["d"], "keys": ["type"] })).await;
+    assert_eq!(d_type["events"][0]["value"], Value::Null);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -293,6 +308,7 @@ async fn archive_and_restore_are_plain_writes_of_type() {
         { "set": { "entity": "e", "key": "type", "value": "task" } } ] }),
     )
     .await;
+    // archive: write type null
     post_ok(
         &s.base,
         "/write",
@@ -300,15 +316,13 @@ async fn archive_and_restore_are_plain_writes_of_type() {
         { "set": { "entity": "e", "key": "type", "value": null } } ] }),
     )
     .await;
-    assert_eq!(
-        post_ok(
-            &s.base,
-            "/is_archived",
-            json!({ "branch": b, "entities": ["e"] })
-        )
-        .await["e"],
-        true
-    );
+    // archived: the entity has no live type value
+    assert_eq!(value(&s.base, &b, "e", "type").await, Value::Null);
+    // and the newest type event is null
+    let e_type =
+        post_ok(&s.base, "/log", json!({ "branch": b, "entities": ["e"], "keys": ["type"] })).await;
+    assert_eq!(e_type["events"][0]["value"], Value::Null);
+    // restore: write the type again
     post_ok(
         &s.base,
         "/write",
@@ -316,15 +330,7 @@ async fn archive_and_restore_are_plain_writes_of_type() {
         { "set": { "entity": "e", "key": "type", "value": "note" } } ] }),
     )
     .await;
-    assert_eq!(
-        post_ok(
-            &s.base,
-            "/value",
-            json!({ "branch": b, "entity": "e", "key": "type" })
-        )
-        .await,
-        json!("note")
-    );
+    assert_eq!(value(&s.base, &b, "e", "type").await, json!("note"));
     // The old routes are gone.
     for path in ["/archive_entity", "/restore_entity"] {
         let r = post(&s.base, path, json!({ "branch": b, "author": "u", "entity": "e" })).await;
@@ -602,32 +608,16 @@ async fn branch_operations() {
         { "set": { "entity": "n", "key": "text", "value": "draft" } } ] }),
     )
     .await;
-    assert_eq!(
-        post_ok(
-            &s.base,
-            "/value",
-            json!({ "branch": main, "entity": "n", "key": "text" })
-        )
-        .await,
-        json!("base")
-    );
+    assert_eq!(value(&s.base, &main, "n", "text").await, json!("base"));
 
     // merge agent into main -> main sees "draft"
     assert_eq!(
         post_ok(&s.base, "/merge", json!({ "into": main, "from": fork })).await,
         json!({})
     );
-    assert_eq!(
-        post_ok(
-            &s.base,
-            "/value",
-            json!({ "branch": main, "entity": "n", "key": "text" })
-        )
-        .await,
-        json!("draft")
-    );
+    assert_eq!(value(&s.base, &main, "n", "text").await, json!("draft"));
 
-    // pull: a fresh branch pulls main's open range and sees it
+    // pull: a fresh branch reads its parents (none), appends main's open range
     let other = post_ok(
         &s.base,
         "/create_branch",
@@ -637,24 +627,22 @@ async fn branch_operations() {
         .as_str()
         .unwrap()
         .to_owned();
+    let mut parents = parents_of(&s.base, &other)
+        .await
+        .as_array()
+        .unwrap()
+        .clone();
+    parents.push(json!({ "branch": main, "range": { "start": 1 } }));
     assert_eq!(
         post_ok(
             &s.base,
-            "/pull",
-            json!({ "into": other, "from": main, "range": { "start": 1 } })
+            "/set_parents",
+            json!({ "branch": other, "parents": parents })
         )
         .await,
         json!({})
     );
-    assert_eq!(
-        post_ok(
-            &s.base,
-            "/value",
-            json!({ "branch": other, "entity": "n", "key": "text" })
-        )
-        .await,
-        json!("draft")
-    );
+    assert_eq!(value(&s.base, &other, "n", "text").await, json!("draft"));
 
     // set_parents: drop other's parents -> it sees nothing
     assert_eq!(
@@ -666,15 +654,7 @@ async fn branch_operations() {
         .await,
         json!({})
     );
-    assert_eq!(
-        post_ok(
-            &s.base,
-            "/value",
-            json!({ "branch": other, "entity": "n", "key": "text" })
-        )
-        .await,
-        Value::Null
-    );
+    assert_eq!(value(&s.base, &other, "n", "text").await, Value::Null);
 
     // archive_branch
     assert_eq!(
@@ -686,8 +666,19 @@ async fn branch_operations() {
         .await,
         json!({})
     );
-    let info = post_ok(&s.base, "/branch", json!({ "branch": fork })).await;
-    assert_eq!(info["archived"], true);
+    assert!(is_branch_archived(&s.base, &fork).await);
+}
+
+/// Whether the branch with this id is archived, read from GET /branches.
+async fn is_branch_archived(base: &str, branch: &str) -> bool {
+    let list = get(base, "/branches").await.json::<Value>().await.unwrap();
+    list.as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["id"] == branch)
+        .expect("branch in /branches")["archived"]
+        .as_bool()
+        .unwrap()
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -704,15 +695,7 @@ async fn undo_ok_and_refused() {
     .await;
     let out = post_ok(&s.base, "/undo", json!({ "branch": b, "author": "u" })).await;
     assert_eq!(out["removed"], json!([1, 1]));
-    assert_eq!(
-        post_ok(
-            &s.base,
-            "/value",
-            json!({ "branch": b, "entity": "e", "key": "x" })
-        )
-        .await,
-        Value::Null
-    );
+    assert_eq!(value(&s.base, &b, "e", "x").await, Value::Null);
     // nothing left to undo -> null
     assert_eq!(
         post_ok(&s.base, "/undo", json!({ "branch": b, "author": "u" })).await,
@@ -764,15 +747,20 @@ async fn error_mapping() {
     assert_eq!(r.json::<Value>().await.unwrap()["error"], "invalid");
 
     // bad uuid -> 400 invalid
-    let r = post(&s.base, "/branch", json!({ "branch": "not-a-uuid" })).await;
+    let r = post(
+        &s.base,
+        "/values",
+        json!({ "branch": "not-a-uuid", "entities": [] }),
+    )
+    .await;
     assert_eq!(r.status().as_u16(), 400);
     assert_eq!(r.json::<Value>().await.unwrap()["error"], "invalid");
 
     // unknown branch -> 404
     let r = post(
         &s.base,
-        "/branch",
-        json!({ "branch": "00000000-0000-0000-0000-000000000000" }),
+        "/values",
+        json!({ "branch": "00000000-0000-0000-0000-000000000000", "entities": [] }),
     )
     .await;
     assert_eq!(r.status().as_u16(), 404);
@@ -833,15 +821,7 @@ async fn middleware_transform_over_http() {
         { "set": { "entity": "e", "key": "x", "value": 1 } } ] }),
     )
     .await;
-    assert_eq!(
-        post_ok(
-            &s.base,
-            "/value",
-            json!({ "branch": b, "entity": "e", "key": "seen_by" })
-        )
-        .await,
-        json!("mw")
-    );
+    assert_eq!(value(&s.base, &b, "e", "seen_by").await, json!("mw"));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -861,15 +841,7 @@ async fn middleware_reject_over_http() {
     assert_eq!(r.status().as_u16(), 400);
     assert_eq!(r.json::<Value>().await.unwrap()["error"], "rejected");
     // nothing written
-    assert_eq!(
-        post_ok(
-            &s.base,
-            "/value",
-            json!({ "branch": b, "entity": "e", "key": "x" })
-        )
-        .await,
-        Value::Null
-    );
+    assert_eq!(value(&s.base, &b, "e", "x").await, Value::Null);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -926,14 +898,7 @@ async fn value_round_trip() {
     let get_v = |key: &'static str| {
         let base = s.base.clone();
         let branch = b.clone();
-        async move {
-            post_ok(
-                &base,
-                "/value",
-                json!({ "branch": branch, "entity": "e", "key": key }),
-            )
-            .await
-        }
+        async move { value(&base, &branch, "e", key).await }
     };
 
     assert_eq!(get_v("n").await, Value::Null); // null cleared -> absent
