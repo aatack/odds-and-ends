@@ -230,7 +230,7 @@ export class EgdbSink {
     this.recent.delete(seq)
     const ids = [...new Set(batch.ops.flatMap((o) => ('set' in o ? [o.set.entity] : [o.link.source, o.link.destination])))]
     // egdb's cache reads them again, as egdb now holds them, with who made each.
-    await this.egdb.load(ids, LOADED_GROUPS)
+    await this.egdb.load(ids, LOADED_GROUPS, { force: true })
     await this.egdb.loadSetBy({ keys: ['type'], entities: ids })
     return outcome.removed
   }

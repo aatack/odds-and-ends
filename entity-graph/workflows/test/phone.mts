@@ -353,6 +353,24 @@ if (qrencode) {
   const other = new Cache(() => fake, storage)
   other.setUser('someone')
   assert.equal(other.get().overview, null, "and not someone else's")
+  // Handed on without waiting: a change shows (is handed to the window's egdb) while the one before it has not landed.
+  {
+    const handed: string[] = []
+    let land!: () => void
+    const held = new Promise<void>((r) => (land = r))
+    const quick = new Cache(() => fake, null)
+    quick.writeVia = async (w) => (handed.push(w.method), { landed: w.method === 'drop' ? held : Promise.resolve() })
+    const qapi = withOptimism(fake, quick)
+    qapi.setUser('human')
+    await qapi.drop('a')
+    await qapi.assign('b', ['x'])
+    await settle()
+    assert.deepEqual(handed, ['drop', 'assign'], 'the second is handed on before the first lands')
+    assert.equal(quick.get().unsent, 1, 'the first still waits to land')
+    land()
+    await settle()
+    assert.equal(quick.get().unsent, 0)
+  }
 }
 
 // ---- 8. Ids chosen by the app: sent twice, added once ----

@@ -29,5 +29,6 @@ export function egdbFetch(api: () => WorkflowsAPI): typeof fetch {
 export function newEgdb(api: () => WorkflowsAPI, user: string, onError?: (e: unknown) => void): Egdb {
   const client = new EgdbClient({ url: 'egdb:', fetch: egdbFetch(api) })
   // The branch is the backend's to say: this name is never used.
-  return new Egdb({ client, branch: 'workflows', author: user, onError })
+  // `ordered`: the outbox hands on a change before the last has landed, and they must land in the order made.
+  return new Egdb({ client, branch: 'workflows', author: user, onError, ordered: true })
 }

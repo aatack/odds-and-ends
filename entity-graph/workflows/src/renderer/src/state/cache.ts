@@ -5,8 +5,9 @@
 // and an item's details are not here: they are read from the window's egdb (state/items.ts, state/detail.ts), where
 // a change made here shows at once.
 //
-// Changes made here go in the outbox (`withOptimism`, on api()'s calls): the call answered at once, and sent to the
-// backend in order behind. One the backend refuses is taken off, and says why (`onError`). One that
+// Changes made here go in the outbox (`withOptimism`, on api()'s calls): the call answered at once, and handed to the
+// window's egdb in order, which shows each at once and sends it behind; the next is handed on without waiting for the
+// backend to take the last. One the backend refuses is taken off, and says why (`onError`). One that
 // can't reach it (offline, or the backend restarting) is sent again until it lands, kept across
 // reloads on the phone; what it adds carries an id chosen here, so sending it twice adds it once. Most are sent as
 // egdb ops through the window's egdb (`writeVia`, `state/ops.ts`), so they are on its undo stack.
@@ -21,6 +22,12 @@ export interface Shown {
   /** The last try to send them could not reach the backend. */
   offline: boolean
 }
+
+/**
+ * How a change went to the window's egdb (`writeVia`): false, it has no ops; true, it has landed; or what settles once
+ * it lands (it shows from when it is answered).
+ */
+export type Handed = boolean | { landed: Promise<unknown> }
 
 /** A change made here, as sent: a call of WorkflowsAPI's, by name. */
 export interface Write {
@@ -39,7 +46,7 @@ export class Cache {
   /** What the backend last said. */
   private server: Omit<Shown, 'unsent' | 'offline'> = { overview: null }
   /** Changes made here: sent in order; each kept until a refresh begun after it landed has landed. */
-  private outbox: { write: Write; settled: number | null }[] = []
+  private outbox: { write: Write; settled: number | null; going?: boolean }[] = []
   private sending = false
   private offline = false
   private tries = 0
@@ -56,13 +63,14 @@ export class Cache {
   private keepTimer: ReturnType<typeof setTimeout> | null = null
   /**
    * Writes a change through the window's egdb, as ops (`state/ops.ts`), given what was shown before it: the only way a
-   * change is written. Set by the App while its egdb is there; until then, changes wait in the outbox.
+   * change is written. It answers once the change shows (`Handed`), not once the backend has it. Set by the App while
+   * its egdb is there; until then, changes wait in the outbox.
    */
-  private via: ((w: Write, before: Shown) => Promise<boolean>) | null = null
-  get writeVia(): ((w: Write, before: Shown) => Promise<boolean>) | null {
+  private via: ((w: Write, before: Shown) => Promise<Handed>) | null = null
+  get writeVia(): ((w: Write, before: Shown) => Promise<Handed>) | null {
     return this.via
   }
-  set writeVia(fn: ((w: Write, before: Shown) => Promise<boolean>) | null) {
+  set writeVia(fn: ((w: Write, before: Shown) => Promise<Handed>) | null) {
     this.via = fn
     // What waited for it goes now.
     if (fn) void this.send()
@@ -171,39 +179,65 @@ export class Cache {
     void this.send()
   }
 
-  /** Sends what waits, in order, one at a time. */
+  /**
+   * Hands what waits to the window's egdb, in order: each shows as soon as it is handed, and the next is handed without
+   * waiting for the backend to take the last (the window's egdb sends them in order). Each is kept until it lands.
+   */
   private async send(): Promise<void> {
     if (this.sending || !this.user || !this.via) return
     this.sending = true
-    let any = false
     try {
-      for (let o = this.outbox.find((x) => x.settled === null); o; o = this.outbox.find((x) => x.settled === null)) {
+      for (let o = this.next(); o; o = this.next()) {
         if (!this.via) break
+        const entry = o
+        entry.going = true
+        let handed: Handed
         try {
           // Through the window's egdb, always: a change it has no ops for is refused, not sent another way.
-          if (!(await this.via(o.write, this.get()))) throw new Error(`${o.write.method} has no ops to write.`)
-          any = true
-          o.settled = this.seq
-          this.offline = false
-          this.tries = 0
+          handed = await this.via(entry.write, this.get())
+          if (!handed) throw new Error(`${entry.write.method} has no ops to write.`)
         } catch (e) {
-          if (isOffline(e) || (e as { kind?: string }).kind === 'network') {
-            // Kept, and tried again in a while (or as soon as the backend is heard from).
-            this.offline = true
-            this.emit()
-            this.retryTimer ??= setTimeout(() => this.retryNow(), RETRY_MS[Math.min(this.tries++, RETRY_MS.length - 1)])
-            return
-          }
-          this.outbox = this.outbox.filter((x) => x !== o)
-          const message = (e as Error).message.replace(/^Error invoking remote method '\w+': (Error: )?/, '')
-          for (const fn of this.errorListeners) fn(describe(o.write, message))
+          this.failed(entry, e)
+          if (this.offline) return
+          continue
         }
-        this.emit()
+        if (handed === true) this.settle(entry)
+        else handed.landed.then(() => this.settle(entry), (e) => this.failed(entry, e))
       }
     } finally {
       this.sending = false
     }
-    if (any) void this.refresh()
+  }
+
+  /** The first change not handed on yet. */
+  private next() {
+    return this.outbox.find((x) => x.settled === null && !x.going)
+  }
+
+  /** A change the backend has: kept until a refresh begun after it lands. */
+  private settle(o: { settled: number | null; going?: boolean }): void {
+    o.going = false
+    o.settled = this.seq
+    this.offline = false
+    this.tries = 0
+    this.emit()
+    void this.refresh()
+  }
+
+  /** A change that did not land: kept and sent again if the backend can't be reached, else taken off, saying why. */
+  private failed(o: { write: Write; settled: number | null; going?: boolean }, e: unknown): void {
+    o.going = false
+    if (isOffline(e) || (e as { kind?: string }).kind === 'network') {
+      // Kept, and tried again in a while (or as soon as the backend is heard from).
+      this.offline = true
+      this.emit()
+      this.retryTimer ??= setTimeout(() => this.retryNow(), RETRY_MS[Math.min(this.tries++, RETRY_MS.length - 1)])
+      return
+    }
+    this.outbox = this.outbox.filter((x) => x !== o)
+    const message = (e as Error).message.replace(/^Error invoking remote method '\w+': (Error: )?/, '')
+    for (const fn of this.errorListeners) fn(describe(o.write, message))
+    this.emit()
   }
 
   private retryNow(): void {

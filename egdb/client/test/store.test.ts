@@ -178,6 +178,23 @@ describe.skipIf(!haveServer)('Egdb against egdb-server', () => {
     }
   })
 
+  it('load reads only what the cache lacks, unless forced', async () => {
+    let reads = 0
+    const client = Object.create(server.client) as typeof server.client
+    client.values = (...args) => (reads++, server.client.values(...args))
+    const egdb = fresh({ client })
+    await egdb.load(['root'], groups)
+    expect(reads).toBe(1)
+    await egdb.load(['root'], groups)
+    await egdb.load(['root'])
+    expect(reads).toBe(1)
+    // A group not loaded yet is read.
+    await egdb.load(['root'], [['other', 'outbound']])
+    expect(reads).toBe(2)
+    await egdb.load(['root'], groups, { force: true })
+    expect(reads).toBe(3)
+  })
+
   it('with readBack false, a landed write goes into the cache with no reads', async () => {
     let reads = 0
     const client = Object.create(server.client) as typeof server.client

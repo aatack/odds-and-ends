@@ -53,7 +53,7 @@ import { everyone, nameOf, sourceAtom, userAtom, type Someone } from './people'
 import { begin, cameByLink, Start } from './Start'
 import { inBrowser, REFUSED_EVENT, useMobile, usePhoneView } from './phone'
 import { PhonePage } from './PhonePage'
-import { GROUPS, lacksGroups } from '../../shared/model'
+import { GROUPS } from '../../shared/model'
 
 /** A new topic's title when nothing was typed: when it was started, e.g. "New topic, Thursday 20:39". */
 const newTopicTitle = (at = new Date()) =>
@@ -136,15 +136,14 @@ function WithEgdb({ user, children }: { user: string; children: ReactNode }) {
   // The outbox's changes go as ops through it, so they are on its undo stack (`state/ops.ts`).
   useEffect(() => {
     cache.writeVia = async (w, before) => {
-      // What it is about, with its links, read first: so it goes as ops whether or not it is shown. Only what the
-      // window's egdb lacks: what it has is kept current by the change feed, and a read of it would hold the change
-      // back by a round trip to the backend (slow while bots are busy), before it shows.
-      const loads = loadsFor(w).filter((id) => lacksGroups(egdb.view(), id))
+      // What it is about, with its links, read first: so it goes as ops whether or not it is shown. egdb's `load`
+      // reads only what the window's egdb lacks, so a change about what is on screen shows at once.
+      const loads = loadsFor(w)
       if (loads.length) await egdb.load(loads, GROUPS)
       const ops = opsFor(w, before, cache.me(), egdb.view())
       if (!ops) return false
-      if (ops.length) await egdb.write(ops)
-      return true
+      // Shown as soon as it is written; the outbox hands on the next without waiting for it to land.
+      return ops.length ? { landed: egdb.write(ops) } : true
     }
     return () => void (cache.writeVia = null)
   }, [egdb])

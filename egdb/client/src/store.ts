@@ -9,6 +9,7 @@ import {
   applyOps,
   emptyCache,
   entitiesOf,
+  groupKey,
   groupsOf,
   inverseOf,
   linkTestOf,
@@ -258,9 +259,23 @@ export class Egdb {
 
   /**
    * Load entities' values (and, with `groups`, those link groups) into the
-   * cache. Calls in the same tick share one request.
+   * cache. Calls in the same tick share one request. What the cache already
+   * has (an entity's values and every group asked for, or one made here) is
+   * not read again: the change feed and this client's writes keep it current,
+   * so with nothing lacking this answers at once. `force` reads them all again
+   * (after something changed the server the feed does not show, e.g. an undo
+   * made elsewhere).
    */
-  load(ids: readonly EntityId[], groups: readonly LinkPair[] = []): Promise<void> {
+  load(ids: readonly EntityId[], groups: readonly LinkPair[] = [], options: { force?: boolean } = {}): Promise<void> {
+    if (!options.force) {
+      const view = this.view()
+      const keys = groups.map(([type, direction]) => groupKey(type, direction))
+      ids = ids.filter((id) => {
+        const record = view.get(id)
+        return !record || record.values === undefined || (!record.local && keys.some((k) => !record.links[k]))
+      })
+      if (ids.length === 0) return Promise.resolve()
+    }
     if (!this.queued) {
       const queued = { ids: new Set<EntityId>(), groups: new Map<GroupKey, LinkPair>() }
       this.queued = queued

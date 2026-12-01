@@ -224,8 +224,9 @@ window: there `window.workflows` is the preload's, as always.
 - **Changes go in an outbox.** `api()` is `withOptimism`: `send`, `create`, `drop`, `assign`,
   `setOwner`, `rename`, `setValue`, `pin` are drawn at once (a patch over the cache), answer at once (`create` with
   its id), and are written behind, in order, only through the window's egdb-client (`cache.writeVia`: what each
-  names is loaded with egdb's own `load` first, `loadsFor`; they wait in the outbox until the window's egdb is there,
-  and one with no ops is refused, never sent another way). Refused: taken off, and the error shown (`cache.onError`).
+  names is loaded with egdb's own `load` first, `loadsFor`, which reads only what the cache lacks; each shows as soon
+  as its ops are written, and the next is handed on without waiting for it to land, the window's egdb being `ordered`;
+  they wait in the outbox until the window's egdb is there, and one with no ops is refused, never sent another way). Refused: taken off, and the error shown (`cache.onError`).
   Not reaching it (`Offline` from the transport: no network, a 5xx that is not the backend's, a refused token): kept
   drawn, sent again (1, 2, 5, then 10 s, or at once when the backend is heard from), and the view says how many wait.
   What they add has an id chosen here (`ItemSpec.id`, `create`'s and `send`'s last argument: any string, a person's
