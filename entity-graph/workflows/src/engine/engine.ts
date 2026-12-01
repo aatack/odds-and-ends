@@ -2,7 +2,7 @@ import { runScript } from './script'
 import { googleCalendar } from './calendar'
 import { github } from './github'
 import { slackActions } from './slack'
-import { Files, isText } from './files'
+import { Files, isText, mimeOf } from './files'
 import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { mkdirSync } from 'node:fs'
@@ -1467,7 +1467,12 @@ export class Engine extends EventEmitter {
   fileText(itemId: string): { text: string | null; editable: boolean; path: string | null; size: number | null; missing: boolean } {
     const p = this.fileParams(itemId)
     const { size, missing } = this.files.stat(p)
-    const text = !missing && isText(String(p.name), String(p.mime)) ? this.files.read(p).toString('utf8') : null
+    // Its kept type first; a file of no known type (octet-stream, as `.env` once was) is looked at.
+    const name = String(p.name)
+    const mime = String(p.mime)
+    const known = isText(name, mime) || isText(name, mimeOf(name))
+    const textual = !missing && (known || (mime === 'application/octet-stream' && this.files.sniffText(p)))
+    const text = textual ? this.files.read(p).toString('utf8') : null
     return { text, editable: !p.hash && !!p.path && !missing, path: p.path ? String(p.path) : null, size, missing }
   }
 

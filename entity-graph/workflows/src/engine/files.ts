@@ -3,7 +3,7 @@
 // the backend (fileData, fileText), so neither needs to reach the disk.
 
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs'
 import { basename, extname, isAbsolute, join } from 'node:path'
 
 /** The largest file read whole (into the window, or a stored copy). */
@@ -19,22 +19,41 @@ const MIME: Record<string, string> = {
   '.txt': 'text/plain', '.log': 'text/plain',
 }
 
+/** A name's extension, lower case: a dotfile's whole name (`.env`, `.gitignore`), which `extname` calls none. */
+function extOf(name: string): string {
+  const base = basename(name).toLowerCase()
+  const ext = extname(base)
+  return ext || (base.startsWith('.') ? base : '')
+}
+
 /** A file's type, from its name: what the browser would call it, octet-stream when nothing is known. */
 export function mimeOf(name: string): string {
-  return MIME[extname(name).toLowerCase()] ?? (TEXT_EXTS.has(extname(name).toLowerCase()) ? 'text/plain' : 'application/octet-stream')
+  const ext = extOf(name)
+  return MIME[ext] ?? (TEXT_EXTS.has(ext) ? 'text/plain' : 'application/octet-stream')
 }
 
 /** Names that are text whatever their type says: source code, config and the like. */
 const TEXT_EXTS = new Set(
   ('.ts .tsx .js .jsx .mjs .cjs .mts .cts .py .rs .go .java .kt .rb .php .c .h .cc .cpp .hpp .cs .swift .sh .bash .zsh .fish .ps1 .sql .css .scss ' +
     '.less .xml .yaml .yml .toml .ini .cfg .conf .env .gitignore .dockerfile .lua .r .jl .ex .exs .erl .hs .ml .scala .vue .svelte .tex .rst .org ' +
-    '.diff .patch .lock .graphql .proto .tf .nix .zig')
+    '.diff .patch .lock .graphql .proto .tf .nix .zig .npmrc .editorconfig .gitattributes .dockerignore .prettierrc .eslintrc .bashrc .zshrc .profile')
     .split(' '),
 )
 
 /** Text: shown as text (and, when it refers to a file here, edited in place). */
 export function isText(name: string, mime: string): boolean {
-  return mime.startsWith('text/') || mime === 'application/json' || mime === 'image/svg+xml' || TEXT_EXTS.has(extname(name).toLowerCase())
+  return mime.startsWith('text/') || mime === 'application/json' || mime === 'image/svg+xml' || TEXT_EXTS.has(extOf(name))
+}
+
+/** Bytes that read as text: no NUL, and valid UTF-8 (a character cut off at the end allowed). */
+export function looksText(bytes: Buffer): boolean {
+  if (bytes.includes(0)) return false
+  try {
+    new TextDecoder('utf-8', { fatal: true }).decode(bytes, { stream: true })
+    return true
+  } catch {
+    return false
+  }
 }
 
 export class Files {
@@ -83,6 +102,20 @@ export class Files {
     if (!existsSync(at)) throw new Error(p.hash ? 'Its kept copy is gone.' : `There is no file at ${at} any more.`)
     if (statSync(at).size > FILE_LIMIT) throw new Error(`It is over ${FILE_LIMIT / 1e6} MB, too large to show.`)
     return readFileSync(at)
+  }
+
+  /** Whether a file of no known type is text, from its first bytes: a LICENSE, a Makefile, an .env.local. */
+  sniffText(p: Record<string, unknown>): boolean {
+    let fd: number | null = null
+    try {
+      fd = openSync(this.where(p), 'r')
+      const head = Buffer.alloc(8192)
+      return looksText(head.subarray(0, readSync(fd, head, 0, head.length, 0)))
+    } catch {
+      return false
+    } finally {
+      if (fd !== null) closeSync(fd)
+    }
   }
 
   /** How big it is now, and whether it is still there. */

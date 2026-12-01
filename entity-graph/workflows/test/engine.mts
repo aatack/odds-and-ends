@@ -1263,6 +1263,15 @@ assert.deepEqual(unexpected, [], 'no bot ran that no test expected')
   const up = await engine.uploadFile(t, 'dot.png', Buffer.from([137, 80, 78, 71]).toString('base64'))
   assert.deepEqual({ ...engine.fileData(up) }, { name: 'dot.png', mime: 'image/png', base64: 'iVBORw==' })
   assert.equal(engine.fileText(up).text, null, 'an image is not text')
+  // A dotfile is named by its whole name (`extname` gives none); a file of no known type is text if it reads as text.
+  wf(j(dir, '.env'), 'KEY=1\n')
+  wf(j(dir, 'LICENSE'), 'MIT')
+  wf(j(dir, 'blob'), Buffer.from([1, 0, 2]))
+  const { ids: [env, license, blob] } = (await engine.callAction('add_items', { item_id: t, items: ['.env', 'LICENSE', 'blob'].map((n) => ({ type: 'file', params: { path: j(dir, n) } })) }, bot)) as { ids: string[] }
+  assert.equal(engine.info(env)!.params.mime, 'text/plain')
+  assert.equal(engine.fileText(env).text, 'KEY=1\n')
+  assert.equal(engine.fileText(license).text, 'MIT', 'no type, but text')
+  assert.equal(engine.fileText(blob).text, null, 'no type, and not text')
   // A path that is not a file is kept: reading it says why.
   await engine.callAction('add_items', { item_id: t, items: [{ type: 'file', params: { path: j(dir, 'nope') } }] }, bot)
   const gone = engine.children(t).filter((e) => e.type === 'file').at(-1)!
