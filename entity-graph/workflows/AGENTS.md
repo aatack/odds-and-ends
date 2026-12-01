@@ -61,7 +61,8 @@ bots can edit and build the code (in their worktrees) without restarting the app
 under themselves. `npm run dev` hot-reloads the window.
 
 The app asks first for a **username** and a **source**: a file path (`~/` is the
-home folder), made if it is not there, which is the store (egdb's SQLite). Both
+home folder), made if it is not there, which is the store (egdb's SQLite). Everything the app keeps is on one egdb branch of it, found by a fixed id (`STORE_BRANCH` in `engine/egdb.ts`: egdb's
+branches have no names; a source made before that keeps the branch it named `workflows`); other branches sit beside it. Both
 are kept in local storage, so the next start opens them at once; the menu signs
 out of either. Beside the source, `<source>.data/` holds the rest: the secrets'
 key, the settings (`settings.json`: the backend's, read as it starts and written whole on each change; secrets in it

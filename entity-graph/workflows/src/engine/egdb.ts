@@ -12,7 +12,6 @@ import { legacyValues } from '../shared/legacy'
 import { ITEM_TYPES } from './itemTypes'
 import { ROOT, type Inspection, type Landed, type LinkView, type Via } from './store'
 
-const BRANCH_NAME = 'workflows'
 /** The kinds of entity that are not items. */
 // `wf.custom_action`: an older build's custom actions, which are no more (scripts owned by a type do their job); skipped.
 const OWN_TYPES = ['wf.root', 'wf.setting', 'wf.custom_action']
@@ -23,10 +22,21 @@ const MIGRATED = 'migration.links_until'
 /** Bytes per request, about: egdb-server takes requests of 2 MB at most, so `Egdb` sends a big change in several. */
 const MAX_BYTES = 1_000_000
 
-/** The branch the store lives on: made the first time. */
+/**
+ * The branch the store lives on: this id, the same in every source (each source is an egdb file of its own), made the
+ * first time. egdb's branches have no names: the id is how it is found again. Other branches (data stores, forks) sit
+ * beside it.
+ */
+export const STORE_BRANCH = '5e1d29bd-f4fb-407d-977f-71ffd751c9b5'
+/** What a source made before branches had ids of their own called its branch: that branch is kept, as it is. */
+const OLDER_NAME = 'workflows'
+
+/** The store's branch: `STORE_BRANCH`, or an older source's (named `workflows`), or else made now as `STORE_BRANCH`. */
 export async function storeBranch(client: EgdbClient): Promise<string> {
-  const found = (await client.branches()).find((b) => b.name === BRANCH_NAME && !b.archived)
-  return found?.id ?? (await client.createBranch(BRANCH_NAME, []))
+  const all = await client.branches()
+  if (all.some((b) => b.id === STORE_BRANCH)) return STORE_BRANCH
+  const older = all.find((b) => b.name === OLDER_NAME && !b.archived)
+  return older?.id ?? (await client.createBranch(STORE_BRANCH, []))
 }
 
 /** Bytes an op may be at most: egdb-server takes requests of 2 MB at most, so one bigger can never land. */

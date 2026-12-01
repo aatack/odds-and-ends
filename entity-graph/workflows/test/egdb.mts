@@ -17,7 +17,7 @@ import { loadDetail, loadItems, unassignedFrom, unassignedLog } from '../src/sha
 import { httpApi, TOKEN_KEY } from '../src/renderer/src/transport.ts'
 import { PHONE_REFUSED } from '../src/backend/http.ts'
 import { API_METHODS, type WorkflowsAPI } from '../src/shared/types.ts'
-import { egdbServerPath, loadStore, LOADED_GROUPS, startEgdb, storeBranch } from '../src/engine/egdb.ts'
+import { egdbServerPath, loadStore, LOADED_GROUPS, startEgdb, STORE_BRANCH, storeBranch } from '../src/engine/egdb.ts'
 import { Engine } from '../src/engine/engine.ts'
 import { walk } from '../src/shared/walk.ts'
 import { GROUPS } from '../src/shared/model.ts'
@@ -199,6 +199,8 @@ const file = join(dir, 'round-trip.egdb')
   const egdb = await startEgdb(join(dir, 'older.egdb'), token)
   const client = new EgdbClient({ url: egdb.url, token })
   const branch = await storeBranch(client)
+  assert.equal(branch, STORE_BRANCH, 'a new source is on the fixed branch id')
+  assert.equal(await storeBranch(client), STORE_BRANCH, 'and finds it again, by its id')
   const t0 = Date.now()
   const set = (entity: string, values: Record<string, unknown>): Op[] => Object.entries(values).map(([key, value]) => ({ set: { entity, key, value } }) as Op)
   const contains = (source: string, destination: string, sort: number): Op => ({ link: { source, destination, link_type: 'contains', sort: { explicit: sort } } })
