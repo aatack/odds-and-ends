@@ -81,7 +81,7 @@ export const CARDS: Partial<Record<ItemKind, (p: CardProps) => ReactNode>> = {
     ),
   file: ({ info: e, onOpen, editing, act }) => (editing ? <EditValue info={e} valueKey="title" editing={editing} act={act} /> : <FileCard info={e} onOpen={onOpen} />),
   // A script: its name, what it does, how it stands, and a play button that runs it on the item it sits in.
-  script: ({ info: e, act, editing, here }) => (editing ? <EditValue info={e} valueKey="name" editing={editing} act={act} /> : <ScriptCard info={e} on={here ?? e.parentId} act={act} />),
+  script: ({ info: e, act, editing, here }) => (editing ? <EditValue info={e} valueKey="name" editing={editing} act={act} /> : <ScriptCard info={e} on={here ?? null} act={act} />),
   link: ({ info: e, find, editing, act }) => editing ? <EditValue info={e} valueKey="title" editing={editing} act={act} /> : (
     <a className="link-card" href={String(e.params.url)} target="_blank" rel="noreferrer">
       <Marked text={String(e.params.title || e.params.url)} phrase={find} />
