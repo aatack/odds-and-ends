@@ -10,6 +10,52 @@ bots. What each workflow must achieve is in
 [`workflow-descriptions/`](./workflow-descriptions): read the relevant one before
 building anything for it.
 
+## INVARIANTS
+
+These rules apply to all work on this app. They are written in ASD-STE100 (Simplified Technical English). The
+sections after this one give the details. Do not break an invariant. If a change must break one, ask aatack first.
+
+### Store all data in egdb
+
+- Store all data in egdb. Only these are not in egdb: configuration and secrets, file bytes, the runtime state of the backend, and the UI state of the window. Do not add to this list without explicit approval from aatack.
+- Read and write all data through egdb-client, in the window and in the backend. Do not make a cache, list, search or tree walk of your own.
+- Write all changes from the window through egdb-client, so that Undo can remove them. Do not send a change to the backend to resolve.
+- If egdb does not have a function that you need, add it to egdb. Do not make a workaround in the app.
+- egdb keeps the history. Do not keep logs, run records or "last seen" values as data. Read them from the events in egdb.
+- Add data. Do not change stored data, and do not migrate it in place. Read old data as it is.
+
+### Ownership and assignment are the only state
+
+- The state of an item is only who owns it and who has it. Do not add open, closed, done, cancelled or deleted states. Change this rule only with explicit approval.
+- `open` is only a checkbox in a tree of notes. It has no other meaning.
+- Drop removes the owner and the assignees of an item. Drop does not change other data.
+- The person or bot that makes an item owns it. If no person or bot makes it, nobody owns it. A topic gets an owner only when somebody gives it to a person or bot.
+- Give an item only to the people and bots that a change names. Do not assign an item automatically. For example, a comment in the chat of a bot does not give the item to the bot.
+
+### Do not validate on write
+
+- Do not refuse a write because of its shape, type, values or links. Do not refuse it if the item does not exist.
+- An item can have any values, any type and any links. Any person, bot or item can own it or have it.
+- Do not give a special meaning to a key. Treat all values the same.
+- Check a value when you use it, not when you write it. The exceptions are connections to external systems (Slack, ports, tokens, phone access) and runtime contracts (tool arguments, the return value of a script).
+
+### Use the structure of egdb
+
+- Items make a graph, not a tree. An item can be in many places. A note can be in two parts of a tree.
+- A new link adds a place. When you remove a link, you remove only that place. Moves and views use the place where the item shows, not one fixed parent.
+- The URL of an item is its id. If you paste a URL again, the app uses the same item.
+- Bots link to items that exist. Bots do not make copies of them.
+
+### Treat all types the same
+
+- All types have the same behaviour. Only the presentation can change with the type: icons, cards and focus views.
+- The picture of an item is always the icon of its type. Find searches the card text of each item.
+- Make the list of special cases (docs/special-rules.md) shorter. Do not add to it when a general solution is possible.
+
+### Actions outside the app
+
+- Bots do actions outside the app (post, merge, send) only when a person asks for them. Mark each action that changes an external system as unsafe.
+
 ## TOP-LEVEL RULE: ownership and assignment are the whole state
 
 **This is core, top-level logic. Change it only with aatack's very explicit approval** (decided in topics
