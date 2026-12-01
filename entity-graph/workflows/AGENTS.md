@@ -177,11 +177,14 @@ window: there `window.workflows` is the preload's, as always.
   something in it. So it opens at once. The backend's `next` is asked only while that walk is not loaded yet.
 - **Changes go in an outbox.** `api()` is `withOptimism`: `send`, `create`, `drop`, `assign`,
   `setOwner`, `rename`, `setValue`, `pin` are drawn at once (a patch over the cache), answer at once (`create` with
-  its id), and are sent behind, in order. Refused by the backend: taken off, and the error shown (`cache.onError`).
+  its id), and are written behind, in order, only through the window's egdb-client (`cache.writeVia`: what each
+  names is loaded with egdb's own `load` first, `loadsFor`; they wait in the outbox until the window's egdb is there,
+  and one with no ops is refused, never sent another way). Refused: taken off, and the error shown (`cache.onError`).
   Not reaching it (`Offline` from the transport: no network, a 5xx that is not the backend's, a refused token): kept
   drawn, sent again (1, 2, 5, then 10 s, or at once when the backend is heard from), and the view says how many wait.
   What they add has an id chosen here (`ItemSpec.id`, `create`'s and `send`'s last argument: any string, a person's
-  only), so sending one twice adds it once. Calls not in the outbox go straight to the backend, as before.
+  only), so sending one twice adds it once. The backend's other calls change nothing in the store from the window (running
+  a bot or script, a tool from `/`, files' bytes, settings).
 - **On the phone** the overview, the outbox and the catalog are kept in local storage (per person), the open items in
   the person's lists are loaded into egdb's cache ahead (40), and a phone signed in before opens straight onto what was
   kept while it signs in behind (refused: back to signing in). The phone's listener gzips what it answers when asked.

@@ -55,10 +55,18 @@ export class Cache {
   private user: string | null = null
   private keepTimer: ReturnType<typeof setTimeout> | null = null
   /**
-   * Sends a write another way (the window's egdb, as ops: `state/ops.ts`), given what was shown before it; false: as
-   * the backend's own call. Set by the App while its egdb is there.
+   * Writes a change through the window's egdb, as ops (`state/ops.ts`), given what was shown before it: the only way a
+   * change is written. Set by the App while its egdb is there; until then, changes wait in the outbox.
    */
-  writeVia: ((w: Write, before: Shown) => Promise<boolean>) | null = null
+  private via: ((w: Write, before: Shown) => Promise<boolean>) | null = null
+  get writeVia(): ((w: Write, before: Shown) => Promise<boolean>) | null {
+    return this.via
+  }
+  set writeVia(fn: ((w: Write, before: Shown) => Promise<boolean>) | null) {
+    this.via = fn
+    // What waited for it goes now.
+    if (fn) void this.send()
+  }
 
   constructor(
     private api: () => WorkflowsAPI,
@@ -165,14 +173,15 @@ export class Cache {
 
   /** Sends what waits, in order, one at a time. */
   private async send(): Promise<void> {
-    if (this.sending || !this.user) return
+    if (this.sending || !this.user || !this.via) return
     this.sending = true
     let any = false
     try {
       for (let o = this.outbox.find((x) => x.settled === null); o; o = this.outbox.find((x) => x.settled === null)) {
-        const call = (this.api() as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>)[o.write.method]
+        if (!this.via) break
         try {
-          if (!(this.writeVia && (await this.writeVia(o.write, this.get())))) await call(...o.write.args)
+          // Through the window's egdb, always: a change it has no ops for is refused, not sent another way.
+          if (!(await this.via(o.write, this.get()))) throw new Error(`${o.write.method} has no ops to write.`)
           any = true
           o.settled = this.seq
           this.offline = false

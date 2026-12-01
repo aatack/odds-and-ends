@@ -300,7 +300,13 @@ if (qrencode) {
   const kept = new Map<string, string>()
   const storage = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) } as Storage
   const settle = (ms = 20) => new Promise((r) => setTimeout(r, ms))
+  // Every change is written through the window's egdb (`writeVia`); here, a stand-in that writes as the fake backend.
+  const via = async (w: { method: string; args: unknown[] }) => {
+    await (fake as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>)[w.method](...w.args)
+    return true
+  }
   const cache = new Cache(() => fake, storage)
+  cache.writeVia = via
   const api = withOptimism(fake, cache)
   const errors: string[] = []
   cache.onError((m) => errors.push(m))
@@ -338,6 +344,9 @@ if (qrencode) {
   mode = 'ok'
   reloaded.setUser('human')
   assert.equal(reloaded.get().overview?.me.id, 'human', 'opens onto what was kept')
+  await settle(50)
+  assert.equal(reloaded.get().unsent, 2, "what was kept waits for the window's egdb")
+  reloaded.writeVia = via
   await settle(50)
   assert.deepEqual(sent.slice(-2), [['drop', 'a'], ['create', 'New one', null, made]], 'sent in order once back')
   assert.equal(reloaded.get().unsent, 0)

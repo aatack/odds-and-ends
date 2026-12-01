@@ -61,7 +61,7 @@ export function opsFor(w: Write, s: Shown, me: string, view: EntityView | null =
       const item = known(s, itemId, view)
       if (!me) return null
       const assignTo = presetId.startsWith('assign:') ? presetId.slice('assign:'.length) : null
-      if (presetId !== 'note' && !assignTo) return null
+      if (presetId !== 'note' && !assignTo) throw new Refused(`No preset ${presetId}.`)
       const live = (id: string) => holds(view, id)
       // It goes to whoever it is handed to (an id, as picked), and whoever is referred to in it, and to nobody else.
       const to = [...new Set([...(assignTo ? [assignTo] : []), ...refsIn(text).filter(live)])].filter((id) => id !== me)
@@ -110,9 +110,10 @@ export function opsFor(w: Write, s: Shown, me: string, view: EntityView | null =
       const item = known(s, id, view)
       const t = title.trim()
       if (item && item.type !== 'topic') return [op.set(id, titleKey(item.type), t || null)]
-      if (!item || item.text === null) return null
-      const rest = item.text.split('\n').slice(1)
-      if (!t || item.text.split('\n')[0].trim() === t) return []
+      // A topic, or an id no item has (read through egdb first: `loadsFor`), is named by its text's first line.
+      const text = item?.text ?? ''
+      const rest = text.split('\n').slice(1)
+      if (!t || text.split('\n')[0].trim() === t) return []
       return [op.set(id, 'text', [t, ...rest].join('\n'))]
     }
     case 'setValue': {
@@ -121,8 +122,8 @@ export function opsFor(w: Write, s: Shown, me: string, view: EntityView | null =
       return [op.set(id, key, (value ?? null) as Value)]
     }
     case 'pin': {
+      // Any id, whether or not an item is there.
       const [itemId, itemIds, on] = a as [string, string[], boolean]
-      if (!known(s, itemId, view)) return null
       return itemIds.filter((x) => x !== itemId).map((x) => (on === false ? op.unlink(itemId, x, 'pins') : op.link(itemId, x, 'pins')))
     }
     default:
