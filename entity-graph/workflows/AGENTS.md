@@ -20,7 +20,7 @@ sections after this one give the details. Do not break an invariant. If a change
 - Store all data in egdb. Only these are not in egdb: configuration and secrets, file bytes, the runtime state of the backend, and the UI state of the window. Do not add to this list without explicit approval from aatack.
 - Read and write all data through egdb-client, in the window and in the backend. Do not make a cache, list, search or tree walk of your own.
 - Write all changes from the window through egdb-client, so that Undo can remove them. Do not send a change to the backend to resolve.
-- If egdb does not have a function that you need, add it to egdb. Do not make a workaround in the app.
+- If egdb does not have a function that you need, do not make a workaround in the app. Ask a person for explicit approval before you add the function to egdb.
 - egdb keeps the history. Do not keep logs, run records or "last seen" values as data. Read them from the events in egdb.
 - Add data. Do not change stored data, and do not migrate it in place. Read old data as it is.
 
@@ -50,7 +50,7 @@ sections after this one give the details. Do not break an invariant. If a change
 
 - All types have the same behaviour. Only the presentation can change with the type: icons, cards and focus views.
 - The picture of an item is always the icon of its type. Find searches the card text of each item.
-- Make the list of special cases (docs/special-rules.md) shorter. Do not add to it when a general solution is possible.
+- Make the list of special cases (docs/special-rules.md) shorter. Do not add to it without explicit approval from aatack.
 
 ### Actions outside the app
 
@@ -319,8 +319,8 @@ When in doubt, remove the check and handle the bad value where it is read.
   `egdb.findLoaded`, through the shared model (`infoOf`, `others`, `placeOf`) and shared/reads.ts; it writes only egdb
   ops (`EgdbSink.put`, in the engine's `put*` helpers). It keeps no item of its own: what it holds in memory is only
   what egdb doesn't (marks, runs going, a script's run count and last error).
-- **Missing in egdb?** Add it to egdb (ask Chromie, who builds it) rather than working around it here: the `*` follow
-  key and `includeAncestors` came about this way.
+- **Missing in egdb?** Don't work around it here. Ask a person for explicit approval first; then it is added to egdb
+  (by Chromie, who builds it).
 - **Sync or async.** A sync read inside an action (`Egdb.batch`: name lookup, assigning, a type's scripts) uses
   `findLoaded` over the cache, which sees the batch's own pending writes. An async read calls egdb's `find` directly
   (`findIds` in shared/reads.ts), after the backend's writes so far have landed (`EgdbSink.flush`). In the window, `useFind` shows the cache's
@@ -341,9 +341,8 @@ change, update `deploy/` in the same commit** — the unit and DEPLOY.md must ma
 ## Special rules
 
 [`docs/special-rules.md`](./docs/special-rules.md) lists every place the app treats an item type, a value, a link
-or an id specially, and whether the backend or the window does it. **When you add, change or remove such a rule,
-update that list in the same commit.** Prefer making behaviour general over adding a row; the list is meant to
-shrink.
+or an id specially, and whether the backend or the window does it. **Add a rule to it only with aatack's
+explicit approval.** When you change or remove one, update that list in the same commit. The list is meant to shrink.
 
 ## The paradigm
 
