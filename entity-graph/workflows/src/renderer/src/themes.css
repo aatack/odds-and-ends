@@ -183,7 +183,7 @@ html[data-theme='dotcom'][data-mode] {
   --color-brand-700: #0a246a;
 }
 html[data-theme='dotcom'] body { font-size: 12px; }
-html[data-theme='dotcom'] .view-header { background: linear-gradient(#3a6fd8, #0a246a); color: #fff; margin: -24px -32px 12px; padding: 6px 12px; }
+html[data-theme='dotcom'] .view-header { background: linear-gradient(#3a6fd8, #0a246a); color: #fff; margin: 0; padding: 6px 24px 6px 12px; }
 html[data-theme='dotcom'] .view-header .view-title, html[data-theme='dotcom'] .view-header .icon { color: #fff; font-weight: 700; font-size: 13px; }
 html[data-theme='dotcom'] button[data-ui]:not(.link) { border-radius: 0; background: #ece9d8; border: 2px outset #f4f1e6; padding: 3px 10px; }
 html[data-theme='dotcom'] button[data-ui]:not(.link):active { border-style: inset; }
