@@ -185,8 +185,19 @@ html[data-theme='dotcom'][data-mode] {
 html[data-theme='dotcom'] body { font-size: 12px; }
 html[data-theme='dotcom'] .view-header { background: linear-gradient(#3a6fd8, #0a246a); color: #fff; margin: 0; padding: 6px 24px 6px 12px; }
 html[data-theme='dotcom'] .view-header .view-title, html[data-theme='dotcom'] .view-header .icon { color: #fff; font-weight: 700; font-size: 13px; }
-html[data-theme='dotcom'] button[data-ui]:not(.link) { border-radius: 0; background: #ece9d8; border: 2px outset #f4f1e6; padding: 3px 10px; }
-html[data-theme='dotcom'] button[data-ui]:not(.link):active { border-style: inset; }
+/* Every button is the one bevelled button (as Drop and the assignee and owner pills): the header's arrows and Next, the
+ * left menu, pinned items and their buttons. */
+html[data-theme='dotcom'] :is(button[data-ui]:not(.link), .side-pill button[data-ui].link.item-ref, button.icon-button) {
+  border-radius: 0; background: #ece9d8; color: #000; border: 2px outset #f4f1e6; padding: 3px 10px; filter: none; text-decoration: none;
+}
+html[data-theme='dotcom'] :is(button[data-ui]:not(.link), .side-pill button[data-ui].link.item-ref, button.icon-button):hover:not(:disabled) { background: #f4f1e6; color: #000; }
+html[data-theme='dotcom'] :is(button[data-ui]:not(.link), .side-pill button[data-ui].link.item-ref, button.icon-button):active:not(:disabled) { border-style: inset; }
+html[data-theme='dotcom'] :is(button[data-ui]:not(.link), .side-pill button[data-ui].link.item-ref, button.icon-button):disabled { opacity: 1; color: #aca899; }
+html[data-theme='dotcom'] :is(button[data-ui]:not(.link), .side-pill button[data-ui].link.item-ref, button.icon-button) .icon { color: inherit; }
+/* Icon buttons as wide as their icon; the chosen page in the left menu pressed in. */
+html[data-theme='dotcom'] :is(button.icon-button, button[data-ui].back) { width: auto; height: auto; padding: 3px 6px; }
+html[data-theme='dotcom'] button[data-ui].side-nav-page.chosen { border-style: inset; background: #fff; }
+html[data-theme='dotcom'] .side-pill button[data-ui].pin-off { padding: 3px 4px; }
 html[data-theme='dotcom'] button[data-ui].primary { background: #ece9d8; color: #000; font-weight: 700; }
 html[data-theme='dotcom'] button[data-ui].link { color: #0000ee; text-decoration: underline; }
 html[data-theme='dotcom'] button[data-ui].link.item-ref { color: #0000ee; border-radius: 0; border-color: #aca899; }

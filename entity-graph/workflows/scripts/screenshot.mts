@@ -159,6 +159,8 @@ async function fixture(e: Engine): Promise<Record<string, string>> {
   // A note pinned to you, a shortcut in the left pane.
   const [notes] = await e.addItems(null, [{ type: 'topic', params: { text: 'Release checklist' } }], ME)
   await e.pin(ME, [notes], true)
+  // And pinned to the task, so its right pane lists a pin.
+  await e.pin(task, [notes], true)
   return { task, bot, file }
 }
 
