@@ -1,0 +1,86 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>egdb minimal</title>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 24px auto; max-width: 1100px; color: #222; }
+  h1 { font-size: 18px; }
+  fieldset { border: 1px solid #ccc; border-radius: 6px; margin-bottom: 16px; }
+  label { display: inline-block; margin: 4px 12px 4px 0; }
+  input { font: inherit; padding: 3px 6px; width: 320px; }
+  .fn { border: 1px solid #ccc; border-radius: 6px; margin-bottom: 16px; padding: 10px 12px; }
+  .fn h2 { font-size: 15px; margin: 0 0 6px; font-family: ui-monospace, monospace; }
+  .row { display: flex; gap: 12px; }
+  textarea, pre { font: 12px ui-monospace, monospace; width: 50%; min-height: 220px; box-sizing: border-box; margin: 0; }
+  details pre { width: 100%; min-height: 0; }
+  pre { background: #f6f6f6; border-radius: 4px; padding: 8px; overflow: auto; max-height: 520px; }
+  button { font: inherit; margin: 6px 0; }
+  .meta { color: #666; font-size: 12px; margin-left: 8px; }
+  .error { color: #b00; }
+</style>
+</head>
+<body>
+<h1>egdb minimal interface</h1>
+<fieldset>
+  <legend>Settings (kept in this browser)</legend>
+  <label>URL <input id="url"></label>
+  <label>Customer <input id="customer"></label><br>
+  <label>Project ID <input id="projectId"></label>
+  <label>API key <input id="apiKey" type="password"></label>
+</fieldset>
+<div id="fns"></div>
+<script>
+const examples = {
+  valueHistory: { entities: null, keys: null, values: null, users: null, branches: [{ branch: 'master' }], limit: 20, after: null },
+  linkHistory: { sources: null, destinations: null, linkTypes: null, users: null, branches: [{ branch: 'master' }], limit: 20, after: null },
+  values: { entities: ['<entity id>'], keys: null, branches: [{ branch: 'master' }] },
+  links: { sources: ['<entity id>'], linkTypes: null, branches: [{ branch: 'master' }] },
+  find: { branches: [{ branch: 'master' }], filters: { entity_type: ['requirement'] }, users: null, limit: 50, after: null, confirm: true },
+  walk: {
+    root: '<entity id>', branches: [{ branch: 'master' }], typeKey: 'entity_type', depth: 3, width: 50, collapse: [],
+    links: [{ sourceType: 'system', linkType: 'links', destinationType: 'requirement' }],
+  },
+}
+const store = (key, fallback) => localStorage.getItem('egdb-minimal:' + key) ?? fallback
+const keep = (key, value) => localStorage.setItem('egdb-minimal:' + key, value)
+
+const settings = { url: 'https://pr-8211.api.preview.theeng.co', customer: 'demo', projectId: '', apiKey: '' }
+for (const [key, fallback] of Object.entries(settings)) {
+  const input = document.getElementById(key)
+  input.value = store(key, fallback)
+  input.addEventListener('input', () => keep(key, input.value))
+}
+
+for (const [fn, example] of Object.entries(examples)) {
+  const box = document.createElement('div')
+  box.className = 'fn'
+  box.innerHTML = `<h2>${fn}</h2><div class="row"><textarea spellcheck="false"></textarea><pre></pre></div>
+    <button>Run</button> <button class="reset">Reset input</button><span class="meta"></span>
+    <details><summary>Requests sent to the endpoint</summary><pre class="calls"></pre></details>`
+  const [input, output, meta] = [box.querySelector('textarea'), box.querySelector('pre'), box.querySelector('.meta')]
+  input.value = store('input:' + fn, JSON.stringify(example, null, 2))
+  input.addEventListener('input', () => keep('input:' + fn, input.value))
+  box.querySelector('.reset').onclick = () => { input.value = JSON.stringify(example, null, 2); keep('input:' + fn, input.value) }
+  box.querySelector('button').onclick = async () => {
+    output.className = ''
+    output.textContent = 'Running…'
+    meta.textContent = ''
+    try {
+      const args = JSON.parse(input.value)
+      const values = Object.fromEntries(Object.keys(settings).map((k) => [k, document.getElementById(k).value]))
+      const response = await (await fetch('/run', { method: 'POST', body: JSON.stringify({ fn, settings: values, args }) })).json()
+      if (response.error) output.className = 'error'
+      output.textContent = response.error ?? JSON.stringify(response.result, null, 2)
+      meta.textContent = `${response.ms} ms · ${response.calls.length} request(s) to the endpoint`
+      box.querySelector('.calls').textContent = JSON.stringify(response.calls, null, 2)
+    } catch (e) {
+      output.className = 'error'
+      output.textContent = String(e)
+    }
+  }
+  document.getElementById('fns').append(box)
+}
+</script>
+</body>
+</html>
