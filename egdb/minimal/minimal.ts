@@ -15,7 +15,7 @@ export type LinkEvent = {
   source: EntityId
   destination: EntityId
   linkType: string
-  order: number | null
+  order: number | string | null
   user: string
 }
 
@@ -92,7 +92,7 @@ export async function links(
   })
   const latest = new Map<string, LinkEvent>()
   for (const e of events.sort(byBranchThenSeq(query.branches))) latest.set(JSON.stringify([e.source, e.linkType, e.destination]), e)
-  const live = [...latest.values()].filter((e) => e.order !== null).sort((a, b) => a.order! - b.order!)
+  const live = [...latest.values()].filter((e) => e.order !== null).sort((a, b) => (a.order! < b.order! ? -1 : a.order! > b.order! ? 1 : 0))
   const result: Links = {}
   for (const e of live) {
     const [mine, other] = outbound ? [e.source, e.destination] : [e.destination, e.source]
@@ -134,12 +134,13 @@ export type LinkRule = { sourceType: string; linkType: string; destinationType: 
 
 export async function walk(
   source: Source,
-  query: { root: EntityId; branches: Branches; links: LinkRule[]; depth: number; width: number; collapse?: EntityId[] },
+  query: { root: EntityId; branches: Branches; links: LinkRule[]; depth: number; width: number; collapse?: EntityId[]; typeKey?: string },
 ): Promise<{ entities: EntityId[]; types: Record<EntityId, Json>; links: Links }> {
   const types: Record<EntityId, Json> = {}
   const loadTypes = async (ids: EntityId[]) => {
-    const found = await values(source, { entities: ids, keys: ['type'], branches: query.branches })
-    for (const id of ids) types[id] = found[id]?.type ?? null
+    const key = query.typeKey ?? 'type'
+    const found = await values(source, { entities: ids, keys: [key], branches: query.branches })
+    for (const id of ids) types[id] = found[id]?.[key] ?? null
   }
   await loadTypes([query.root])
   const linkTypes = [...new Set(query.links.map((r) => r.linkType))]
