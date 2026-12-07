@@ -7,14 +7,17 @@ import type { RowsOptions } from '../rows.ts'
 const page = readFileSync(new URL('./index.html', import.meta.url))
 const port = Number(process.env.PORT ?? 4517)
 
-type Call = { url: string; body: unknown; status: number; ms: number }
+type Call = { url: string; body: unknown; status: number; ms: number; serverMs: number | null; networkMs: number | null }
 
 // Every request to the remote endpoint is recorded, so the page shows what each function actually asked for.
 const recording = (calls: Call[]): typeof fetch =>
   (async (url: string, init: RequestInit) => {
-    const start = Date.now()
+    const start = performance.now()
     const response = await fetch(url, init)
-    calls.push({ url, body: JSON.parse(String(init.body)), status: response.status, ms: Date.now() - start })
+    const ms = performance.now() - start
+    const reported = await response.clone().json().then((page) => page?.duration_ms, () => undefined)
+    const serverMs = typeof reported === 'number' ? reported : null
+    calls.push({ url, body: JSON.parse(String(init.body)), status: response.status, ms, serverMs, networkMs: serverMs === null ? null : ms - serverMs })
     return response
   }) as typeof fetch
 

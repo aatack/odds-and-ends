@@ -72,8 +72,12 @@ for (const [fn, example] of Object.entries(examples)) {
       const response = await (await fetch('/run', { method: 'POST', body: JSON.stringify({ fn, settings: values, args }) })).json()
       if (response.error) output.className = 'error'
       output.textContent = response.error ?? JSON.stringify(response.result, null, 2)
-      meta.textContent = `${response.ms} ms · ${response.calls.length} request(s) to the endpoint`
-      box.querySelector('.calls').textContent = JSON.stringify(response.calls, null, 2)
+      const sum = (key) => response.calls.reduce((total, c) => total + (c[key] ?? 0), 0)
+      const ms = (n) => `${Math.round(n * 10) / 10} ms`
+      meta.textContent = `${ms(response.ms)} total · ${response.calls.length} request(s) · server ${ms(sum('serverMs'))} · network ${ms(sum('networkMs'))}`
+      box.querySelector('.calls').textContent = response.calls
+        .map((c, i) => `#${i + 1} ${c.status} · round trip ${ms(c.ms)} · server ${c.serverMs === null ? '?' : ms(c.serverMs)} · network ${c.networkMs === null ? '?' : ms(c.networkMs)}\n${JSON.stringify(c.body)}`)
+        .join('\n\n')
     } catch (e) {
       output.className = 'error'
       output.textContent = String(e)
