@@ -3,6 +3,7 @@ export type BranchId = string
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
 
 export type BranchRange = { branch: BranchId; minSeq?: number; maxSeq?: number }
+export type Branches = [BranchRange, ...BranchRange[]]
 export type Cursor = { branch: BranchId; seq: number }
 export type Page<T> = { events: T[]; next: Cursor | null }
 
@@ -23,7 +24,7 @@ export type ValueHistoryQuery = {
   keys: string[] | null
   values: string[] | null
   users: string[] | null
-  branches: BranchRange[] | null
+  branches: Branches
   limit: number
   after?: Cursor | null
 }
@@ -33,7 +34,7 @@ export type LinkHistoryQuery = {
   destinations: EntityId[] | null
   linkTypes: string[] | null
   users: string[] | null
-  branches: BranchRange[] | null
+  branches: Branches
   limit: number
   after?: Cursor | null
 }
@@ -59,7 +60,7 @@ async function readAll<Q extends { limit: number; after?: Cursor | null }, T>(re
   return events
 }
 
-const byBranchThenSeq = (branches: BranchRange[]) => {
+const byBranchThenSeq = (branches: Branches) => {
   const position = new Map(branches.map((b, i) => [b.branch, i]))
   return (a: { branch: BranchId; seq: number }, b: { branch: BranchId; seq: number }) =>
     position.get(a.branch)! - position.get(b.branch)! || a.seq - b.seq
@@ -67,7 +68,7 @@ const byBranchThenSeq = (branches: BranchRange[]) => {
 
 export async function values(
   source: Source,
-  query: { entities: EntityId[] | null; keys: string[] | null; branches: BranchRange[] },
+  query: { entities: EntityId[] | null; keys: string[] | null; branches: Branches },
 ): Promise<Values> {
   const events = await readAll(source.valueHistory, { ...query, values: null, users: null })
   const result: Values = {}
@@ -78,7 +79,7 @@ export async function values(
 
 export async function links(
   source: Source,
-  query: { sources?: EntityId[]; destinations?: EntityId[]; linkTypes: string[] | null; branches: BranchRange[] },
+  query: { sources?: EntityId[]; destinations?: EntityId[]; linkTypes: string[] | null; branches: Branches },
 ): Promise<Links> {
   const outbound = query.sources !== undefined
   if (outbound === (query.destinations !== undefined)) throw new Error('links takes either sources or destinations, not both')
@@ -103,7 +104,7 @@ export async function links(
 export async function find(
   source: Source,
   query: {
-    branches: BranchRange[] | null
+    branches: Branches
     filters: Record<string, Json[]>
     users: string[] | null
     limit: number
@@ -123,7 +124,6 @@ export async function find(
   })
   const candidates = [...new Set(page.events.map((e) => e.entity))]
   if (!query.confirm) return { entities: candidates, next: page.next }
-  if (!query.branches) throw new Error('find needs branches to confirm')
   const current = await values(source, { entities: candidates, keys, branches: query.branches })
   const holds = (id: EntityId) =>
     keys.every((k) => query.filters[k].some((v) => JSON.stringify(v) === JSON.stringify(current[id]?.[k] ?? null)))
@@ -134,7 +134,7 @@ export type LinkRule = { sourceType: string; linkType: string; destinationType: 
 
 export async function walk(
   source: Source,
-  query: { root: EntityId; branches: BranchRange[]; links: LinkRule[]; depth: number; width: number; collapse?: EntityId[] },
+  query: { root: EntityId; branches: Branches; links: LinkRule[]; depth: number; width: number; collapse?: EntityId[] },
 ): Promise<{ entities: EntityId[]; types: Record<EntityId, Json>; links: Links }> {
   const types: Record<EntityId, Json> = {}
   const loadTypes = async (ids: EntityId[]) => {
@@ -146,25 +146,24 @@ export async function walk(
   const allowed = (from: EntityId, linkType: string, to: EntityId) =>
     query.links.some((r) => r.sourceType === types[from] && r.linkType === linkType && r.destinationType === types[to])
   const reached = new Set([query.root])
-  const closed = new Set(query.collapse ?? [])
-  const loaded: Links = {}
+  const seen = new Set(query.collapse ?? [])
+  const permitted: Links = {}
   let frontier = [query.root]
   for (let level = 0; level < query.depth && frontier.length; level++) {
-    for (const id of frontier) closed.add(id)
+    for (const id of frontier) seen.add(id)
     const found = await links(source, { sources: frontier, linkTypes, branches: query.branches })
-    Object.assign(loaded, found)
     const others = Object.values(found).flatMap((byType) => Object.values(byType).flat())
     await loadTypes([...new Set(others)].filter((id) => !(id in types)))
-    const next = new Set<EntityId>()
+    const children: EntityId[] = []
     for (const from of frontier) {
       for (const [linkType, tos] of Object.entries(found[from] ?? {})) {
-        for (const to of tos.filter((to) => allowed(from, linkType, to))) {
-          reached.add(to)
-          if (!closed.has(to)) next.add(to)
-        }
+        const kept = tos.filter((to) => allowed(from, linkType, to))
+        if (kept.length) (permitted[from] ??= {})[linkType] = kept
+        children.push(...kept)
       }
     }
-    frontier = [...next].slice(0, query.width)
+    for (const id of children) reached.add(id)
+    frontier = [...new Set(children)].filter((id) => !seen.has(id)).slice(0, query.width)
   }
-  return { entities: [...reached], types, links: loaded }
+  return { entities: [...reached], types: Object.fromEntries([...reached].map((id) => [id, types[id]])), links: permitted }
 }

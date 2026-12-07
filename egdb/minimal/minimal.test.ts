@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { find, links, values, walk } from './minimal.ts'
-import type { BranchRange, Cursor, LinkEvent, Page, Source, ValueEvent } from './minimal.ts'
+import type { Branches, Cursor, LinkEvent, Page, Source, ValueEvent } from './minimal.ts'
 
 // An in-memory stand-in for the history tables, as the notes describe them.
 function history<T extends { branch: string; seq: number; user: string }>(all: T[], keep: (e: T) => boolean) {
-  return async (q: { users: string[] | null; branches: BranchRange[] | null; limit: number; after?: Cursor | null }): Promise<Page<T>> => {
-    const branches: BranchRange[] = q.branches ?? [...new Set(all.map((e) => e.branch))].sort().map((branch) => ({ branch }))
+  return async (q: { users: string[] | null; branches: Branches; limit: number; after?: Cursor | null }): Promise<Page<T>> => {
+    const branches = q.branches
     const position = (e: { branch: string; seq: number }) => [branches.findIndex((b) => b.branch === e.branch), e.seq]
     const before = (a: number[], b: number[]) => a[0] < b[0] || (a[0] === b[0] && a[1] <= b[1])
     const rows = all
@@ -41,7 +41,7 @@ function source(vs: Omit<ValueEvent, 'user'>[], ls: Omit<LinkEvent, 'user'>[] = 
 let seq = 0
 const set = (entity: string, key: string, value: unknown, branch = 'main') => ({ branch, seq: ++seq, entity, key, value: JSON.stringify(value) })
 const link = (source: string, linkType: string, destination: string, order: number | null, branch = 'main') => ({ branch, seq: ++seq, source, destination, linkType, order })
-const main = [{ branch: 'main' }]
+const main: Branches = [{ branch: 'main' }]
 
 test('values: later branches win, then later seqs; null drops the key', async () => {
   const s = source([set('a', 'name', 'A'), set('a', 'name', 'A2'), set('a', 'gone', 1), set('a', 'gone', null), set('a', 'name', 'B', 'feature'), set('b', 'name', 'X')])
@@ -76,8 +76,8 @@ test('find: candidates are any past match; confirm keeps current ones; pages by 
 
 test('walk: follows matching rules, expands each entity once, keeps collapsed ones unexpanded', async () => {
   const s = source(
-    [set('s', 'type', 'system'), set('s2', 'type', 'system'), set('r', 'type', 'requirement'), set('r2', 'type', 'requirement'), set('c', 'type', 'system'), set('c2', 'type', 'system')],
-    [link('s', 'down', 's2', 1), link('s', 'down', 'r', 2), link('r', 'down', 'r2', 1), link('s2', 'down', 's', 1), link('s', 'down', 'c', 3), link('c', 'down', 'c2', 1)],
+    [set('x', 'type', 'test'), set('s', 'type', 'system'), set('s2', 'type', 'system'), set('r', 'type', 'requirement'), set('r2', 'type', 'requirement'), set('c', 'type', 'system'), set('c2', 'type', 'system')],
+    [link('s', 'down', 's2', 1), link('s', 'down', 'r', 2), link('r', 'down', 'r2', 1), link('s2', 'down', 's', 1), link('s', 'down', 'c', 3), link('c', 'down', 'c2', 1), link('s', 'down', 'x', 4)],
   )
   const rules = [
     { sourceType: 'system', linkType: 'down', destinationType: 'system' },
@@ -86,6 +86,8 @@ test('walk: follows matching rules, expands each entity once, keeps collapsed on
   const got = await walk(s, { root: 's', branches: main, links: rules, depth: 5, width: 10, collapse: ['c'] })
   assert.deepEqual(new Set(got.entities), new Set(['s', 's2', 'r', 'c']))
   assert.equal(got.types.r, 'requirement')
+  assert.ok(!('x' in got.types) && !got.links.s.down.includes('x'), 'nothing reached by an excluded link is returned')
+  assert.deepEqual(got.links.r, undefined, 'r was expanded, but its only link is excluded')
   const narrow = await walk(s, { root: 's', branches: main, links: rules, depth: 1, width: 1 })
   assert.deepEqual(new Set(narrow.entities), new Set(['s', 's2', 'r', 'c']))
   const clipped = await walk(s, { root: 's', branches: main, links: rules, depth: 2, width: 1 })
