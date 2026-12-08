@@ -125,6 +125,8 @@ export function focusText(read: Reader, id: string, opts: FocusOptions = {}): st
     const values = Object.entries(info.params)
     for (const [k, v] of values.slice(offset, offset + limit)) body.push(`${k}: ${(typeof v === 'string' ? v : JSON.stringify(v)).replace(/\n+/g, ' ').slice(0, 300)}`)
     if (offset + limit < values.length) body.push(`... ${values.length - offset - limit} more values (offset ${offset + limit} for them)`)
+    // A script's focus shows its notes beside its source: how it should work, written by a person to write it from.
+    if (info.type === 'script' && rows.length) body.push('notes:', ...(ids ? withIds(rows.slice(0, limit)) : rows.slice(0, limit).map((r) => r.text)))
   }
   // A topic heads it with all its text (a long message is not cut to its pill); anything else with its pill.
   // With `counts`, it says what of its own the view leaves out: a chat's notes, a tree's comments.

@@ -532,6 +532,10 @@ await engine.drop(loose)
   const from = focusText(engine, root, { offset: 6, limit: 4 })!
   assert.match(from, /\.\.\. 6 rows above, left out/)
   assert.match(from, /- \[ \] Do it$/)
+  // A script's focus: its values, then its notes (how it should work).
+  const [scr] = await engine.addItems(null, [{ type: 'script', params: { name: 'Waiter', source: 'return {}', display: 'focus' } }], 'alex')
+  await engine.addItems(scr, [{ type: 'topic', params: { text: 'Wait for a reply' } }], 'alex', 'human', 'notes')
+  assert.match(focusText(engine, scr)!, /source: return \{\}\n(.*\n)?notes:\n- Wait for a reply$/)
   // A pill is its short title, cut with an ellipsis; a card all the text it holds.
   assert.equal(pillText({ ...engine.info(inner)!, summary: 'x'.repeat(80) }), `${'x'.repeat(59)}…`)
   assert.equal(cardText({ ...engine.info(inner)!, params: { text: 'One.\n\nTwo.', open: true } }), '[ ] One.\n\nTwo.')

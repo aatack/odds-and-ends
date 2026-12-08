@@ -572,7 +572,7 @@ function ItemsMain({ mobile }: { mobile: boolean }) {
       {w.error && <div className="error">{w.error}</div>}
       <Unsent />
       {home && w.empty && !inboxEmpty && <p className="muted view-note">Nothing needs you.</p>}
-      <div className={`view-body ${!debug && (shown === 'comments' || shown === 'notes' || shown === 'split' || (shown === 'focus' && (e.type === 'file' || e.type === 'bot' || e.type === 'link' || e.type === 'github_pr'))) ? 'fill' : ''}`}>
+      <div className={`view-body ${!debug && (shown === 'comments' || shown === 'notes' || shown === 'split' || (shown === 'focus' && (e.type === 'file' || e.type === 'bot' || e.type === 'link' || e.type === 'github_pr' || e.type === 'script'))) ? 'fill' : ''}`}>
         {debug ? (
           <DebugView id={e.id} types={w.catalog?.types.map((t) => t.type)} />
         ) : shown === 'assignments' ? (
@@ -623,6 +623,12 @@ function ItemsMain({ mobile }: { mobile: boolean }) {
           <FileFocus key={e.id} info={e} mobile={mobile} />
         ) : e.type === 'link' || e.type === 'github_pr' ? (
           <LinkFocus info={e} />
+        ) : e.type === 'script' ? (
+          // A script: its notes on the left (how it should work, to write it from), its source and details on the right.
+          <div className={`split-view script-focus ${mobile ? 'mobile' : ''}`}>
+            <NotesView key={`notes:${e.id}`} info={e} tasks={w.overview.items} recent={w.recent} bots={everyone(w.overview)} onOpen={openItem} onBack={w.back} mobile={mobile} />
+            <ItemInfoView detail={d} catalog={w.catalog} act={w.act} onOpen={openItem} />
+          </div>
         ) : e.type === 'bot' ? (
           <BotView key={e.id} bot={w.overview.bots.find((b) => b.id === e.id) ?? null} act={w.act} mobile={mobile} />
         ) : (
