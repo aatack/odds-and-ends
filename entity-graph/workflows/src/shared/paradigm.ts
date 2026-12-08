@@ -246,7 +246,8 @@ ${say(
   `Paste a Slack message's link into an empty chat input, or write it in a note, and it is pulled in as a **slack_message**, shown as Slack shows it, with its thread. A **slack_channel** is a channel over a stretch of time. Channels you follow show on your [Inbox](#items).`,
   `A Slack link in a person's note becomes a **slack_message** item by itself; add one with add_items (its link, or channel and ts), or a **slack_channel** (a channel from a time).
 - Reading: slack_workspaces, slack_channels, slack_message, slack_messages, slack_messages_around, slack_channel_history, slack_thread, slack_replies, slack_search.
-- A message's files (screenshots, GIFs, logs): slack_files downloads them and says where, to open with Read (needs files:read).`,
+- A message's files (screenshots, GIFs, logs): slack_files downloads them and says where, to open with Read (needs files:read).
+- Writing: slack_post posts to a channel of the operator's own organisation, only when a person asked; a channel shared with another organisation, a DM or a group DM is refused, and every message starts with [Bot] (needs chat:write).`,
 )}`,
     },
     {

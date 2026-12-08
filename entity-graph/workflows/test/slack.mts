@@ -50,7 +50,17 @@ const fakeFetch = (async (url: string, init: { headers: Record<string, string>; 
     return ok({ messages: within.reverse().slice(0, Number(body.limit ?? 100)) })
   }
   if (method === 'users.info') return ok({ user: { name: String(body.user).toLowerCase(), profile: { display_name: PEOPLE[String(body.user)] } } })
-  if (method === 'conversations.info') return ok({ channel: { id: body.channel, name: body.channel === 'C9' ? 'eng' : 'general' } })
+  if (method === 'conversations.info')
+    return ok({
+      channel:
+        body.channel === 'C7'
+          ? { id: 'C7', name: 'ext-partner', is_ext_shared: true }
+          : body.channel === 'C8'
+            ? { id: 'C8', name: 'invited', is_ext_shared: false, is_pending_ext_shared: true }
+            : body.channel === 'D1'
+              ? { id: 'D1', is_im: true, user: 'USAM' }
+              : { id: body.channel, name: body.channel === 'C9' ? 'eng' : 'general', is_ext_shared: false },
+    })
   if (method === 'users.conversations') return ok({ channels: [{ id: 'C1', name: 'general' }, { id: 'C9', name: 'eng' }] })
   if (method === 'search.messages')
     return ok({ messages: { matches: eng.map((m) => ({ ...m, channel: { id: 'C9', name: 'eng' } })), paging: { pages: 1 } } })
@@ -131,9 +141,20 @@ assert.equal(convos[0].link, 'https://acme.slack.com/archives/C9')
 await engine.setInferredType(convos[0].link)
 assert.equal(engine.info(convos[0].link)!.type, 'slack_channel')
 
-// Slack is read only: no tool posts, and the client calls nothing that writes.
-assert.ok(!engine.actions.some((x) => x.name.startsWith('slack_') && x.unsafe), 'no Slack write tools')
+// Slack's one write is slack_post (unsafe): to internal channels only, every message marked [Bot].
+assert.deepEqual(engine.actions.filter((x) => x.name.startsWith('slack_') && x.unsafe).map((x) => x.name), ['slack_post'])
 await assert.rejects(slackCall(engine, undefined, 'chat.postMessage', { channel: 'C9', text: 'x' }), /read only/)
+await assert.rejects(slackCall(engine, undefined, 'chat.delete', { channel: 'C9', ts: '1' }, true), /read only/)
+const posts = () => slackCalls.filter((c) => c.method === 'chat.postMessage')
+const posted = (await engine.callAction('slack_post', { channel: '#eng', text: 'Deployed *v2*' }, ctx)) as { channel: string; ts: string; link: string }
+assert.deepEqual(posts().map((c) => [c.body.channel, c.body.text]), [['C9', '[Bot] Deployed *v2*']])
+assert.equal(posted.link, 'https://acme.slack.com/archives/C9/p1001')
+await engine.callAction('slack_post', { channel: 'C9', text: 'and in the thread', thread_ts: '1700000100.000200' }, ctx)
+assert.equal(posts()[1].body.thread_ts, '1700000100.000200')
+await assert.rejects(engine.callAction('slack_post', { channel: 'C7', text: 'hi' }, ctx), /another organisation/)
+await assert.rejects(engine.callAction('slack_post', { channel: 'C8', text: 'hi' }, ctx), /another organisation/)
+await assert.rejects(engine.callAction('slack_post', { channel: 'D1', text: 'hi' }, ctx), /DM/)
+assert.equal(posts().length, 2, 'nothing posted to a shared channel or a DM')
 
 // A dropped network is tried again; if it stays down, the error says why.
 offline = 1

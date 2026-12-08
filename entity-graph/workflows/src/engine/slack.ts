@@ -32,20 +32,25 @@ export function slackWorkspace(engine: Engine, which: unknown): SlackWorkspace {
   return found
 }
 
-/** Calls one Slack Web API method, failing with Slack's own error. */
-/** The only Slack methods the app calls: reads (and the files of a message, downloaded by slack_files). Slack is read only here: nothing posts, edits or reacts, whoever asks. */
+/** The Slack methods the app reads with (and the files of a message, downloaded by slack_files). */
 const READS = new Set(['auth.test', 'conversations.history', 'conversations.info', 'conversations.replies', 'search.messages', 'users.conversations', 'users.info'])
+/** The one Slack method that writes: slack_post's, to an internal channel only, marked [Bot]. Nothing edits, deletes or reacts. */
+const WRITES = new Set(['chat.postMessage'])
 
-export async function slackCall(engine: Engine, which: unknown, method: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
-  if (!READS.has(method)) throw new Error(`Slack is read only here: ${method} is not called.`)
+/** Calls one Slack Web API method, failing with Slack's own error. Only READS, and WRITES through slack_post. */
+export async function slackCall(engine: Engine, which: unknown, method: string, args: Record<string, unknown>, write = false): Promise<Record<string, unknown>> {
+  if (!READS.has(method) && !(write && WRITES.has(method))) throw new Error(`Slack is read only here, but for slack_post: ${method} is not called.`)
   const w = slackWorkspace(engine, which)
   const query = new URLSearchParams(Object.entries(args).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)] as [string, string]))
-  const url = `https://slack.com/api/${method}?${query}`
+  const url = write ? `https://slack.com/api/${method}` : `https://slack.com/api/${method}?${query}`
+  const init: RequestInit = write
+    ? { method: 'POST', headers: { Authorization: `Bearer ${w.token}`, 'Content-Type': 'application/json; charset=utf-8' }, body: JSON.stringify(args) }
+    : { method: 'GET', headers: { Authorization: `Bearer ${w.token}` } }
   // A dropped connection or a failed DNS lookup, or Slack's rate limit, is tried again a few times before it fails.
   for (let attempt = 1; ; attempt++) {
     let res: Response
     try {
-      res = await engine.fetch(url, { method: 'GET', headers: { Authorization: `Bearer ${w.token}` } })
+      res = await engine.fetch(url, init)
     } catch (e) {
       if (attempt < ATTEMPTS) {
         await pause(attempt * 500)
@@ -53,7 +58,8 @@ export async function slackCall(engine: Engine, which: unknown, method: string, 
       }
       throw new Error(`Slack ${method}: couldn't reach Slack (${networkCause(e)}). Check the connection and try again.`)
     }
-    if (res.status === 429 && attempt < ATTEMPTS) {
+    // A write is not sent twice: Slack may have posted it before the limit answered.
+    if (res.status === 429 && attempt < ATTEMPTS && !write) {
       await pause(Math.min(Number(res.headers?.get?.('retry-after') ?? 1) || 1, 10) * 1000)
       continue
     }
@@ -223,6 +229,20 @@ async function channelName(engine: Engine, w: SlackWorkspace, id: string): Promi
   } catch {
     return id
   }
+}
+
+/**
+ * Refuses a channel anyone outside the operator's organisation is in, or may be: one shared with another organisation
+ * (Slack Connect, or invited to be), a DM or a group DM. Read fresh from Slack, not the cache, as a channel may be
+ * shared at any time; what Slack doesn't say is refused.
+ */
+async function internalOnly(engine: Engine, w: SlackWorkspace, id: string): Promise<void> {
+  const c = (await slackCall(engine, w.id, 'conversations.info', { channel: id })).channel as Record<string, unknown> | undefined
+  if (c?.is_im || c?.is_mpim) throw new Error(`${id} is a DM or group DM: slack_post posts only to channels.`)
+  if (!c || typeof c.is_ext_shared !== 'boolean') throw new Error(`Slack didn't say whether ${id} is shared with another organisation, so nothing is posted.`)
+  const name = `#${c.name ?? id}`
+  if (c.is_ext_shared || c.is_pending_ext_shared || (Array.isArray(c.pending_shared) && c.pending_shared.length))
+    throw new Error(`${name} is shared with people from another organisation: slack_post posts only to internal channels.`)
 }
 
 const permalink = (w: SlackWorkspace, channel: string, m: Raw) =>
@@ -605,6 +625,27 @@ export const slackActions: Action[] = [
         limit: Number(a.limit),
       })
       return render(engine, w, String(a.channel), raw)
+    },
+  },
+  {
+    name: 'slack_post',
+    unsafe: true,
+    description:
+      'Posts a message, as the operator, to a channel of their own organisation: never one shared with another (Slack Connect), nor a DM or group DM. ' +
+      'Every message starts with [Bot]. Only when a person has asked for it. Needs chat:write.',
+    input: {
+      workspace,
+      channel: z.string().describe('The channel: its id (C0123) or #name.'),
+      text: z.string().min(1).describe('What to say, in Slack mrkdwn. [Bot] is put before it.'),
+      thread_ts: z.string().optional().describe("To reply in a thread: its first message's ts."),
+    },
+    run: async (a, { engine }) => {
+      const w = slackWorkspace(engine, a.workspace)
+      const id = await channelId(engine, w, String(a.channel))
+      await internalOnly(engine, w, id)
+      const r = await slackCall(engine, w.id, 'chat.postMessage', { channel: id, text: `[Bot] ${String(a.text)}`, thread_ts: a.thread_ts || undefined }, true)
+      const ts = String(r.ts)
+      return { channel: id, ts, link: permalink(w, id, { ts, thread_ts: a.thread_ts ? String(a.thread_ts) : undefined } as Raw) }
     },
   },
   {
