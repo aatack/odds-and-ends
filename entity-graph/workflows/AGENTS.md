@@ -437,7 +437,7 @@ merging, sending, deploying and deleting, in any integration.
   unsafe tools. There are no approvals any more: an older build's `approval` items are left out on load.
 - Slack (`slack.ts`) is the app's one integration with tools: its reads are safe (through a cache in the backend's
   memory: names a day, channels an hour, messages five minutes). Its one write is `slack_post` (unsafe; aatack, Dec 2026):
-  `chat.postMessage` to an internal channel only, every message starting `[Bot] `. `internalOnly` reads the channel fresh
+  `chat.postMessage` to an internal channel only, every message starting `🤖 `. `internalOnly` reads the channel fresh
   and refuses a Slack Connect channel (shared, or invited to be), a DM, a group DM, or one Slack doesn't say of; `slackCall`
   calls `READS`, and `WRITES` only when asked to write, and never tries a write twice. A Slack message's link
   in a comment (or pasted alone) is pulled in as a `slack_message`, whose card reads the message as it is shown.

@@ -141,13 +141,13 @@ assert.equal(convos[0].link, 'https://acme.slack.com/archives/C9')
 await engine.setInferredType(convos[0].link)
 assert.equal(engine.info(convos[0].link)!.type, 'slack_channel')
 
-// Slack's one write is slack_post (unsafe): to internal channels only, every message marked [Bot].
+// Slack's one write is slack_post (unsafe): to internal channels only, every message marked 🤖.
 assert.deepEqual(engine.actions.filter((x) => x.name.startsWith('slack_') && x.unsafe).map((x) => x.name), ['slack_post'])
 await assert.rejects(slackCall(engine, undefined, 'chat.postMessage', { channel: 'C9', text: 'x' }), /read only/)
 await assert.rejects(slackCall(engine, undefined, 'chat.delete', { channel: 'C9', ts: '1' }, true), /read only/)
 const posts = () => slackCalls.filter((c) => c.method === 'chat.postMessage')
 const posted = (await engine.callAction('slack_post', { channel: '#eng', text: 'Deployed *v2*' }, ctx)) as { channel: string; ts: string; link: string }
-assert.deepEqual(posts().map((c) => [c.body.channel, c.body.text]), [['C9', '[Bot] Deployed *v2*']])
+assert.deepEqual(posts().map((c) => [c.body.channel, c.body.text]), [['C9', '🤖 Deployed *v2*']])
 assert.equal(posted.link, 'https://acme.slack.com/archives/C9/p1001')
 await engine.callAction('slack_post', { channel: 'C9', text: 'and in the thread', thread_ts: '1700000100.000200' }, ctx)
 assert.equal(posts()[1].body.thread_ts, '1700000100.000200')

@@ -34,7 +34,7 @@ export function slackWorkspace(engine: Engine, which: unknown): SlackWorkspace {
 
 /** The Slack methods the app reads with (and the files of a message, downloaded by slack_files). */
 const READS = new Set(['auth.test', 'conversations.history', 'conversations.info', 'conversations.replies', 'search.messages', 'users.conversations', 'users.info'])
-/** The one Slack method that writes: slack_post's, to an internal channel only, marked [Bot]. Nothing edits, deletes or reacts. */
+/** The one Slack method that writes: slack_post's, to an internal channel only, marked 🤖. Nothing edits, deletes or reacts. */
 const WRITES = new Set(['chat.postMessage'])
 
 /** Calls one Slack Web API method, failing with Slack's own error. Only READS, and WRITES through slack_post. */
@@ -632,18 +632,18 @@ export const slackActions: Action[] = [
     unsafe: true,
     description:
       'Posts a message, as the operator, to a channel of their own organisation: never one shared with another (Slack Connect), nor a DM or group DM. ' +
-      'Every message starts with [Bot]. Only when a person has asked for it. Needs chat:write.',
+      'Every message starts with 🤖. Only when a person has asked for it. Needs chat:write.',
     input: {
       workspace,
       channel: z.string().describe('The channel: its id (C0123) or #name.'),
-      text: z.string().min(1).describe('What to say, in Slack mrkdwn. [Bot] is put before it.'),
+      text: z.string().min(1).describe('What to say, in Slack mrkdwn. 🤖 is put before it.'),
       thread_ts: z.string().optional().describe("To reply in a thread: its first message's ts."),
     },
     run: async (a, { engine }) => {
       const w = slackWorkspace(engine, a.workspace)
       const id = await channelId(engine, w, String(a.channel))
       await internalOnly(engine, w, id)
-      const r = await slackCall(engine, w.id, 'chat.postMessage', { channel: id, text: `[Bot] ${String(a.text)}`, thread_ts: a.thread_ts || undefined }, true)
+      const r = await slackCall(engine, w.id, 'chat.postMessage', { channel: id, text: `🤖 ${String(a.text)}`, thread_ts: a.thread_ts || undefined }, true)
       const ts = String(r.ts)
       return { channel: id, ts, link: permalink(w, id, { ts, thread_ts: a.thread_ts ? String(a.thread_ts) : undefined } as Raw) }
     },
