@@ -74,7 +74,7 @@ for (const [fn, example] of Object.entries(examples)) {
       output.textContent = response.error ?? JSON.stringify(response.result, null, 2)
       const sum = (key) => response.calls.reduce((total, c) => total + (c[key] ?? 0), 0)
       const ms = (n) => `${Math.round(n * 10) / 10} ms`
-      meta.textContent = `${ms(response.ms)} total · ${response.calls.length} request(s) · server ${ms(sum('serverMs'))} · network ${ms(sum('networkMs'))}`
+      meta.textContent = `processing ${response.processingMs === null ? '?' : ms(response.processingMs)} (server ${ms(sum('serverMs'))} + local ${response.processingMs === null ? '?' : ms(response.processingMs - sum('serverMs'))}) · network ${ms(sum('networkMs'))} · ${ms(response.ms)} total · ${response.calls.length} request(s)`
       box.querySelector('.calls').textContent = response.calls
         .map((c, i) => `#${i + 1} ${c.status} · round trip ${ms(c.ms)} · server ${c.serverMs === null ? '?' : ms(c.serverMs)} · network ${c.networkMs === null ? '?' : ms(c.networkMs)}\n${JSON.stringify(c.body)}`)
         .join('\n\n')
