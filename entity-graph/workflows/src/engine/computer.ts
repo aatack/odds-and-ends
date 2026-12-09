@@ -106,7 +106,9 @@ export function e2bProvider(engine: Engine): ComputerProvider {
   return {
     async start({ template }) {
       const { Sandbox } = await sdk()
-      const opts = { apiKey: apiKey(), timeoutMs: TIMEOUT_MS, resolution: SCREEN }
+      // Public traffic, so the view's frame can open the stream: a frame can't send E2B's traffic token header. The
+      // stream itself still asks for its password, which is in the URL only the app has.
+      const opts = { apiKey: apiKey(), timeoutMs: TIMEOUT_MS, resolution: SCREEN, network: { allowPublicTraffic: true } }
       const d = template ? await Sandbox.create(template, opts) : await Sandbox.create(opts)
       open.set(d.sandboxId, d)
       return { id: d.sandboxId, streamUrl: await startStream(d) }
