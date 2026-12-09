@@ -739,7 +739,7 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
   (`serial`).
 - **egdb is the history.** Every write is an egdb event, with its author and time, and egdb keeps every value an
   entity had and every state a link had. So the app keeps no trace, runs or transcripts of its own:
-  - An item's values are its params (`open` is only a checkbox in notes, on any type: see the top-level rule), and a script's `state`. An older build's `resolved` is dropped as it is read
+  - An item's values are its params (`open` is only a checkbox in notes, on any type: see the top-level rule). A script keeps no `state` of its own: what it remembers about an item it sets on that item (an older build's `state` on a script is ignored, and returning one fails). An older build's `resolved` is dropped as it is read
     (`legacyValues`). Who
     made it and when is egdb's event for its `type`; who has it, its `assignees` links; who owns it, its `owns` link.
   - A bot keeps only its `session_id` and `handoff` as values. Its last run (`{ id, startedAt, endedAt, items, costUsd,

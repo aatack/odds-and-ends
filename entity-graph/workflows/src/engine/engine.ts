@@ -1629,13 +1629,13 @@ export class Engine extends EventEmitter {
       // Pressed on an item, it runs on that; else on the topic it is due on (pressed: the first it holds), marked as seen.
       const topic = given.item ?? (due && (pressed || due.at <= woke) ? due.item : pressed ? (this.assignedTo(id)[0] ?? null) : null)
       if (topic && !given.item) this.setMark(id, topic, this.markNow(woke))
-      const { source, last_wake: _w, last_seen: _s, ...own } = row.params
+      // An older script's `state` is not passed on: a script keeps what it remembers on the item it is about.
+      const { source, last_wake: _w, last_seen: _s, state: _st, ...own } = row.params
       const context = {
         ...own,
         id,
         name: own.name ?? own.description ?? null,
         runs: this.ran(id).runs,
-        state: this.cached().get(id)?.values?.state ?? null,
         topics: topic ? [{ id: topic, title: this.get(topic)?.title ?? topic }] : [],
         now: new Date(woke).toISOString(),
         trigger: pressed ? 'press' : 'wake',
@@ -1646,8 +1646,10 @@ export class Engine extends EventEmitter {
           item: this.scriptItem(topic),
           focus: this.scriptItem(given.focus),
         })
+        if (ran.value && typeof ran.value === 'object' && 'state' in ran.value)
+          throw new Error('It returned state, which scripts no longer keep: set_value what it must remember on the item it is about (item.id), under a key named for the script.')
         const parsed = scriptResult.safeParse(ran.value)
-        if (!parsed.success) throw new Error(`It returned ${JSON.stringify(ran.value)?.slice(0, 200)}, not { messages?, assign?, state? }.`)
+        if (!parsed.success) throw new Error(`It returned ${JSON.stringify(ran.value)?.slice(0, 200)}, not { messages?, assign? }.`)
         const r = parsed.data ?? {}
         for (const m of r.messages ?? []) await this.addItems(m.item ?? row.parentId ?? id, [{ type: 'topic', params: { text: m.text } }], 'script', author)
         for (const a of r.assign ?? []) {
@@ -1656,7 +1658,6 @@ export class Engine extends EventEmitter {
           for (const x of to) if (!now.includes(x)) await this.assign(a.item, x, true, 'script')
           for (const x of now) if (!to.has(x)) await this.assign(a.item, x, false, 'script')
         }
-        if ('state' in r) this.db.put([{ set: { entity: id, key: 'state', value: (r.state ?? null) as Value } }], 'system', this.now())
       } catch (e) {
         error = (e as Error).message
       }

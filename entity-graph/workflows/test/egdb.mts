@@ -62,8 +62,6 @@ const file = join(dir, 'round-trip.egdb')
   await engine.send(bot, 'note', 'hello, bot')
   await engine.send(id, 'note', 'see https://example.com/a?b=1#c')
   await engine.addItems(id, [{ type: 'script', params: { source: 'return null' } }])
-  const [stateful] = await engine.addItems(id, [{ type: 'script', params: { source: 'return { state: 41 }' } }])
-  await engine.runNow(stateful, 'alex')
   const run = engine.startRun(bot, [id])
   await engine.endRun(run, { exitCode: 0, structured: { updates: [{ item: id, message: 'Hi.', assign: ['alex'] }] }, costUsd: 0.5 })
   // A fresh session's recap: what was given to it, and what it did, each named beside its id.
@@ -122,7 +120,6 @@ const file = join(dir, 'round-trip.egdb')
   assert.deepEqual(after.detail.children.map((e) => [e.id, e.type, e.params, e.data, e.owner, e.createdBy]),
     before.detail.children.map((e) => [e.id, e.type, e.params, e.data, e.owner, e.createdBy]))
   assert.ok(after.detail.children.filter((e) => (e.owner || e.assignees?.length) && e.type !== 'topic' && e.type !== 'script').every((e) => e.nextCheckAt === clock))
-  assert.equal(again.sink.view().get(after.detail.children.filter((e) => e.type === 'script').at(-1)!.id)!.values!.state, 41)
   assert.equal(after.detail.children.find((e) => e.id === hi)!.params.colour, 'blue')
   assert.deepEqual([engine2.info('https://example.com/a?b=1#c')!.type, engine2.info('https://example.com/a?b=1#c')!.parentId], ['link', null], 'an item whose id is a URL reads back, in no task')
   // The edit log: what was done, by whom and when, the newest first.

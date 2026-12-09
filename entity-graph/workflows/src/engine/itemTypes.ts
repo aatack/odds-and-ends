@@ -60,7 +60,6 @@ export const scriptResult = z
   .object({
     messages: z.array(z.object({ item: z.string().optional(), text: z.string() })).optional(),
     assign: z.array(z.object({ item: z.string(), to: z.array(z.string()) })).optional(),
-    state: z.unknown().optional(),
   })
   .nullable()
 
@@ -72,9 +71,12 @@ export const SCRIPT_DOC =
   'item on screen when a person ran it (else null); each is { id, type, title, values, owner, assignees, parentId }, or null. ' +
   'Also in scope: mentions(topicId, who = itself), the notes in a topic that mention it, newest first, each with text (what ' +
   'follows the mention); refs(itemId, type?), the items in an item; and context, as older scripts had it (the script\'s id, name, ' +
-  'values, state, runs, topics, now and trigger).\n' +
-  '- It returns (all optional): { messages: [{ item, text }] (item: where it sits, if left out), assign: [{ item, to: [who] }], ' +
-  'state (kept for its next run: context.state) }. A run that throws says so where it sits; it runs again regardless.\n' +
+  'values, runs, topics, now and trigger).\n' +
+  '- It returns (all optional): { messages: [{ item, text }] (item: where it sits, if left out), assign: [{ item, to: [who] }] }. ' +
+  'A run that throws says so where it sits; it runs again regardless.\n' +
+  '- It keeps nothing of its own between runs: what it must remember about an item (when to wake it, who gave it, what it last ' +
+  'saw) it sets on that item, with tools.set_value({ item_id: item.id, key, value }) under a key named for the script (a snooze\'s ' +
+  '`sleepUntil`), reads back from item.values next run, and clears (value: null) when done. It does not return state.\n' +
   '- Who runs it, and on what: every minute, the app walks from the person signed in along owns links, through bots they own (and ' +
   'bots those own, and so on), to the scripts there; each is run on the first item assigned to it (the longest held first) that it ' +
   'has not run on in its last cycle_minutes (30), or that was assigned to it again or changed by someone else since. The app keeps what each has run on: a ' +

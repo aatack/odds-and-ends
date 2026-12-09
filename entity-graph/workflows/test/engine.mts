@@ -229,7 +229,8 @@ behaviours.push(async ({ prompt, sessionId, resume, call }) => {
   assert.match(prompt, /\[topic: Answer the PR\]/)
   assert.doesNotMatch(prompt, /Reply to the PR, please/, 'what the session has seen is not sent again')
   // It makes a script that checks CI, and hands it the task: the script hands it back when CI passes.
-  const { ids } = JSON.parse(await call('add_items', { items: [{ type: 'script', params: { name: 'CI', cycle_minutes: 1 / 60, source: `if (!context.state) return { state: 1 }
+  const { ids } = JSON.parse(await call('add_items', { items: [{ type: 'script', params: { name: 'CI', cycle_minutes: 1 / 60, source: `if (!item.values.ci_checked) { await tools.set_value({ item_id: item.id, key: 'ci_checked', value: true }); return null }
+await tools.set_value({ item_id: item.id, key: 'ci_checked', value: null })
 return { messages: [{ item: context.topics[0].id, text: 'CI passed' }], assign: [{ item: context.topics[0].id, to: ['Threepio'] }] }` } }] }))
   return out({ item: id, assign: [ids[0]] })
 })
@@ -599,9 +600,12 @@ await engine.drop(loose)
   await engine.runNow(loose, engine.me(), { item: t, focus: t })
   assert.equal(said().at(-1), `ran on Script target, focus ${t}`)
   // A script from before, declaring its own item, still runs.
-  const [old] = await engine.addItems(null, [{ type: 'script', params: { source: 'const item = 1; return { state: item }' } }])
+  const [old] = await engine.addItems(null, [{ type: 'script', params: { source: 'const item = 1; return null' } }])
   await engine.runNow(old)
-  for (const id of [mine, loose, old]) await engine.cancel(id)
+  // A script keeps nothing of its own: returning state fails, saying where to keep it instead.
+  const [stateful] = await engine.addItems(null, [{ type: 'script', params: { source: 'return { state: 1 }' } }])
+  await assert.rejects(engine.runNow(stateful), /on the item it is about/)
+  for (const id of [mine, loose, old, stateful]) await engine.cancel(id)
   await engine.drop(t)
 }
 
@@ -709,10 +713,11 @@ await engine.drop(loose)
 // new one only once nobody owns or has the last.
 {
   const host = (await engine.create('Timer host'))!
-  const source = `const last = context.state?.last && (await tools.get_item({ item_id: context.state.last })).item
+  const source = `const last = item.values.weekly_review && (await tools.get_item({ item_id: item.values.weekly_review })).item
 if (last && (last.owner || last.assignees.length)) return null
 const { ids } = await tools.add_items({ items: [{ type: 'task', params: { title: 'Weekly review', assignees: ['human'] } }] })
-return { state: { last: ids[0] } }`
+await tools.set_value({ item_id: item.id, key: 'weekly_review', value: ids[0] })
+return null`
   const [timer] = await engine.addItems(host, [{ type: 'script', params: { description: 'Weekly', cycle_minutes: 10080, source } }])
   await engine.assign(host, timer, true)
   // Given the topic, it runs once, after its debounce; then every cycle.
@@ -914,7 +919,7 @@ await settle()
 assert.match(String(last(bad, 'topic').params.text), /The bot's output was not usable/)
 await engine.drop(bad)
 
-// ---- 7. Scripts: bots without a model. Given topics, they run on one at a time (state kept), say things, hand topics on;
+// ---- 7. Scripts: bots without a model. Given topics, they run on one at a time, say things, hand topics on;
 // they never end on their own ----
 {
   const a = (await engine.create('Watched A'))!
@@ -922,9 +927,9 @@ await engine.drop(bad)
   const [watch] = await engine.addItems(null, [{ type: 'script', params: { name: 'Watcher', cycle_minutes: 1, source: `
     const items = await tools.list_items({})
     console.log('run', context.runs, 'items', items.length)
-    const n = (context.state ?? 0) + 1
-    if (n < 3) return { state: n, messages: context.topics.map((t) => ({ item: t.id, text: 'Still waiting on ' + t.title })) }
-    return { state: n, assign: context.topics.map((t) => ({ item: t.id, to: ['human'] })), done: true }` } }])
+    const n = context.runs + 1
+    if (n < 3) return { messages: context.topics.map((t) => ({ item: t.id, text: 'Still waiting on ' + t.title })) }
+    return { assign: context.topics.map((t) => ({ item: t.id, to: ['human'] })), done: true }` } }])
   await engine.assign(a, watch, true)
   await engine.assign(b, watch, true)
   // Given in the same millisecond: egdb's order says which came first, once it has them.
