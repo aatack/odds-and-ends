@@ -153,8 +153,14 @@ export function e2bProvider(engine: Engine): ComputerProvider {
         } else if ('scroll' in a) {
           await d.moveMouse(a.scroll[0], a.scroll[1])
           if (a.dy) await d.scroll(a.dy > 0 ? 'down' : 'up', Math.abs(a.dy))
-        } else if ('type' in a) await d.write(a.type)
-        else if ('key' in a) await d.press(a.key.includes('+') ? a.key.split('+').map((k) => k.trim()) : a.key)
+        } else if ('type' in a) {
+          // xdotool type drops newlines: each line is typed, with Return between.
+          const lines = a.type.split(/\r?\n/)
+          for (const [i, line] of lines.entries()) {
+            if (i) await xkey(d, 'Return')
+            if (line) await d.write(line)
+          }
+        } else if ('key' in a) await xkey(d, a.key.split('+').map(keysym).join('+'))
         else if ('wait' in a) await d.wait(a.wait)
       }),
     run: (id, command) =>
@@ -172,6 +178,27 @@ export function e2bProvider(engine: Engine): ComputerProvider {
     readFile: (id, path) => on(id, (d) => d.files.read(path)),
     writeFile: (id, path, text) => on(id, async (d) => void (await d.files.write(path, text))),
   }
+}
+
+/** A key's X keysym: common names, any case (E2B's own mapping lowercases the rest, so "Return" became "return", which X has no key for). */
+const KEYSYMS: Record<string, string> = {
+  ctrl: 'Control_L', control: 'Control_L', alt: 'Alt_L', shift: 'Shift_L', super: 'Super_L', meta: 'Meta_L', cmd: 'Super_L', win: 'Super_L',
+  enter: 'Return', return: 'Return', esc: 'Escape', escape: 'Escape', tab: 'Tab', space: 'space', backspace: 'BackSpace',
+  delete: 'Delete', del: 'Delete', insert: 'Insert', home: 'Home', end: 'End', pageup: 'Page_Up', page_up: 'Page_Up',
+  pagedown: 'Page_Down', page_down: 'Page_Down', up: 'Up', down: 'Down', left: 'Left', right: 'Right', menu: 'Menu',
+}
+export const keysym = (k: string): string => {
+  const t = k.trim()
+  const f = /^f(\d{1,2})$/i.exec(t)
+  return KEYSYMS[t.toLowerCase()] ?? (f ? `F${f[1]}` : t)
+}
+
+/** Presses keys with xdotool; a key X has no name for fails, rather than being ignored as xdotool does. */
+async function xkey(d: { commands: { run: (cmd: string) => Promise<{ stderr: string }> } }, keys: string): Promise<void> {
+  if (!/^[\w+]+$/.test(keys)) throw new Error(`Not a key: ${keys}.`)
+  const r = await d.commands.run(`xdotool key -- ${keys}`)
+  const bad = /No such key name '([^']*)'/.exec(r.stderr)
+  if (bad) throw new Error(`No such key: ${bad[1]}. Use a name like enter, tab, esc, ctrl+s, or an X keysym.`)
 }
 
 /** The PNG with a red dot (ringed in white, to show on red) at each point. */
