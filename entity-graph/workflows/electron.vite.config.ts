@@ -5,11 +5,12 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
 // egdb's client is used from its source, so a pull needs no rebuild of it, and is bundled: it is ESM only.
+// E2B's SDK is bundled too: its CommonJS build requires chalk 5, which is ESM only, and the backend's Node can't require that.
 const egdbClient = fileURLToPath(new URL('../../egdb/client/src/index.ts', import.meta.url))
 
 export default defineConfig({
   main: {
-    plugins: [externalizeDepsPlugin({ exclude: ['egdb-client'] })],
+    plugins: [externalizeDepsPlugin({ exclude: ['egdb-client', '@e2b/desktop', 'e2b'] })],
     resolve: { alias: [{ find: /^egdb-client$/, replacement: egdbClient }] },
     // The app, and the backend it starts (or that runs on its own: `npm run backend`).
     build: { rollupOptions: { input: { index: 'src/main/index.ts', backend: 'src/backend/index.ts' } } },
