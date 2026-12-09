@@ -541,8 +541,8 @@ one calendar: no colleagues' free/busy.
 Computers (`computer.ts`) are E2B Desktop sandboxes, by an API key (`e2b_api_key`, a secret), behind a
 `ComputerProvider` (tests hand in their own: `EngineOptions.computers`). The bot is the model: the app gives only the
 computer. A `computer` item's id is the sandbox's, made by `computer_start` with its `stream_url` and nothing else (no
-topic, no UI). Its state (running, paused, stopped) is read from E2B, never stored; every computer stops itself
-`TIMEOUT_MS` (30 minutes) after it starts or resumes, fixed. Its screen is 1280×800, so coordinates are never scaled.
+topic, no UI). Its state (running, paused, stopped) is read from E2B, never stored; every computer pauses itself
+`TIMEOUT_MS` (30 minutes) after it starts or resumes, fixed, and E2B keeps it paused `PAUSED_KEPT_MS` (7 days). Its screen is 1280×800, so coordinates are never scaled.
 An action answering `{ image: { data, mimeType }, … }` (`isImageAnswer`) goes over MCP as an image, the rest as text. Its live
 screen is a webview in the main process's in-memory `computers` session, which adds the stream's headers (E2B's traffic
 token) to each request to `<port>-<id>.<domain>`: asked of E2B (`computerHeaders`) each time the view opens, held in

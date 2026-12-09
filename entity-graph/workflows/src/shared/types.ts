@@ -517,7 +517,7 @@ export interface WorkflowsAPI {
   /** Every Slack conversation the person is in (channels, private channels, group DMs, DMs), for the Assignments page; empty with no Slack. */
   slackConversations: () => Promise<{ workspace: string; id: string; kind: 'channel' | 'private' | 'group' | 'dm'; label: string; link: string }[]>
   /**
-   * A computer item's state, read from its provider: running (and when it stops itself, ms), paused or stopped. With
+   * A computer item's state, read from its provider: running (and when it pauses itself, ms), paused or stopped. With
    * `act`, pauses, resumes or stops it first.
    */
   computer: (itemId: string, act?: 'pause' | 'resume' | 'stop') => Promise<{ state: 'running' | 'paused' | 'stopped'; endsAt: number | null }>

@@ -204,7 +204,7 @@ export const computer: ItemType = {
   description:
     'A computer: a desktop in the cloud that a bot drives by screenshot, mouse and keyboard (the computer_ tools). Made by ' +
     'computer_start, whose answer is its id: the provider\'s id for it. Its view shows its screen live, and whether it is running, ' +
-    'paused or stopped, read from the provider. It stops itself 30 minutes after it starts or resumes.',
+    'paused or stopped, read from the provider. It pauses itself 30 minutes after it starts or resumes, and is kept paused 7 days, then deleted.',
   params: {
     name: z.string().optional().describe('What it is for.'),
     provider: z.string().optional().describe('Set by the app: who runs it (e2b).'),

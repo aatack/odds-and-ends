@@ -56,7 +56,7 @@ export function ComputerFocus({ info }: { info: ItemInfo }) {
         <span className={`computer-state ${status?.state ?? ''}`}>{status ? status.state[0].toUpperCase() + status.state.slice(1) : error ? '' : 'Reading…'}</span>
         {status?.state === 'running' && left !== null && (
           <span>
-            stops itself in {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}
+            pauses itself in {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}
           </span>
         )}
         <span style={{ flex: 1 }} />

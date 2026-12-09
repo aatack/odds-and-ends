@@ -247,7 +247,7 @@ ${say(
   `
 - You are the model: take a screenshot, look, then act. computer_start answers { id }; computer_screenshot (with \`dots\`: red dots where a click would land, to check), computer_act (a list of clicks, drags, scrolls, typing and keys, then the screen), computer_run (a shell command), computer_file, computer_pause, computer_resume, computer_stop.
 - Coordinates are screen pixels (1280×800), as the screenshot shows them.
-- A computer stops itself 30 minutes after it starts or resumes. Stop it when done. Unsafe (only when asked, as they cost money): computer_start, computer_resume.`,
+- A computer pauses itself 30 minutes after it starts or resumes; nothing is lost, and computer_resume brings it back as it was. A paused computer is kept 7 days unused, then deleted. Pause it when you stop using it; stop it (which destroys it) only when nothing on it is needed. A ctrl+click is { click: [x, y], hold: "ctrl" }. Unsafe (only when asked, as they cost money): computer_start, computer_resume.`,
 )}`,
     },
     {

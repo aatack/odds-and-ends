@@ -4,7 +4,7 @@
 //
 // A computer is an item whose id is the provider's id for it (E2B's sandbox id), made by computer_start with its stream
 // URL. Whether it is running, paused or stopped is never stored: it is asked of the provider (`status`). Every computer
-// stops itself TIMEOUT_MS after it starts or resumes, whatever anyone asks.
+// pauses itself TIMEOUT_MS after it starts or resumes, whatever anyone asks, and is kept paused PAUSED_KEPT_MS.
 
 import { PNG } from 'pngjs'
 import { z } from 'zod'
@@ -16,21 +16,23 @@ export const COMPUTERS_ID = 'computers'
 export const E2B_KEYS = 'https://e2b.dev/dashboard?tab=keys'
 /** How long a computer runs after it starts or resumes: fixed, for every computer. */
 export const TIMEOUT_MS = 30 * 60_000
+/** How long E2B keeps a paused computer, unused, before deleting it. */
+export const PAUSED_KEPT_MS = 7 * 86_400_000
 /** The screen every computer has, so a screenshot's pixels are the screen's and nothing is scaled. */
 export const SCREEN: [number, number] = [1280, 800]
 
 export type ComputerState = 'running' | 'paused' | 'stopped'
 export interface ComputerStatus {
   state: ComputerState
-  /** When it stops itself (ms), while it runs. */
+  /** When it pauses itself (ms), while it runs. */
   endsAt: number | null
 }
 
 /** One step on a computer's screen. */
 export type ComputerAction =
-  | { click: [number, number]; button?: 'left' | 'right' | 'middle'; double?: boolean }
+  | { click: [number, number]; button?: 'left' | 'right' | 'middle'; double?: boolean; hold?: string }
   | { move: [number, number] }
-  | { drag: [number, number][] }
+  | { drag: [number, number][]; hold?: string }
   | { scroll: [number, number]; dy: number }
   | { type: string }
   | { key: string }
@@ -111,7 +113,8 @@ export function e2bProvider(engine: Engine): ComputerProvider {
   return {
     async start({ template }) {
       const { Sandbox } = await sdk()
-      const opts = { apiKey: apiKey(), timeoutMs: TIMEOUT_MS, resolution: SCREEN }
+      // At its timeout it pauses, not dies: kept, memory and disk, for PAUSED_KEPT_MS, to be resumed as it was.
+      const opts = { apiKey: apiKey(), timeoutMs: TIMEOUT_MS, resolution: SCREEN, lifecycle: { onTimeout: 'pause' as const, autoResume: false, pausedRetentionMs: PAUSED_KEPT_MS } }
       const d = template ? await Sandbox.create(template, opts) : await Sandbox.create(opts)
       open.set(d.sandboxId, d)
       return { id: d.sandboxId, streamUrl: await startStream(d) }
@@ -144,18 +147,22 @@ export function e2bProvider(engine: Engine): ComputerProvider {
       on(id, async (d) => {
         if ('click' in a) {
           const [x, y] = a.click
-          if (a.double) await d.doubleClick(x, y)
-          else if (a.button === 'right') await d.rightClick(x, y)
-          else if (a.button === 'middle') await d.middleClick(x, y)
-          else await d.leftClick(x, y)
+          await holding(d, a.hold, async () => {
+            if (a.double) await d.doubleClick(x, y)
+            else if (a.button === 'right') await d.rightClick(x, y)
+            else if (a.button === 'middle') await d.middleClick(x, y)
+            else await d.leftClick(x, y)
+          })
         } else if ('move' in a) await d.moveMouse(a.move[0], a.move[1])
         else if ('drag' in a) {
           const [first, ...rest] = a.drag
           if (!first || !rest.length) throw new Error('A drag needs at least two points.')
-          await d.moveMouse(first[0], first[1])
-          await d.mousePress('left')
-          for (const [x, y] of rest) await d.moveMouse(x, y)
-          await d.mouseRelease('left')
+          await holding(d, a.hold, async () => {
+            await d.moveMouse(first[0], first[1])
+            await d.mousePress('left')
+            for (const [x, y] of rest) await d.moveMouse(x, y)
+            await d.mouseRelease('left')
+          })
         } else if ('scroll' in a) {
           await d.moveMouse(a.scroll[0], a.scroll[1])
           if (a.dy) await d.scroll(a.dy > 0 ? 'down' : 'up', Math.abs(a.dy))
@@ -207,6 +214,21 @@ async function xkey(d: { commands: { run: (cmd: string) => Promise<{ stderr: str
   if (bad) throw new Error(`No such key: ${bad[1]}. Use a name like enter, tab, esc, ctrl+s, or an X keysym.`)
 }
 
+/** Runs `fn` with keys held down (`hold`: "ctrl", "ctrl+shift"), let go of afterwards whatever happens: a ctrl+click. */
+async function holding(d: { commands: { run: (cmd: string) => Promise<{ stderr: string }> } }, hold: string | undefined, fn: () => Promise<void>): Promise<void> {
+  if (!hold) return fn()
+  const keys = hold.split('+').map(keysym).join(' ')
+  if (!/^[\w ]+$/.test(keys)) throw new Error(`Not a key: ${hold}.`)
+  const r = await d.commands.run(`xdotool keydown -- ${keys}`)
+  const bad = /No such key name '([^']*)'/.exec(r.stderr)
+  try {
+    if (bad) throw new Error(`No such key: ${bad[1]}.`)
+    await fn()
+  } finally {
+    await d.commands.run(`xdotool keyup -- ${keys}`)
+  }
+}
+
 /** The PNG with a red dot (ringed in white, to show on red) at each point. */
 export function drawDots(png: Uint8Array, dots: [number, number][]): Uint8Array {
   if (!dots.length) return png
@@ -243,15 +265,21 @@ export const isImageAnswer = (x: unknown): x is ImageAnswer => {
 }
 
 const point = z.tuple([z.number(), z.number()])
+const hold = z.string().describe('Keys held down through it, joined with +: "ctrl" for a ctrl+click, "shift", "ctrl+shift".')
 const action = z.union([
-  z.object({ click: point, button: z.enum(['left', 'right', 'middle']).optional(), double: z.boolean().optional() }).strict(),
+  z.object({ click: point, button: z.enum(['left', 'right', 'middle']).optional(), double: z.boolean().optional(), hold: hold.optional() }).strict(),
   z.object({ move: point }).strict(),
-  z.object({ drag: z.array(point).min(2) }).strict(),
+  z.object({ drag: z.array(point).min(2), hold: hold.optional() }).strict(),
   z.object({ scroll: point, dy: z.number().describe('Clicks of the wheel: positive scrolls down, negative up.') }).strict(),
   z.object({ type: z.string() }).strict(),
   z.object({ key: z.string().describe('A key, or keys held together joined with +: "enter", "ctrl+s".') }).strict(),
   z.object({ wait: z.number().max(10_000).describe('Milliseconds.') }).strict(),
 ])
+/** What happens to a computer over time, as the tools tell it. */
+const LIFE =
+  `It pauses itself ${TIMEOUT_MS / 60_000} minutes after it starts or resumes (nothing is lost: computer_resume brings it back as it was), ` +
+  `and a paused computer is kept ${PAUSED_KEPT_MS / 86_400_000} days unused, then deleted. Pause it (computer_pause) when you stop using it; ` +
+  'stop it (computer_stop, which destroys it) only when nothing on it is needed.'
 const computerId = z.string().describe("The computer's id (computer_start answers it).")
 
 /** The computer item, if this is one; the provider's id is the item's. */
@@ -272,8 +300,8 @@ const tools: Action[] = [
     unsafe: true,
     description:
       `Start a computer: a Linux desktop in the cloud (E2B), ${SCREEN[0]}×${SCREEN[1]}, that you drive by screenshot, mouse and keyboard. ` +
-      `It costs money while it runs, and stops itself ${TIMEOUT_MS / 60_000} minutes after it starts or resumes. Answers { id }: the id of ` +
-      'its item, which shows its screen live. It sits in no topic: pin it where it is used. Stop it (computer_stop) when done.',
+      `It costs money while it runs. ${LIFE} Answers { id }: the id of ` +
+      'its item, which shows its screen live. It sits in no topic: pin it where it is used.',
     input: { name: z.string().optional().describe('What it is for.'), template: z.string().optional().describe("An E2B template; E2B's desktop if left out.") },
     run: async (a, { engine, actor }) => {
       const { id, streamUrl } = await engine.computers.start({ template: a.template as string | undefined })
@@ -302,7 +330,8 @@ const tools: Action[] = [
     description:
       'Do steps on the computer, in order, then answer its screen as an image. Each step is one of: { click: [x, y], button?, double? }, ' +
       '{ move: [x, y] }, { drag: [[x, y], …] }, { scroll: [x, y], dy } (dy: wheel clicks, positive down), { type: "text" }, ' +
-      '{ key: "ctrl+s" } or { wait: ms }. Coordinates are screen pixels, as the screenshot shows them.',
+      '{ key: "ctrl+s" } or { wait: ms }. A click or drag takes `hold`, keys held down through it: { click: [x, y], hold: "ctrl" } is a ctrl+click. ' +
+      'Coordinates are screen pixels, as the screenshot shows them. A paused computer must be resumed (computer_resume) first.',
     input: { computer_id: computerId, actions: z.array(action).min(1) },
     run: async (a, { engine }) => {
       const id = computerItem(engine, String(a.computer_id))
@@ -334,7 +363,7 @@ const tools: Action[] = [
   {
     name: 'computer_pause',
     unsafe: false,
-    description: 'Pause the computer: its memory and disk are kept, and it costs nothing to run till it is resumed (computer_resume).',
+    description: `Pause the computer: its memory, disk and open windows are kept, it costs nothing to run, and it is resumed as it was (computer_resume). A paused computer is kept ${PAUSED_KEPT_MS / 86_400_000} days unused, then deleted.`,
     input: { computer_id: computerId },
     run: async (a, { engine }) => {
       await engine.computers.pause(computerItem(engine, String(a.computer_id)))
@@ -344,14 +373,14 @@ const tools: Action[] = [
   {
     name: 'computer_resume',
     unsafe: true,
-    description: `Resume a paused computer, as it was, for ${TIMEOUT_MS / 60_000} minutes.`,
+    description: `Resume a paused computer, as it was (windows, files, memory), for ${TIMEOUT_MS / 60_000} minutes before it pauses itself again.`,
     input: { computer_id: computerId },
     run: async (a, { engine, actor }) => resume(engine, computerItem(engine, String(a.computer_id)), actor),
   },
   {
     name: 'computer_stop',
     unsafe: false,
-    description: 'Stop the computer and destroy it, disk and all. Its item stays, saying it has stopped.',
+    description: 'Stop the computer and destroy it, disk and all, for good: only when its work is done and nothing on it is needed (to keep it, pause it). Its item stays, saying it has stopped.',
     input: { computer_id: computerId },
     run: async (a, { engine }) => {
       await engine.computers.stop(computerItem(engine, String(a.computer_id)))
@@ -370,7 +399,7 @@ export async function resume(engine: Engine, id: string, actor: string): Promise
 export const computers: Integration = {
   id: COMPUTERS_ID,
   name: 'Computers',
-  description: `Linux desktops in the cloud (E2B Desktop) that bots drive by screenshot, mouse and keyboard. Each is a **computer** item that shows its screen live. Billed by E2B by the second while running; each stops itself ${TIMEOUT_MS / 60_000} minutes after it starts or resumes.`,
+  description: `Linux desktops in the cloud (E2B Desktop) that bots drive by screenshot, mouse and keyboard. Each is a **computer** item that shows its screen live. Billed by E2B by the second while running; ${LIFE}`,
   auth: {
     kind: 'token',
     instructions: `Sign in to E2B and make an API key on [E2B's API keys page](${E2B_KEYS}), then put it below. A new account comes with free credit.`,

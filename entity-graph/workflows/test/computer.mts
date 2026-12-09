@@ -89,6 +89,9 @@ const acted = (await call('computer_act', { computer_id: id, actions: [{ click: 
 assert.deepEqual(did, [{ click: [10, 20] }, { type: 'hi' }, { key: 'ctrl+s' }])
 assert.ok(acted.image)
 await assert.rejects(call('computer_act', { computer_id: id, actions: [{ teleport: [1, 2] }] }), 'an unknown step is refused')
+did.length = 0
+await call('computer_act', { computer_id: id, actions: [{ click: [5, 6], hold: 'ctrl' }] })
+assert.deepEqual(did, [{ click: [5, 6], hold: 'ctrl' }], 'a ctrl+click')
 assert.deepEqual(await call('computer_run', { computer_id: id, command: 'ls' }), { stdout: 'ran ls', stderr: '', exit_code: 0 })
 await assert.rejects(call('computer_screenshot', { computer_id: 'not-a-computer' }), /not a computer/)
 
