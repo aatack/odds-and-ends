@@ -3,7 +3,6 @@
 // runs) is laid over them from the backend's overview (`BotRuntime`, `scriptRuns`, `checking`).
 
 import type { EntityView } from 'egdb-client'
-import { legacyValues } from './legacy'
 import { infoOf, key } from './model'
 import { assignedTo, seqOf } from './reads'
 import type { Agent, BotRuntime, ScriptOwner, User } from './types'
@@ -13,10 +12,10 @@ export const DEFAULT_MODEL = 'opus'
 /** How long a bot or script waits before running on an item again that it still holds, when it says nothing. */
 export const CYCLE_MINUTES = 30
 
-/** A bot's or script's settings, as it holds them (an older build's read as this one's). */
+/** A bot's or script's settings, as it holds them. */
 export function agentParams(view: EntityView, id: string): Record<string, unknown> {
   const v = view.get(id)?.values
-  return v && (v.type === 'bot' || v.type === 'script') ? (legacyValues(v as Record<string, unknown>) as Record<string, unknown>) : {}
+  return v && (v.type === 'bot' || v.type === 'script') ? (v as Record<string, unknown>) : {}
 }
 
 /** How long a bot or script waits before running on an item again that it still holds. */

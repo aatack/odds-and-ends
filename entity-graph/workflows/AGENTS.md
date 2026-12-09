@@ -67,8 +67,7 @@ fb114a46 "Remove closed restrictions" and bde479d1 "Tidy up unused scripts").
   someone owns it, a script only while reached along `owns` from the person signed in (`runnableScripts`); a topic is a
   task card while someone owns it (`isTask`; who has it is to action it now, and says nothing of whether it is a task:
   decided in topic 362e474f "Check the docs match the new task model").
-- **No value means open or closed.** `open` is only a checkbox in a tree of notes (on any type); an older build's
-  `resolved`, `resolved_at` and `cancelled` mean nothing. Never add a `closed`/`done`/`ended`/`deleted` flag, field,
+- **No value means open or closed.** `open` is only a checkbox in a tree of notes (on any type). Never add a `closed`/`done`/`ended`/`deleted` flag, field,
   check or helper, and never filter on a value to decide whether an item counts.
 - **Drop** (the top-right button, `Engine.drop`, a bot update's `drop`) takes its owner and every
   assignee off, and changes nothing else. There is no Close and no Reopen: to take something on, assign it or own it.
@@ -739,8 +738,7 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
   (`serial`).
 - **egdb is the history.** Every write is an egdb event, with its author and time, and egdb keeps every value an
   entity had and every state a link had. So the app keeps no trace, runs or transcripts of its own:
-  - An item's values are its params (`open` is only a checkbox in notes, on any type: see the top-level rule). A script keeps no `state` of its own: what it remembers about an item it sets on that item (an older build's `state` on a script is ignored, and returning one fails). An older build's `resolved` is dropped as it is read
-    (`legacyValues`). Who
+  - An item's values are its params (`open` is only a checkbox in notes, on any type: see the top-level rule). A script keeps no `state` of its own: what it remembers about an item it sets on that item (an older build's `state` on a script is ignored, and returning one fails). Who
     made it and when is egdb's event for its `type`; who has it, its `assignees` links; who owns it, its `owns` link.
   - A bot keeps only its `session_id` and `handoff` as values. Its last run (`{ id, startedAt, endedAt, items, costUsd,
     turns, error, output }`) is the runner's, in memory (`lastRuns`); what happened in each run is egdb's edit log.

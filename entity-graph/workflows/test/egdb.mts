@@ -206,16 +206,16 @@ const file = join(dir, 'round-trip.egdb')
     ...set('@root', { type: 'wf.root' }),
     ...set('alex', { type: 'user', username: 'alex' }), contains('@root', 'alex', 0),
     ...set('old-bot', { type: 'bot', name: 'Old', instructions: '', provider: 'claude', model: 'opus' }), contains('@root', 'old-bot', 1),
-    ...set('old-task', { type: 'task', title: 'Old task', resolved: false }), contains('@root', 'old-task', 2),
+    ...set('old-task', { type: 'task', title: 'Old task' }), contains('@root', 'old-task', 2),
     ...set('old-comment', { type: 'note', text: 'A comment' }), contains('old-task', 'old-comment', 0),
-    ...set('old-done', { type: 'task', title: 'Old done', resolved: true }), contains('@root', 'old-done', 3),
+    ...set('old-done', { type: 'task', title: 'Old done', open: false }), contains('@root', 'old-done', 3),
     ...set('old-plan', { type: 'note', text: 'Plan' }), contains('@root', 'old-plan', 4),
     ...set('old-step', { type: 'note', text: 'Step', open: true }), contains('old-plan', 'old-step', 0),
-    ...set('old-gone', { type: 'script', source: 'return {}', resolved: true, cancelled: true }),
+    ...set('old-gone', { type: 'script', source: 'return {}' }),
     { link: { source: 'old-task', destination: 'old-bot', link_type: 'assigned_to', sort: { explicit: t0 } } },
   ] })
   await client.write({ branch, author: 'bot:old-bot', timestamp: t0 + 1, ops: [
-    ...set('old-sub', { type: 'task', title: 'Made by the bot', resolved: false }), contains('old-task', 'old-sub', 1),
+    ...set('old-sub', { type: 'task', title: 'Made by the bot' }), contains('old-task', 'old-sub', 1),
   ] })
   const ids = ['@root', 'alex', 'old-bot', 'old-task', 'old-comment', 'old-done', 'old-plan', 'old-step', 'old-sub']
   const olds = async () => {
@@ -240,7 +240,7 @@ const file = join(dir, 'round-trip.egdb')
   assert.equal(engine.info('old-plan')!.params.display, 'notes', 'and a note shows them')
   assert.equal(engine.info('old-step')!.params.open, true, 'its checkbox is its status')
   assert.deepEqual(engine.assignees('old-task'), ['old-bot'])
-  assert.deepEqual([dropped(engine, 'old-gone'), engine.info('old-gone')!.params.open, 'resolved' in engine.info('old-gone')!.params], [true, undefined, false], 'a script nobody owns is closed; an older build\'s `resolved` means nothing')
+  assert.deepEqual([dropped(engine, 'old-gone'), engine.info('old-gone')!.params.open], [true, undefined], 'a script nobody owns is closed')
   assert.deepEqual(['old-task', 'old-sub', 'old-bot', 'old-plan', 'old-done'].map((i) => engine.owner(i)), ['alex', 'alex', 'alex', null, null], "owners, by the older build's rule, of what is still a task (a note, or a done task, is none)")
   assert.deepEqual(await olds(), before, "the older build's values and links are as they were")
   const added = { comments: await count('comments'), notes: await count('notes'), assignees: await count('assignees'), owns: await count('owns') }

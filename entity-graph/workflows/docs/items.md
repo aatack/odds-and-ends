@@ -229,15 +229,14 @@ What a person types goes through a **preset**, which turns the text into items
 - A source the older build of this app wrote (`task` and `note` items, `contains`
   and `assigned_to` links) is read, never rewritten, so that build still reads it
   as before. A stored task or note reads as a topic, keeping its id
-  (`legacyValues` in `store.ts`: a task's `title` is its text, open till its
-  `resolved` turned true; a note shows its notes; anything else's `resolved` is
-  dropped: it means nothing). Its links are read in by
+  (`legacyValues` in `src/shared/legacy.ts`: a task's `title` is its text; a
+  note shows its notes). Its links are read in by
   `migrate` (`egdb.ts`) as the store loads, adding links only: an item's first
   `contains` becomes a `comments` link (`notes` if the parent was a note), a later
   one (the old `link_items`) a `pins` link, each `assigned_to` an `assignees`
   link, each written as the original's author; and each task still open, bot and script
-  gets an `owns` link (by `system`) by the old owner rule (a note or a resolved task
-  is no task, so nobody's). The setting
+  gets an `owns` link (by `system`) by the old owner rule (a note, or a task whose
+  `open` is false, is no task, so nobody's). The setting
   `migration.links_until` (the newest old link read) keeps it idempotent: a
   later load reads only what the older build added since. The older build doesn't
   see items this build makes (they have no `contains` link).

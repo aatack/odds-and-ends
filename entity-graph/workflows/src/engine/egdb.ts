@@ -9,7 +9,6 @@ import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { Egdb, EgdbClient, groupKey, UNDO_WINDOW_MS, type EntityRecord, type EntityView, type LinkPair, type Op, type WriteResult } from 'egdb-client'
 import { inspectItem, LINK_TYPES, readLog } from '../shared/history'
-import { legacyValues } from '../shared/legacy'
 import { ITEM_TYPES } from './itemTypes'
 import { ROOT, type Inspection, type Landed, type LinkView, type Via } from './store'
 
@@ -418,7 +417,7 @@ function migrate(m: {
   }
   for (const id of made.keys()) {
     const x = stored.get(id) ?? {}
-    const doneTask = typeOf(id) === 'task' && legacyValues(x).open === false
+    const doneTask = typeOf(id) === 'task' && x.open === false
     if (ownerMap.has(id) || !['task', 'bot', 'script'].includes(typeOf(id)) || doneTask) continue
     const owner = ownerOf(id)
     if (!owner) continue
