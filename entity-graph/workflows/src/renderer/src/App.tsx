@@ -625,9 +625,19 @@ function ItemsMain({ mobile }: { mobile: boolean }) {
           <LinkFocus info={e} />
         ) : e.type === 'script' ? (
           // A script: its notes on the left (how it should work, to write it from), its source and details on the right.
+          // The scripts the script type owns (Generate: write the source from these notes) head the right, not the right pane.
           <div className={`split-view script-focus ${mobile ? 'mobile' : ''}`}>
             <NotesView key={`notes:${e.id}`} info={e} tasks={w.overview.items} recent={w.recent} bots={everyone(w.overview)} onOpen={openItem} onBack={w.back} mobile={mobile} />
-            <ItemInfoView detail={d} catalog={w.catalog} act={w.act} onOpen={openItem} />
+            <div className="script-focus-side">
+              {d.typeScripts.length > 0 && (
+                <div className="side-scripts">
+                  {d.typeScripts.map((s) => (
+                    <ScriptCard key={s.id} info={s} on={e.id} act={act} whole />
+                  ))}
+                </div>
+              )}
+              <ItemInfoView detail={d} catalog={w.catalog} act={w.act} onOpen={openItem} />
+            </div>
           </div>
         ) : e.type === 'bot' ? (
           <BotView key={e.id} bot={w.overview.bots.find((b) => b.id === e.id) ?? null} act={w.act} mobile={mobile} />
@@ -636,12 +646,13 @@ function ItemsMain({ mobile }: { mobile: boolean }) {
         )}
       </div>
     </div>,
-    <ItemSide detail={d} act={act} pins={pins} />,
+    // A script on Focus shows its type's scripts in the view itself (above), so the right pane leaves them out.
+    <ItemSide detail={d} act={act} pins={pins} typeScripts={!debug && e.type === 'script' && shown === 'focus' ? [] : d.typeScripts} />,
   )
 }
 
 /** The top of the right pane for an item: who has it, who owns it, and what can be done to it. Its pins follow. */
-function ItemSide({ detail: d, act, pins }: { detail: ItemInfoDetail; act: Act; pins: ReactNode }) {
+function ItemSide({ detail: d, act, pins, typeScripts }: { detail: ItemInfoDetail; act: Act; pins: ReactNode; typeScripts: ItemInfo[] }) {
   const w = useItems()
   const e = d.info
   const actions = itemActions(e, { act })
@@ -671,9 +682,9 @@ function ItemSide({ detail: d, act, pins }: { detail: ItemInfoDetail; act: Act; 
           </div>
         )}
         {/* The scripts this item's type owns, each a card that runs it on this item. */}
-        {d.typeScripts.length > 0 && (
+        {typeScripts.length > 0 && (
           <div className="side-scripts">
-            {d.typeScripts.map((s) => (
+            {typeScripts.map((s) => (
               <ScriptCard key={s.id} info={s} on={e.id} act={act} whole />
             ))}
           </div>

@@ -464,8 +464,9 @@ button[data-ui].link.item-ref .icon { width: 13px; height: 13px; align-self: cen
 /* The chat says nothing the notes beside it (and the header) already do: no parent line, no title. */
 .split-view > .item .chat-title { display: none; }
 .split-view.mobile > .item { border-left: none; border-top: 1px solid var(--line); }
-.script-focus > .item-view { overflow: auto; border-left: 1px solid var(--line); }
-.split-view.mobile.script-focus > .item-view { border-left: none; border-top: 1px solid var(--line); }
+.script-focus > .script-focus-side { overflow: auto; border-left: 1px solid var(--line); }
+.script-focus-side > .side-scripts { padding: 12px 14px 0; }
+.split-view.mobile.script-focus > .script-focus-side { border-left: none; border-top: 1px solid var(--line); }
 /* The Pins view (an item's pins on their own, or in a margin's thread): the right pane's lists, as the pane sets them. */
 .pins-view { display: flex; flex-direction: column; gap: 16px; max-width: 520px; }
 .margin-panel > .pins-view { padding: 12px 14px; overflow-y: auto; }

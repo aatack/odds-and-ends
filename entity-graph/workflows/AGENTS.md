@@ -404,7 +404,8 @@ explicit approval.** When you change or remove one, update that list in the same
   what it has run on (`last_seen`); it need not. **The loop runs only the scripts reached from the person signed in**
   along `owns` links, through bots they own, recursively (`runnableScripts`); any other runs only when pressed. A script
   may be owned by an **item type** (`set_owner` to `topic`, `bot`…): every item of that type offers it in its right
-  pane, under its actions (`typeScripts`, in `ItemInfoDetail`), as a card that runs it on that item. A script's card
+  pane, under its actions (`typeScripts`, in `ItemInfoDetail`), as a card that runs it on that item; a script on Focus
+  shows them at the top of its right column instead (beside its notes: Generate writes its source from them). A script's card
   (`ScriptCard`: in a chat, pinned in the right pane) has a play button that runs it on the item it is in, with the
   item on screen as focus (`runNow`'s `item` and `focus`). Like a bot, it runs while
   someone owns it: it can't drop itself, a run that throws says so in its chat (once per new error) and it runs
