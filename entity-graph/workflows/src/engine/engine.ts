@@ -1248,7 +1248,7 @@ export class Engine extends EventEmitter {
   }
 
   /** An item as a script is given it (`item`, `focus`): its id, type, title, values, owner, who has it and where it sits. */
-  private scriptItem(id: string | null | undefined): Record<string, unknown> | null {
+  scriptItem(id: string | null | undefined): Record<string, unknown> | null {
     const r = id ? this.row(id) : null
     if (!r) return null
     return { id: r.id, type: r.type, title: this.title(r.id, r.params), values: r.params, owner: this.owner(r.id), assignees: this.assignees(r.id), parentId: r.parentId }

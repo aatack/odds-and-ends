@@ -16,6 +16,7 @@ import { CYCLE_MINUTES, DEFAULT_MODEL, Engine, MAX_SCRIPTS, type BotOutput, type
 import { catalog, startMcp } from '../src/engine/mcp.ts'
 import { botOutputSchema } from '../src/engine/schema.ts'
 import { runScript } from '../src/engine/script.ts'
+import { guide } from '../src/shared/paradigm.ts'
 import { trustFolders, trustTargets } from '../src/engine/trust.ts'
 import { ASK, BotRunner, isOffline, limitedUntil, MAX_BOTS, promptFor, type SpawnBot } from '../src/engine/workers.ts'
 import { cardText, focusText, pillText } from '../src/engine/views.ts'
@@ -984,6 +985,24 @@ await engine.drop(bad)
   // run_script: once, now, with the tools.
   const ran = (await engine.callAction('run_script', { source: 'return (await tools.list_items({})).length + context.n', context: { n: 1 } }, { engine, author: 'bot', actor: 'bot', itemId: null, runId: null })) as { result: number }
   assert.equal(typeof ran.result, 'number')
+  // The scripts guide's worked example runs as it says, tried with run_script as the guide says to.
+  {
+    const example = /```js\n([\s\S]*?)```/.exec(guide('scripts', 'agent'))![1]
+    const [snooze] = await engine.addItems(null, [{ type: 'script', params: { name: 'Snooze', source: example } }], 'bot', 'bot')
+    const sleepy = (await engine.create('Sleepy'))!
+    await engine.addItems(sleepy, [{ type: 'topic', params: { text: `[${snooze}]() 2d` } }], engine.me(), 'human')
+    const tryIt = async () => ((await engine.callAction('run_script', { source: example, item_id: sleepy, script_id: snooze }, { engine, author: 'bot', actor: 'bot', itemId: null, runId: null })) as { result: any }).result
+    const first = await tryIt()
+    assert.match(first.messages[0].text, /^Snoozed till /)
+    assert.equal(engine.info(sleepy)!.params.snooze_by, engine.me(), 'mentions gives who wrote it')
+    assert.ok(Math.abs((engine.info(sleepy)!.params.snooze_until as number) - (engine.now() + 2 * 864e5)) < 6e4, 'for 2d')
+    assert.equal(await tryIt(), null, 'still asleep')
+    await engine.callAction('set_value', { item_id: sleepy, key: 'snooze_until', value: engine.now() - 1 }, { engine, author: 'bot', actor: 'bot', itemId: null, runId: null })
+    assert.deepEqual(await tryIt(), { assign: [{ item: sleepy, to: [engine.me()] }] }, 'and gives it back')
+    assert.equal(engine.info(sleepy)!.params.snooze_until, undefined, 'forgetting')
+    await engine.drop(snooze)
+    await engine.drop(sleepy)
+  }
   await engine.drop(a)
   await engine.drop(b)
 }

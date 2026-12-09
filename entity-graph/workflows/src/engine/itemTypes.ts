@@ -69,9 +69,9 @@ export const SCRIPT_DOC =
   '- `source` is the body of an async function of three arguments: `tools`, `item` and `focus`; it may await and return. ' +
   'tools.<name>(args) calls any MCP tool. item is the item it is run on, and focus the ' +
   'item on screen when a person ran it (else null); each is { id, type, title, values, owner, assignees, parentId }, or null. ' +
-  'Also in scope: mentions(topicId, who = itself), the notes in a topic that mention it, newest first, each with text (what ' +
-  'follows the mention); refs(itemId, type?), the items in an item; and context, as older scripts had it (the script\'s id, name, ' +
-  'values, runs, topics, now and trigger).\n' +
+  'Also in scope: mentions(topicId, who = itself), the comments in a topic that mention it, newest first, each { id, by, at, text } ' +
+  '(text: what follows the mention); refs(itemId, type?), the items in an item; and context (the script\'s id, name and values, ' +
+  'now, trigger: "wake" or "press", and runs; its older `topics` is [item] as { id, title }: use item).\n' +
   '- It returns (all optional): { messages: [{ item, text }] (item: where it sits, if left out), assign: [{ item, to: [who] }] }. ' +
   'A run that throws says so where it sits; it runs again regardless.\n' +
   '- It keeps nothing of its own between runs: what it must remember about an item (when to wake it, who gave it, what it last ' +
@@ -84,7 +84,9 @@ export const SCRIPT_DOC =
   '- Pressed: a script\'s card has a play button wherever it shows (in a chat, pinned to a topic), which runs it on the item it is in ' +
   'with the item on screen as focus. A script owned by an item type (set_owner with the type\'s name: "topic", "bot"…) shows as a ' +
   'card in the right pane of every item of that type, under its actions; pressing it runs it on that item.\n' +
-  '- Make it on its own (add_items with no item_id), in a topic (it shows in the chat), or pinned to one.'
+  '- Make it on its own (add_items with no item_id), in a topic (it shows in the chat), or pinned to one. Try it first with ' +
+  'run_script (item_id, focus_id, script_id), which runs it as it will run.\n' +
+  '- More, with what the tools answer and a whole worked example: paradigm with page: scripts.'
 
 export const script: ItemType = {
   type: 'script',

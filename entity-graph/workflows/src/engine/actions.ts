@@ -85,7 +85,7 @@ export const itemActions: Action[] = [
     name: 'paradigm',
     unsafe: false,
     description:
-      'How the app works: read it first. `page` picks the guide: home (the default: topics, assignees, comments, notes, pins, views, bots and scripts), integrations (what the app reaches outside, and its tools) or types (the kinds of item).',
+      'How the app works: read it first. `page` picks the guide: home (the default: topics, assignees, comments, notes, pins, views, bots and scripts), integrations (what the app reaches outside, and its tools), types (the kinds of item) or scripts (how to write one).',
     input: { page: z.enum(GUIDES as [string, ...string[]]).optional() },
     run: async (a) => guide((a.page as (typeof GUIDES)[number] | undefined) ?? 'home', 'agent'),
   },
@@ -243,13 +243,33 @@ export const itemActions: Action[] = [
     name: 'run_script',
     unsafe: false,
     description:
-      'Run JavaScript now, once, in the app: `source` is the body of an async function with `context` (what you pass, plus now) and `tools` ' +
-      '(every tool here, as tools.<name>(args)) in scope; it may await and return. Answers { result, logs }. ' +
-      'For code that should run again, or hold a topic, add a script item instead (see item_types).',
-    input: { source: z.string(), context: z.record(z.unknown()).optional() },
+      'Run JavaScript now, once, in the app: `source` is the body of an async function with `tools` (every tool here, as tools.<name>(args)), ' +
+      '`item`, `focus`, `mentions`, `refs` and `context` in scope, as a script has them; it may await and return. To try a script as it will run, ' +
+      'give `item_id` (its `item`), `focus_id` (its `focus`) and `script_id` (the script: whose mentions `mentions` finds, and its context). ' +
+      'Its tool calls are real, but what it returns is only answered, not acted on (no messages are added, nothing is assigned). ' +
+      'Answers { result, logs }. For code that should run again, or hold a topic, add a script item instead (see item_types, and paradigm page: scripts).',
+    input: {
+      source: z.string(),
+      item_id: z.string().optional().describe('The item to give it as `item`.'),
+      focus_id: z.string().optional().describe('The item to give it as `focus`.'),
+      script_id: z.string().optional().describe('Run it as this script: `mentions` looks for this id, and context has its values.'),
+      context: z.record(z.unknown()).optional().describe('More to put in context.'),
+    },
     run: async (a, ctx) => {
-      const context = { ...((a.context as Record<string, unknown>) ?? {}), now: new Date(ctx.engine.now()).toISOString(), trigger: ctx.author === 'human' ? 'press' : 'agent' }
-      const ran = await runScript(String(a.source), context, (name, args) => ctx.engine.callAction(name, args, { ...ctx, actor: ctx.author === 'human' ? ctx.actor : 'script' }))
+      const script = a.script_id ? ctx.engine.info(String(a.script_id)) : null
+      if (a.script_id && script?.type !== 'script') throw new Error(`${a.script_id} is not a script.`)
+      const { source: _s, state: _st, ...own } = script?.params ?? {}
+      const context = {
+        ...own,
+        ...(script ? { id: script.id, name: own.name ?? own.description ?? null } : {}),
+        ...((a.context as Record<string, unknown>) ?? {}),
+        now: new Date(ctx.engine.now()).toISOString(),
+        trigger: ctx.author === 'human' ? 'press' : 'agent',
+      }
+      const ran = await runScript(String(a.source), context, (name, args) => ctx.engine.callAction(name, args, { ...ctx, actor: ctx.author === 'human' ? ctx.actor : 'script' }), {
+        item: ctx.engine.scriptItem(a.item_id as string | undefined),
+        focus: ctx.engine.scriptItem(a.focus_id as string | undefined),
+      })
       return { result: ran.value, logs: ran.logs }
     },
   },

@@ -409,9 +409,9 @@ explicit approval.** When you change or remove one, update that list in the same
   item on screen as focus (`runNow`'s `item` and `focus`). Like a bot, it runs while
   someone owns it: it can't drop itself, a run that throws says so in its chat (once per new error) and it runs
   again on its cycle, and dropping a topic it sits in leaves it be. `mentions(topic)` and
-  `refs(item, type)` help it read what it was asked. See `SCRIPT_DOC` in `itemTypes.ts`. Useful scripts (Snooze, Slack wait, Merge) are
+  `refs(item, type)` help it read what it was asked. See `SCRIPT_DOC` in `itemTypes.ts` (the summary, in item_types) and `SCRIPTS_GUIDE` in `src/shared/paradigm.ts` (`paradigm` `page: scripts`: scope, tool answers, returns, memory, trying it, and a worked Snooze that `test/engine.mts` runs; keep it in step with `runScript` and `runScriptItem`). Useful scripts (Snooze, Slack wait, Merge) are
   made in the app, not written into the code; the default actions hand topics to them by name. There are no custom actions any more: a script
-  owned by an item type does their job (an older build's `wf.custom_action` entities are skipped); `run_script` runs code once.
+  owned by an item type does their job (an older build's `wf.custom_action` entities are skipped); `run_script` runs code once, given `item_id`, `focus_id` and `script_id` as a script would be; it answers what it returns without acting on it.
 - The chat input sends a comment by default; `@` a bot or a person in it to hand them the item (and take it
   off the sender). With nothing typed it offers the default actions, a curated list in code
   (`renderer/src/defaultActions.ts`): assign to the last bot, and, when scripts by these names exist, "Slack wait" for each recent Slack message and "Snooze" for an hour or a day. Tab steps through the

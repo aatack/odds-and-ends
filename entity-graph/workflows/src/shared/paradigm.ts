@@ -7,13 +7,13 @@
 // `integrations`, `log`, `phone`, `mcp`), and `#next` as one that does Next; `code` is drawn as a key.
 
 export type Reader = 'human' | 'agent'
-export type Guide = 'home' | 'integrations' | 'types'
-export const GUIDES: Guide[] = ['home', 'integrations', 'types']
+export type Guide = 'home' | 'integrations' | 'types' | 'scripts'
+export const GUIDES: Guide[] = ['home', 'integrations', 'types', 'scripts']
 
 export function guide(page: Guide, reader: Reader): string {
   /** The same point, as each reader acts on it. */
   const say = (human: string, agent: string) => (reader === 'human' ? human : agent)
-  return page === 'home' ? home(reader) : page === 'integrations' ? integrations(say) : types(say)
+  return page === 'home' ? home(reader) : page === 'integrations' ? integrations(say) : page === 'scripts' ? SCRIPTS_GUIDE : types(say)
 }
 
 type Say = (human: string, agent: string) => string
@@ -304,6 +304,98 @@ item_types gives each type's params (as JSON Schema), what it resolves with, and
 )}
 `
 }
+
+// How to write a script, for whoever writes one with only the MCP tools: what is in scope, what the tools answer, where
+// it keeps what it remembers, how to try it, and a whole script. The script item type's description (item_types) is the
+// summary; this is the rest. Keep it in step with `runScript` (script.ts), `runScriptItem` (engine.ts) and run_script.
+const SCRIPTS_GUIDE = `# Writing a script
+
+A script is a bot without a model: JavaScript the app runs on the items assigned to it, or when a person presses it. item_types (type \`script\`) gives its params; this guide is how to write its \`source\`.
+
+## What it is given
+
+\`source\` is the body of an async function: it may \`await\` and \`return\`. In scope:
+
+- **item**: the item it is run on, or null. \`{ id, type, title, values, owner, assignees, parentId }\`: \`values\` is everything set on it (its params, and what scripts set), \`owner\` and \`assignees\` are usernames or bot and script ids, \`parentId\` is where it sits.
+- **focus**: when a person pressed it, the item on their screen, in the same shape; else null.
+- **tools**: every MCP tool, as \`await tools.<name>({ ...args })\`, with the same arguments. Each answers as the tool does, parsed from JSON. A tool that fails throws, and so fails the run, unless caught.
+- **mentions(topicId, who?)**: the comments in a topic that mention \`who\` (the script itself, if left out) as \`[id]()\` or \`[label](id)\`, the newest first: \`[{ id, by, at, text }]\`. \`by\` is who wrote it (a username, for a person), \`at\` when (ms), and \`text\` what follows the mention ("2d", say).
+- **refs(itemId, type?)**: the items in an item's comments, of one type if given, in get_children's shape.
+- **context**: \`{ id, name, now, trigger, runs }\` and the script's own values. \`id\` is the script's id, \`now\` an ISO time, \`trigger\` is \`"wake"\` (the loop ran it) or \`"press"\`, \`runs\` how many times it has run since the app started. \`context.topics\` is an older form of \`item\`: \`[{ id, title }]\` of the item it runs on, or \`[]\`. Use \`item\`.
+
+\`console.log\` is kept in the run's logs. There are no timers, no \`fetch\` and no \`Intl\`: it reaches outside only through tools. A run has 5s of CPU and 120s in all.
+
+## What the tools answer
+
+The ones scripts use most:
+
+- **get_item**: \`{ item, values, pins, pinnedIn, ... }\`. \`values\` is the item's values, as \`item.values\` is.
+- **get_children**: an array, oldest first, each \`{ id, type, params, createdBy, createdAt, parentId, owner, assignees, ... }\`. \`params\` is its values (a comment's \`params.text\`), \`createdBy\` who made it.
+- **add_items**: \`{ ids }\`, the new items' ids, in order.
+- **set_value**: \`"Set."\`. A value of null clears it.
+- **assign**: \`{ assignees }\`, who has the item now.
+- **set_owner**: \`{ owner }\`.
+- **pin**, **move_item**: a sentence saying it is done.
+
+Any other: try it with run_script and look.
+
+## What it returns
+
+All optional: \`{ messages: [{ item?, text }], assign: [{ item, to: [who] }] }\`, or nothing.
+
+- Each message is added as a comment in \`item\`, or where the script sits if left out.
+- Each assign sets who has \`item\` to exactly \`to\`: anyone else who has it is taken off. \`to: []\` takes everyone off; to keep it, put the script's own id (\`context.id\`) in \`to\`.
+- Anything else is an error: the run fails, and says so in the chat where the script sits.
+
+To act on other items, or in other ways, call the tools.
+
+## What it remembers
+
+It keeps nothing of its own between runs, and returns no state (a run that returns \`state\` fails). What it must remember about an item (when to wake it, who gave it, what it last saw) it sets on that item:
+
+- \`await tools.set_value({ item_id: item.id, key: 'snooze_until', value })\`, under a key named for the script.
+- Next run, it reads it back from \`item.values\`.
+- When done with the item, it clears it (\`value: null\`).
+
+## When it runs
+
+- **On its own:** every minute, the app runs each script reached from the person signed in along \`owns\` links (owned by them, or by a bot they own), on the item assigned to it longest that it has not run on in its last \`cycle_minutes\` (30), or that was assigned to it again, or changed by someone else, since. One item a run. The app keeps track of what it has run on.
+- **To wait:** keep the item assigned to the script and do nothing; it comes back every \`cycle_minutes\`. To stop, assign the item to someone else.
+- **Pressed:** a script's card has a play button wherever it shows; it runs on the item the card is in, with the item on screen as \`focus\`. A script owned by a type (set_owner with \`"topic"\`, \`"bot"\`…) is a button in the right pane of every item of that type, and runs on that item.
+
+## Trying it
+
+run_script runs a source once, now, as a script: give \`item_id\` (its \`item\`), \`focus_id\` and \`script_id\` (whose mentions \`mentions\` finds). Its tool calls are real, so try it on a test topic; what it returns is answered, not acted on, so look at \`result\` to see what it would add and assign. Then add it as a script (add_items, type \`script\`, with \`name\` and \`source\`), and assign it a topic to watch it run: a failed run says why in its chat.
+
+## A whole script: Snooze
+
+Assign a topic to it, or @ it with how long ("[Snooze](id) 2d"). It sets when to wake on the topic, then, once that time has passed, gives the topic back to whoever snoozed it.
+
+\`\`\`js
+if (!item) return
+const now = Date.parse(context.now)
+const units = { m: 6e4, h: 36e5, d: 864e5, w: 6048e5 }
+const parse = (text) => {
+  const r = String(text ?? '').match(/(\\d+(?:\\.\\d+)?)\\s*([mhdw])/)
+  return r ? Number(r[1]) * units[r[2]] : null
+}
+const until = item.values.snooze_until
+if (!until) {
+  // First run on it: find how long, remember till when and who asked, and keep holding it.
+  const m = (await mentions(item.id))[0]
+  const wake = now + (parse(m?.text) ?? 36e5)
+  await tools.set_value({ item_id: item.id, key: 'snooze_until', value: wake })
+  await tools.set_value({ item_id: item.id, key: 'snooze_by', value: m?.by ?? item.owner })
+  return { messages: [{ item: item.id, text: 'Snoozed till ' + new Date(wake).toISOString().slice(0, 16) + ' UTC.' }] }
+}
+if (until > now) return // still asleep: it comes back every cycle_minutes
+// Time's up: forget, and give it back.
+const by = item.values.snooze_by
+await tools.set_value({ item_id: item.id, key: 'snooze_until', value: null })
+await tools.set_value({ item_id: item.id, key: 'snooze_by', value: null })
+return { assign: [{ item: item.id, to: [by ?? item.owner] }] }
+\`\`\`
+`
 
 /** What an agent connected over MCP is told: the server's instructions, and the `paradigm` action. */
 export const PARADIGM = guide('home', 'agent')
