@@ -17,6 +17,7 @@ import type { ActionContext } from './integrations'
 import { LEGACY_NAMES, LEGACY_PARAMS } from './actions'
 import { PARADIGM } from './paradigm'
 import { objectSchema } from './schema'
+import { isImageAnswer } from './computer'
 
 export type Scope = { kind: 'run'; runId: string } | { kind: 'operator' }
 
@@ -50,6 +51,11 @@ export function makeServer(engine: Engine, scope: Scope): McpServer {
       (async (args: Record<string, unknown>) => {
         try {
           const out = await engine.callAction(name, args, ctx())
+          // A picture (a computer's screen) goes as an image, and the rest of the answer as text beside it.
+          if (isImageAnswer(out)) {
+            const { image, ...rest } = out
+            return { content: [{ type: 'image' as const, data: image.data, mimeType: image.mimeType }, { type: 'text' as const, text: JSON.stringify(rest) }] }
+          }
           return { content: [{ type: 'text' as const, text: typeof out === 'string' ? out : JSON.stringify(out, null, 1) }] }
         } catch (e) {
           return { content: [{ type: 'text' as const, text: (e as Error).message }], isError: true }

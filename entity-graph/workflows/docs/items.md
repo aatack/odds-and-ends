@@ -100,6 +100,7 @@ the chat input should offer it, add a preset in `presets.ts`.
 | `file` | `path` (a file on this machine, read as it is when shown; one that is not there says so then), or `copy: true` with it (a copy kept in `<source>.data/files/<sha256>`, as `hash`; `copy` and `path` not kept); `name?`, `title?`; the app sets `mime` (from the name), and `size` for a copy | — (its card and view read it through the backend: `fileData`, `fileText`) |
 | `slack_message` | `link`, or `channel` and `ts` (`thread_ts?`), `workspace?` | — (its card and view read Slack, through the cache, as shown) |
 | `slack_channel` | `channel` (id or #name), `oldest`, `latest?`, `workspace?` | — (as `slack_message`) |
+| `computer` | made by `computer_start`, its id the provider's (E2B's sandbox id): `name?`, `provider`, `template?`, `stream_url` | — (running, paused or stopped is read from the provider, never stored: the window's `computer` call) |
 | `link` | `url`, `title?`: a web page; its id is its URL | — |
 | `user` | `username` (its id), `name?` | none |
 

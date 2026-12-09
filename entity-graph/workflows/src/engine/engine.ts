@@ -1,4 +1,5 @@
 import { runScript } from './script'
+import { computers, e2bProvider, type ComputerProvider } from './computer'
 import { googleCalendar } from './calendar'
 import { github } from './github'
 import { slackActions } from './slack'
@@ -144,6 +145,8 @@ export interface EngineOptions {
   now?: () => number
   /** Where bots get their own folders (`<dataDir>/bots/…`); a folder under the temp dir if left out. */
   dataDir?: string
+  /** What provides computers (computer.ts): E2B, with the key from the Integrations page, if left out. */
+  computers?: (engine: Engine) => ComputerProvider
 }
 
 /**
@@ -162,8 +165,10 @@ export class Engine extends EventEmitter {
   readonly dataDir: string
   /** What file items hold: kept copies under `<dataDir>/files`, or files on this machine they refer to. */
   readonly files: Files
+  /** Computers, from their provider (computer.ts). */
+  readonly computers: ComputerProvider
   /** The integrations, each in the one shape (integrations.ts): their tools are among the actions. */
-  readonly integrations: Integration[] = [github, googleCalendar]
+  readonly integrations: Integration[] = [github, googleCalendar, computers]
   readonly actions: Action[] = [...itemActions, ...slackActions, ...this.integrations.flatMap((i) => i.tools)]
   readonly itemTypes: ItemType[] = ITEM_TYPES
   readonly presets: Preset[] = PRESETS
@@ -200,6 +205,7 @@ export class Engine extends EventEmitter {
     this.now = opts.now ?? Date.now
     this.dataDir = opts.dataDir ?? join(tmpdir(), 'workflows')
     this.files = new Files(join(this.dataDir, 'files'))
+    this.computers = (opts.computers ?? e2bProvider)(this)
     // An older build's marks (`last_seen`), read once.
     for (const id of [...this.ofType('bot'), ...this.ofType('script')]) {
       const last = this.cached().get(id)?.values?.last_seen

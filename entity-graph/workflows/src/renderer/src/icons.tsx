@@ -1,6 +1,6 @@
 // Lucide (lucide.dev, ISC): its robot is what a bot looks like here, and the
 // rest come from it too so that they match.
-import { Bot, Box, File, Search, GitPullRequest, Hash, Layers, Link, MessageCircle, Settings, ShieldCheck, SquareCode, User, type LucideIcon } from 'lucide-react'
+import { Bot, Box, File, Monitor, Search, GitPullRequest, Hash, Layers, Link, MessageCircle, Settings, ShieldCheck, SquareCode, User, type LucideIcon } from 'lucide-react'
 import type { ItemKind, Item, ItemInfo } from '../../shared/types'
 
 /** One icon an item type. */
@@ -14,6 +14,7 @@ export const TYPE_ICON: Record<ItemKind, LucideIcon> = {
   file: File,
   bot: Bot,
   user: User,
+  computer: Monitor,
 }
 
 /** A type's icon and name; a type the app has nothing for, a box and its own name. */
@@ -29,6 +30,7 @@ export const TYPE_NAME: Record<ItemKind, string> = {
   file: 'File',
   bot: 'Bot',
   user: 'Person',
+  computer: 'Computer',
 }
 
 /** Whether a bot has the item: one of `bots` is among who has it (a script having it is not a bot). */

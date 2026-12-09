@@ -240,6 +240,17 @@ ${say(
 )}`,
     },
     {
+      key: 'computers',
+      title: 'Computers',
+      body: `Linux desktops in the cloud (E2B), driven by screenshot, mouse and keyboard. Each is a **computer** item, whose view shows its screen live and whether it is running, paused or stopped. ${say(
+  `Set it up on the [Integrations](#integrations) page: paste an E2B API key.`,
+  `
+- You are the model: take a screenshot, look, then act. computer_start answers { id }; computer_screenshot (with \`dots\`: red dots where a click would land, to check), computer_act (a list of clicks, drags, scrolls, typing and keys, then the screen), computer_run (a shell command), computer_file, computer_pause, computer_resume, computer_stop.
+- Coordinates are screen pixels (1280×800), as the screenshot shows them.
+- A computer stops itself 30 minutes after it starts or resumes. Stop it when done. Unsafe (only when asked, as they cost money): computer_start, computer_resume.`,
+)}`,
+    },
+    {
       key: 'slack',
       title: 'Slack',
       body: `Read only: the app never posts. It reads with a person's user token, one per workspace. ${say(
@@ -288,6 +299,7 @@ Everything in the app is an item, and every item has a type. What is the same fo
 - **file**: a file on this machine, shown whole: an image, text, a PDF or a Word document.
 - **slack_message**: a Slack message, from its link, shown with its thread.
 - **slack_channel**: a Slack channel over a stretch of time.
+- **computer**: a desktop in the cloud that a bot drives, shown live.
 
 There is no open or closed: an item is only who owns it and who has it, for every type, and no value changes that. A bot runs while someone owns it, and a script while the person signed in owns it (or a bot they own does); both are owned as they are made. A topic is a task while someone owns or has it.
 

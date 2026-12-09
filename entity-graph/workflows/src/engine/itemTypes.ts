@@ -199,4 +199,20 @@ export const file: ItemType = {
   ...KINDS.file,
 }
 
-export const ITEM_TYPES: ItemType[] = [topic, script, link, githubPr, file, slackMessage, slackChannel, bot, user]
+export const computer: ItemType = {
+  type: 'computer',
+  description:
+    'A computer: a desktop in the cloud that a bot drives by screenshot, mouse and keyboard (the computer_ tools). Made by ' +
+    'computer_start, whose answer is its id: the provider\'s id for it. Its view shows its screen live, and whether it is running, ' +
+    'paused or stopped, read from the provider. It stops itself 30 minutes after it starts or resumes.',
+  params: {
+    name: z.string().optional().describe('What it is for.'),
+    provider: z.string().optional().describe('Set by the app: who runs it (e2b).'),
+    template: z.string().optional().describe('Set by the app: the image it started from, if not the default.'),
+    stream_url: z.string().optional().describe('Set by the app: the address of its live screen.'),
+  },
+  data: '—',
+  ...KINDS.computer,
+}
+
+export const ITEM_TYPES: ItemType[] = [topic, script, link, githubPr, file, slackMessage, slackChannel, bot, user, computer]

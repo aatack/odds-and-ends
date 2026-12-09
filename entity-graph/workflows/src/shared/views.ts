@@ -31,6 +31,7 @@ export const DISPLAY: Record<ItemKind, Display> = {
   slack_message: 'focus',
   slack_channel: 'focus',
   file: 'focus',
+  computer: 'focus',
 }
 
 /** The view an item opens on: its `display`, else its type's. */

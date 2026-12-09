@@ -149,7 +149,7 @@ const out = (...updates: BotUpdate[]): BotOutput => ({ updates })
 const last = (id: string, type: string) => engine.children(id).filter((e) => e.type === type).at(-1)!
 
 // The types there are; those from before are gone.
-assert.deepEqual(engine.itemTypes.map((t) => t.type), ['topic', 'script', 'link', 'github_pr', 'file', 'slack_message', 'slack_channel', 'bot', 'user'])
+assert.deepEqual(engine.itemTypes.map((t) => t.type), ['topic', 'script', 'link', 'github_pr', 'file', 'slack_message', 'slack_channel', 'bot', 'user', 'computer'])
 // Any other type is kept and shown as any item is, with whatever values it was given.
 {
   const x = (await engine.create('x'))!

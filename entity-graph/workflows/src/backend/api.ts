@@ -6,6 +6,7 @@
 
 import type { WorkflowsAPI } from '../shared/types'
 import { slackConversations } from '../engine/slack'
+import { resume } from '../engine/computer'
 import type { Admin } from '../engine/admin'
 import type { Engine } from '../engine/engine'
 import { catalog } from '../engine/mcp'
@@ -52,6 +53,13 @@ export function handlers(engine: Engine, admin: Admin, me: string, source = '', 
     trustBotFolders: () => admin.trustBotFolders(),
     slackView: (itemId, thread) => admin.slackView(itemId, thread),
     slackConversations: () => slackConversations(engine),
+    computer: async (itemId, act) => {
+      if (engine.info(itemId)?.type !== 'computer') throw new Error(`${itemId} is not a computer.`)
+      if (act === 'pause') await engine.computers.pause(itemId)
+      else if (act === 'stop') await engine.computers.stop(itemId)
+      else if (act === 'resume') await resume(engine, itemId, me)
+      return engine.computers.status(itemId)
+    },
     setDeepgramKey: (key) => engine.settings.setDeepgramKey(key),
     hasDeepgram: () => engine.settings.deepgramKey() !== null,
     deepgramKey: () => engine.settings.deepgramKey()?.key ?? null,

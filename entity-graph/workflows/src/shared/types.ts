@@ -8,7 +8,7 @@ import type { Op } from 'egdb-client'
  * parent): a topic, a bot or a script. How it stands is only who owns it and
  * who has it.
  */
-export type ItemKind = 'topic' | 'script' | 'link' | 'github_pr' | 'slack_message' | 'slack_channel' | 'file' | 'bot' | 'user'
+export type ItemKind = 'topic' | 'script' | 'link' | 'github_pr' | 'slack_message' | 'slack_channel' | 'file' | 'bot' | 'user' | 'computer'
 
 /** An item as it is added. `ref` names it, so another added alongside can point at it. */
 /**
@@ -516,6 +516,11 @@ export interface WorkflowsAPI {
   slackView: (itemId: string, thread?: string) => Promise<SlackView>
   /** Every Slack conversation the person is in (channels, private channels, group DMs, DMs), for the Assignments page; empty with no Slack. */
   slackConversations: () => Promise<{ workspace: string; id: string; kind: 'channel' | 'private' | 'group' | 'dm'; label: string; link: string }[]>
+  /**
+   * A computer item's state, read from its provider: running (and when it stops itself, ms), paused or stopped. With
+   * `act`, pauses, resumes or stops it first.
+   */
+  computer: (itemId: string, act?: 'pause' | 'resume' | 'stop') => Promise<{ state: 'running' | 'paused' | 'stopped'; endsAt: number | null }>
   /** Keeps a Deepgram key (encrypted), or forgets it (null). */
   setDeepgramKey: (key: string | null) => Promise<void>
   /** The Deepgram key, for the window to stream what is said to Deepgram; null with none. */
@@ -581,7 +586,7 @@ export interface LogEntry {
 export const API_METHODS = [
   'overview', 'catalog', 'create', 'send', 'runNow', 'drop', 'write', 'egdb', 'paste', 'keepFile', 'fileData', 'fileText', 'saveFileText', 'pin', 'setValue', 'setOwner',
   'rename',
-  'assign', 'wakeBot', 'users', 'signIn', 'integrations', 'addSlack', 'removeSlack', 'setIntegrationValue', 'integrationStatus', 'clearSlackCache', 'trustBotFolders', 'slackView', 'slackConversations', 'setDeepgramKey', 'deepgramKey', 'hasDeepgram', 'mcp', 'regenerateMcpToken', 'setMcpPort',
+  'assign', 'wakeBot', 'users', 'signIn', 'integrations', 'addSlack', 'removeSlack', 'setIntegrationValue', 'integrationStatus', 'clearSlackCache', 'trustBotFolders', 'slackView', 'slackConversations', 'computer', 'setDeepgramKey', 'deepgramKey', 'hasDeepgram', 'mcp', 'regenerateMcpToken', 'setMcpPort',
   'source', 'phone', 'setPhoneTailnet', 'setPhonePort', 'setPhoneTailnetPort', 'regeneratePhoneToken',
 ] as const satisfies readonly ApiMethod[]
 

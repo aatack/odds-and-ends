@@ -38,6 +38,7 @@ import { LogPage } from './LogPage'
 import { OverviewContext, StatusLine } from './status'
 import { ScriptCard } from './ScriptCard'
 import { LinkFocus } from './LinkFocus'
+import { ComputerFocus } from './ComputerFocus'
 import { SlackChannels } from './SlackChannels'
 import { api, cache, useWorkflows } from './useWorkflows'
 import { useItemDetail } from './state/detail'
@@ -572,7 +573,7 @@ function ItemsMain({ mobile }: { mobile: boolean }) {
       {w.error && <div className="error">{w.error}</div>}
       <Unsent />
       {home && w.empty && !inboxEmpty && <p className="muted view-note">Nothing needs you.</p>}
-      <div className={`view-body ${!debug && (shown === 'comments' || shown === 'notes' || shown === 'split' || (shown === 'focus' && (e.type === 'file' || e.type === 'bot' || e.type === 'link' || e.type === 'github_pr' || e.type === 'script'))) ? 'fill' : ''}`}>
+      <div className={`view-body ${!debug && (shown === 'comments' || shown === 'notes' || shown === 'split' || (shown === 'focus' && (e.type === 'file' || e.type === 'bot' || e.type === 'link' || e.type === 'github_pr' || e.type === 'script' || e.type === 'computer'))) ? 'fill' : ''}`}>
         {debug ? (
           <DebugView id={e.id} types={w.catalog?.types.map((t) => t.type)} />
         ) : shown === 'assignments' ? (
@@ -623,6 +624,8 @@ function ItemsMain({ mobile }: { mobile: boolean }) {
           <FileFocus key={e.id} info={e} mobile={mobile} />
         ) : e.type === 'link' || e.type === 'github_pr' ? (
           <LinkFocus info={e} />
+        ) : e.type === 'computer' ? (
+          <ComputerFocus key={e.id} info={e} />
         ) : e.type === 'script' ? (
           // A script: its notes on the left (how it should work, to write it from), its source and details on the right.
           // The scripts the script type owns (Generate: write the source from these notes) head the right, not the right pane.
