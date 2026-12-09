@@ -45,6 +45,11 @@ export interface ComputerProvider {
   /** Resumes it, for TIMEOUT_MS more; a new stream address if its stream had to start again. */
   resume(id: string): Promise<{ streamUrl: string | null }>
   stop(id: string): Promise<void>
+  /**
+   * What its addresses (its stream's) need sent as headers, asked of the provider each time, never stored: E2B's
+   * traffic token, if it has one. Only while it runs.
+   */
+  streamHeaders(id: string): Promise<Record<string, string>>
   screenshot(id: string): Promise<Uint8Array>
   act(id: string, action: ComputerAction): Promise<void>
   run(id: string, command: string): Promise<{ stdout: string; stderr: string; exit_code: number }>
@@ -106,9 +111,7 @@ export function e2bProvider(engine: Engine): ComputerProvider {
   return {
     async start({ template }) {
       const { Sandbox } = await sdk()
-      // Public traffic, so the view's frame can open the stream: a frame can't send E2B's traffic token header. The
-      // stream itself still asks for its password, which is in the URL only the app has.
-      const opts = { apiKey: apiKey(), timeoutMs: TIMEOUT_MS, resolution: SCREEN, network: { allowPublicTraffic: true } }
+      const opts = { apiKey: apiKey(), timeoutMs: TIMEOUT_MS, resolution: SCREEN }
       const d = template ? await Sandbox.create(template, opts) : await Sandbox.create(opts)
       open.set(d.sandboxId, d)
       return { id: d.sandboxId, streamUrl: await startStream(d) }
@@ -135,6 +138,7 @@ export function e2bProvider(engine: Engine): ComputerProvider {
       open.delete(id)
       await Sandbox.kill(id, { apiKey: apiKey() })
     },
+    streamHeaders: (id) => on(id, async (d): Promise<Record<string, string>> => (d.trafficAccessToken ? { 'e2b-traffic-access-token': d.trafficAccessToken } : {})),
     screenshot: (id) => on(id, (d) => d.screenshot('bytes')),
     act: (id, a) =>
       on(id, async (d) => {

@@ -78,10 +78,32 @@ export function ComputerFocus({ info }: { info: ItemInfo }) {
       </div>
       {error && <p className="error-text" style={{ padding: '0 16px' }}>{error}</p>}
       {status?.state === 'running' && url ? (
-        <iframe key={url} src={url} title={String(info.params.name ?? 'Computer')} allow="clipboard-read; clipboard-write" />
+        window.workflows?.computerStream ? (
+          <Stream key={`${url} ${status.endsAt}`} id={info.id} url={url} />
+        ) : (
+          <p className="muted computer-note">Its screen shows only in the desktop app.</p>
+        )
       ) : status ? (
         <p className="muted computer-note">{status.state === 'paused' ? 'This computer is paused.' : 'This computer has stopped.'}</p>
       ) : null}
     </div>
   )
+}
+
+/**
+ * The stream, in a webview in the computers' session: the main process is asked first for what its requests need (E2B's
+ * traffic token, read from E2B each time and kept there only), and adds it to each, so nothing is stored.
+ */
+function Stream({ id, url }: { id: string; url: string }) {
+  const [ready, setReady] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    void window.workflows!.computerStream!(id).then(
+      () => setReady(true),
+      (e: Error) => setError(e.message),
+    )
+  }, [id, url])
+  if (error) return <p className="error-text" style={{ padding: '0 16px' }}>{error}</p>
+  if (!ready) return <p className="muted computer-note">Connecting…</p>
+  return <webview src={url} partition="computers" style={{ flex: 1, minHeight: 0, width: '100%' }} />
 }

@@ -12,6 +12,8 @@ app.setPath('userData', join(app.getPath('appData'), 'workflows-egdb'))
 
 /** The session a link's page is shown in (LinkFocus's webview). */
 const LINKS = 'persist:links'
+/** The session computers' streams are shown in (ComputerFocus's webview): in memory, apart from the links'. */
+const COMPUTERS = 'computers'
 
 // A remote source's phone token, kept per URL so the next start opens it without asking again. In the app's userData
 // folder, mode 0600; encrypted with the OS keychain (safeStorage) where it is available, else plain (a `plain:`/`enc:`
@@ -92,7 +94,7 @@ async function main(): Promise<void> {
     preferences.nodeIntegration = false
     preferences.contextIsolation = true
     preferences.sandbox = true
-    if (!/^https?:/.test(params.src) || params.partition !== LINKS) event.preventDefault()
+    if (!/^https?:/.test(params.src) || (params.partition !== LINKS && params.partition !== COMPUTERS)) event.preventDefault()
   })
   win.webContents.on('did-attach-webview', (_e, guest) => {
     // A sign-in's popup (window.open with a size: Google's, GitHub's) opens in a window of the app, in the same session,
@@ -107,6 +109,16 @@ async function main(): Promise<void> {
     guest.on('did-navigate', (_e, _url, code, status) => !win.isDestroyed() && win.webContents.send('linkStatus', guest.id, code, status))
     // The view's keys still work while the page has the keyboard.
     guest.on('before-input-event', (event, input) => navKeys(win.webContents, event, input))
+  })
+
+  // A computer's stream needs headers a webview can't be given (E2B's traffic token): this session adds them to each
+  // request to that computer's addresses (`<port>-<id>.<domain>`), its WebSocket too. Held here, in memory only, as
+  // asked of the backend each time a computer's view opens; never stored.
+  const streamHeaders = new Map<string, Record<string, string>>()
+  session.fromPartition(COMPUTERS).webRequest.onBeforeSendHeaders((details, callback) => {
+    const id = /^\d+-([^.]+)\./.exec(new URL(details.url).hostname)?.[1]
+    const extra = id ? streamHeaders.get(id) : undefined
+    callback({ requestHeaders: extra ? { ...details.requestHeaders, ...extra } : details.requestHeaders })
   })
 
   let current: Backend | null = null
@@ -157,6 +169,12 @@ async function main(): Promise<void> {
   ipcMain.handle('rpc', (_e, method: string, args: unknown[], user: string | null) => {
     if (!current) throw new Error('Open a source first.')
     return current.call(method, args, user)
+  })
+
+  ipcMain.handle('computerStream', async (_e, itemId: string, user: string | null) => {
+    if (!current) throw new Error('Open a source first.')
+    const { id, headers } = (await current.call('computerHeaders', [itemId], user)) as { id: string; headers: Record<string, string> }
+    streamHeaders.set(id, headers)
   })
 
   // A file item onto the clipboard as a file: its own path when it is a file on this machine, otherwise its bytes

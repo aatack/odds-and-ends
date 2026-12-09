@@ -543,7 +543,10 @@ Computers (`computer.ts`) are E2B Desktop sandboxes, by an API key (`e2b_api_key
 computer. A `computer` item's id is the sandbox's, made by `computer_start` with its `stream_url` and nothing else (no
 topic, no UI). Its state (running, paused, stopped) is read from E2B, never stored; every computer stops itself
 `TIMEOUT_MS` (30 minutes) after it starts or resumes, fixed. Its screen is 1280×800, so coordinates are never scaled.
-An action answering `{ image: { data, mimeType }, … }` (`isImageAnswer`) goes over MCP as an image, the rest as text.
+An action answering `{ image: { data, mimeType }, … }` (`isImageAnswer`) goes over MCP as an image, the rest as text. Its live
+screen is a webview in the main process's in-memory `computers` session, which adds the stream's headers (E2B's traffic
+token) to each request to `<port>-<id>.<domain>`: asked of E2B (`computerHeaders`) each time the view opens, held in
+the main process only, never in egdb. The phone, with no main process, says the screen shows only in the desktop app.
 
 Slack (`slack.ts`) predates this and is still to be moved into it; Deepgram (a key for the window, no tools) is
 setup alone.

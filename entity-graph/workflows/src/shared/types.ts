@@ -521,6 +521,16 @@ export interface WorkflowsAPI {
    * `act`, pauses, resumes or stops it first.
    */
   computer: (itemId: string, act?: 'pause' | 'resume' | 'stop') => Promise<{ state: 'running' | 'paused' | 'stopped'; endsAt: number | null }>
+  /**
+   * The headers a running computer's stream needs (E2B's traffic token), read from its provider now and never stored.
+   * The app's main process asks for them and sends them with the stream's requests (`computerStream`).
+   */
+  computerHeaders: (itemId: string) => Promise<{ id: string; headers: Record<string, string> }>
+  /**
+   * The app on this machine only: readies the computers' session to open this computer's stream (its headers, from
+   * `computerHeaders`, kept in the main process only). The phone has none: there the live view is not shown.
+   */
+  computerStream?: (itemId: string) => Promise<void>
   /** Keeps a Deepgram key (encrypted), or forgets it (null). */
   setDeepgramKey: (key: string | null) => Promise<void>
   /** The Deepgram key, for the window to stream what is said to Deepgram; null with none. */
@@ -586,10 +596,10 @@ export interface LogEntry {
 export const API_METHODS = [
   'overview', 'catalog', 'create', 'send', 'runNow', 'drop', 'write', 'egdb', 'paste', 'keepFile', 'fileData', 'fileText', 'saveFileText', 'pin', 'setValue', 'setOwner',
   'rename',
-  'assign', 'wakeBot', 'users', 'signIn', 'integrations', 'addSlack', 'removeSlack', 'setIntegrationValue', 'integrationStatus', 'clearSlackCache', 'trustBotFolders', 'slackView', 'slackConversations', 'computer', 'setDeepgramKey', 'deepgramKey', 'hasDeepgram', 'mcp', 'regenerateMcpToken', 'setMcpPort',
+  'assign', 'wakeBot', 'users', 'signIn', 'integrations', 'addSlack', 'removeSlack', 'setIntegrationValue', 'integrationStatus', 'clearSlackCache', 'trustBotFolders', 'slackView', 'slackConversations', 'computer', 'computerHeaders', 'setDeepgramKey', 'deepgramKey', 'hasDeepgram', 'mcp', 'regenerateMcpToken', 'setMcpPort',
   'source', 'phone', 'setPhoneTailnet', 'setPhonePort', 'setPhoneTailnetPort', 'regeneratePhoneToken',
 ] as const satisfies readonly ApiMethod[]
 
-type ApiMethod = Exclude<keyof WorkflowsAPI, 'onChange' | 'onBack' | 'onForward' | 'onLinkStatus' | 'setUser' | 'openSource' | 'closeSource' | 'setToken' | 'token' | 'copyFile'>
+type ApiMethod = Exclude<keyof WorkflowsAPI, 'onChange' | 'onBack' | 'onForward' | 'onLinkStatus' | 'setUser' | 'openSource' | 'closeSource' | 'setToken' | 'token' | 'copyFile' | 'computerStream'>
 /** Fails to compile while a call is left out of API_METHODS. */
 export const API_METHODS_COMPLETE: Exclude<ApiMethod, (typeof API_METHODS)[number]> extends never ? true : never = true

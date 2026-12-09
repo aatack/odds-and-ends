@@ -12,7 +12,7 @@ import type { Engine } from '../engine/engine'
 import { catalog } from '../engine/mcp'
 import { egdbCall, type EgdbTarget } from './egdbProxy'
 
-type Methods = Omit<WorkflowsAPI, 'onChange' | 'onBack' | 'onForward' | 'onLinkStatus' | 'setUser' | 'openSource' | 'closeSource' | 'setToken' | 'token' | 'copyFile'>
+type Methods = Omit<WorkflowsAPI, 'onChange' | 'onBack' | 'onForward' | 'onLinkStatus' | 'setUser' | 'openSource' | 'closeSource' | 'setToken' | 'token' | 'copyFile' | 'computerStream'>
 type Handlers = { [K in keyof Methods]: (...args: Parameters<Methods[K]>) => unknown }
 
 /** Calls that need nobody signed in: signing in, seeing who there is to sign in as, and which source it is (the phone asks first). */
@@ -59,6 +59,10 @@ export function handlers(engine: Engine, admin: Admin, me: string, source = '', 
       else if (act === 'stop') await engine.computers.stop(itemId)
       else if (act === 'resume') await resume(engine, itemId, me)
       return engine.computers.status(itemId)
+    },
+    computerHeaders: async (itemId) => {
+      if (engine.info(itemId)?.type !== 'computer') throw new Error(`${itemId} is not a computer.`)
+      return { id: itemId, headers: await engine.computers.streamHeaders(itemId) }
     },
     setDeepgramKey: (key) => engine.settings.setDeepgramKey(key),
     hasDeepgram: () => engine.settings.deepgramKey() !== null,

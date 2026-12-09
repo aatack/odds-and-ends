@@ -43,6 +43,10 @@ const fake: ComputerProvider = {
     return { streamUrl: `https://6080-${id}.e2b.app/vnc.html?password=y` }
   },
   stop: async (id) => void states.delete(id),
+  streamHeaders: async (id) => {
+    if (states.get(id) !== 'running') throw new Error(`Computer ${id} is ${states.get(id) ?? 'stopped'}.`)
+    return { 'e2b-traffic-access-token': `token-${id}` }
+  },
   screenshot: async (id) => {
     if (states.get(id) !== 'running') throw new Error(`Computer ${id} is ${states.get(id) ?? 'stopped'}.`)
     return blank()
@@ -91,6 +95,9 @@ await assert.rejects(call('computer_screenshot', { computer_id: 'not-a-computer'
 // State, from the provider, through the window's call; pause, resume (a new stream URL is written) and stop.
 const api = handlers(engine, admin, 'alex') as unknown as { computer: (id: string, act?: 'pause' | 'resume' | 'stop') => Promise<ComputerStatus> }
 assert.deepEqual(await api.computer(id), { state: 'running', endsAt: 1_000 })
+// Its stream's headers: asked of the provider, never stored on the item.
+assert.deepEqual(await (api as unknown as { computerHeaders: (id: string) => Promise<unknown> }).computerHeaders(id), { id, headers: { 'e2b-traffic-access-token': 'token-sbx-1' } })
+assert.ok(!JSON.stringify(engine.info(id)!.params).includes('token-'), 'the token is not stored')
 assert.equal((await api.computer(id, 'pause')).state, 'paused')
 await assert.rejects(call('computer_screenshot', { computer_id: id }), /paused/)
 assert.equal(await call('computer_resume', { computer_id: id }), 'Resumed.')
