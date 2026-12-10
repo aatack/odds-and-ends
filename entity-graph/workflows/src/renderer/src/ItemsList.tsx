@@ -253,7 +253,7 @@ export function ItemsList(props: {
             if ('bot' in line)
               return (
                 <div key={line.key} className={`row ${selected}`} onClick={() => choose(line)} onMouseMove={hover}>
-                  {line.chosen ? <Check className="icon" /> : line.bot.id in TYPE_NAME ? <TypeIcon type={line.bot.id as ItemKind} /> : <Avatar id={line.bot.id} bot={line.bot.bot !== false} />}
+                  {line.chosen ? <Check className="icon" /> : line.bot.id in TYPE_NAME ? <TypeIcon type={line.bot.id as ItemKind} /> : overview?.scripts.some((x) => x.id === line.bot.id) ? <TypeIcon type="script" /> : <Avatar id={line.bot.id} bot={line.bot.bot !== false} />}
                   <span className="row-title"><Marked text={line.bot.name} phrase={text} /></span>
                   <span className="muted row-status">{line.chosen ? 'Remove' : (line.bot.status ?? verb)}</span>
                 </div>

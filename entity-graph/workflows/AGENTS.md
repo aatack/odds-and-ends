@@ -713,13 +713,13 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
   Everything is as that person sees it: `withYou`, Next, the recent lists. Another source starts with an
   empty stack of views.
 - **The left pane** (`SideNav`, desktop only) has three sections, each opened by its chevron (which are open is kept
-  in local storage) to list its items beneath, smaller and indented: **Inbox** (what is assigned to you; its name
+  in local storage; all shut at first) to list its items beneath, smaller and indented: **Inbox** (what is assigned to you; its name
   opens the inbox), **Bots** (those you own; its name opens the bots page) and **Favourites** (what is pinned to you,
   `finder`'s pinned, up to 16: notes and sources of truth more than tasks). Each item opens it and has the item menu.
   At its foot, who is signed in (a menu with Integrations, Types, MCP, Phone and Edit log, then the source and the
   looks) and Help beside it.
-- **Avatars** (`avatars.tsx`): every bot and person is drawn as one of eight drawings (robot heads for bots, abstract
-  marks for people) on one of eight of Flow's hues, chosen by a hash of their id, so it never changes. It is drawn as
+- **Avatars** (`avatars.tsx`): every bot and person is drawn as a circle with one of eight drawings (a plain face for bots,
+  an abstract mark for people) on one of eight of Flow's hues, chosen by a hash of their id, so it never changes. It is drawn as
   an `.icon`, wherever a bot's or person's icon would be: the chat, pills, assignees, the left pane, the bots page.
 - **The right pane** starts with Assignees and Owner (`.side-fields`: the labels a column as wide as the wider, each
   box filling the rest), then the actions: Assign me or Unassign me (Ctrl+U), Drop, the type's own.

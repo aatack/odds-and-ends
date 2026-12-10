@@ -304,8 +304,8 @@ const MENU_PAGES: { kind: 'integrations' | 'types' | 'mcp' | 'phone' | 'log'; la
   { kind: 'log', label: 'Edit log', icon: History },
 ]
 
-/** Which of the left pane's sections are open, kept between runs. */
-const navOpenAtom = atomWithStorage<Record<string, boolean>>('workflows.sideNav', { inbox: true, bots: false, favourites: true }, undefined, { getOnInit: true })
+/** Which of the left pane's sections are open, kept between runs: all shut at first. */
+const navOpenAtom = atomWithStorage<Record<string, boolean>>('workflows.sideNav.v2', {}, undefined, { getOnInit: true })
 
 /**
  * The left pane, on a desktop: Inbox (what is assigned to you), Bots (those you own) and Favourites (what is pinned to

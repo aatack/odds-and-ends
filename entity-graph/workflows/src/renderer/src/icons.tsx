@@ -37,13 +37,11 @@ export const TYPE_NAME: Record<ItemKind, string> = {
 /** Whether a bot has the item: one of `bots` is among who has it (a script having it is not a bot). */
 export const withBot = (item: Item, bots: { id: string }[]): boolean => item.assignees.some((a) => bots.some((b) => b.id === a))
 
-/** Who an item is with: you, a bot (one on it, or someone else has it), or with nobody, its type. */
+/** An item's own icon: a bot's or person's avatar, else its type's. */
 export function ItemIcon({ item }: { item: Item }) {
   // A bot or a person is their avatar.
   if (item.type === 'bot' || item.type === 'user') return <Avatar id={item.id} bot={item.type === 'bot'} name={item.title} />
-  if (item.withYou) return <User className="icon" aria-label="You" />
-  if (item.bot || item.assignees.length) return <Bot className="icon" aria-label={item.bot ? 'A bot is on it' : 'With a bot'} />
-  // Nobody has it: what it is.
+  // Anything else: what it is (who has it shows elsewhere).
   const [Icon, name] = typeIcon(item.type)
   return <Icon className={typeClass(item.type)} aria-label={name} />
 }
