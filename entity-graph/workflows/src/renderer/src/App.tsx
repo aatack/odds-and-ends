@@ -399,7 +399,7 @@ function NavSection(props: { id: string; label: string; icon: LucideIcon; open: 
         <button data-ui className="side-nav-page side-nav-head" title={props.title} onClick={props.onOpen}>
           <Icon className="icon side-nav-icon" />
           {label}
-          {props.status ? <span className="menu-status">{props.status}</span> : props.count ? <span className="side-nav-count">{props.count}</span> : null}
+          {props.status ? <span className="side-nav-count">{props.status}</span> : props.count ? <span className="side-nav-count">{props.count}</span> : null}
         </button>
       </div>
       <div className="side-nav-children" aria-hidden={!open}>

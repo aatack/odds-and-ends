@@ -43,8 +43,12 @@ const BOTS: ReactNode[] = [
     {eyes(17.5)}
     <circle cx="16" cy="9" r="1.6" fill={W} />
   </>,
-  // A visor.
-  <rect x="9" y="14" width="14" height="4" rx="2" fill={W} />,
+  // A visor, an antenna (a bar alone read as a no-entry sign).
+  <>
+    <rect x="10.5" y="15" width="11" height="3.4" rx="1.7" fill={W} />
+    <path d="M16 12V9" stroke={W} strokeWidth="1.6" strokeLinecap="round" />
+    <circle cx="16" cy="8.4" r="1.4" fill={W} />
+  </>,
   // One eye.
   <circle cx="16" cy="16" r="3.2" fill={W} />,
   // Square eyes.

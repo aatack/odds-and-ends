@@ -1,12 +1,12 @@
 // Lucide (lucide.dev, ISC): its robot is what a bot looks like here, and the
 // rest come from it too so that they match.
-import { Bot, Box, File, Monitor, Search, GitPullRequest, Hash, Layers, Link, MessageCircle, Settings, ShieldCheck, SquareCode, User, type LucideIcon } from 'lucide-react'
+import { Bot, Box, File, Monitor, Search, GitPullRequest, Hash, Link, MessageCircle, MessageSquare, Settings, ShieldCheck, SquareCode, User, type LucideIcon } from 'lucide-react'
 import type { ItemKind, Item, ItemInfo } from '../../shared/types'
 import { Avatar } from './avatars'
 
 /** One icon an item type. */
 export const TYPE_ICON: Record<ItemKind, LucideIcon> = {
-  topic: Layers,
+  topic: MessageSquare,
   script: SquareCode,
   link: Link,
   github_pr: GitPullRequest,
