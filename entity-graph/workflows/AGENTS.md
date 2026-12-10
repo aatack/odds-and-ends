@@ -502,7 +502,7 @@ indented tree with ids, cut at 100 lines with the ids to ask for the rest; a run
 
 ## The search page
 
-**Help** (the left pane's first page, `kind: 'home'`), **Integrations** and **Types** each open on a guide:
+**Help** (the ? beside who is signed in, at the foot of the left pane, `kind: 'home'`), **Integrations** and **Types** each open on a guide:
 `guide(page, reader)` in `shared/paradigm.ts`, in sections written once for two readers (`GuideDoc.tsx`). *For people*
 is markdown that draws a link to `#<page>` as a button that goes there (`#next` does Next; `GoContext` in
 `Markdown.tsx`) and `code` as keys; *For bots* is the raw markdown, which Copy copies and the `paradigm` tool answers
@@ -617,7 +617,12 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
   it owns, and so on: the finder for that item; a person's or bot's home), and **Debug** (pushed, the same
   for everything). People and bots open on Inbox; topics and scripts on Comments; the rest on Focus.
 - **The same design rules as entity-graph:** no motion, no pointer cursor,
-  restrained colour, tone rather than borders. Tailwind v4 provides the tokens.
+  restrained colour, tone rather than borders. **For now, the Demo theme alone breaks two** (asked for in topic
+  8b904529, "Demo theme styling", to make it demo-ready; temporary): it has Flow's motion (short eased transitions:
+  views rising in, menus scaling in, the left pane's sections folding, hover tints; `@media (prefers-reduced-motion:
+  no-preference)` in `themes.css`, outranking `index.css`'s rule against motion), and a spot of colour (each item
+  type's icon its hue, `t-<type>` from `typeClass`; the left pane's sections; buttons by purpose, as `tone`s:
+  `assign`, `unassign`, `drop`). Every other theme stays still and grey. Tailwind v4 provides the tokens.
   The app's own CSS (`styles.css`) sits in `@layer components`, so the
   components' utilities win over it. Its buttons are `button[data-ui]`, so it
   never styles the components' buttons.
@@ -707,9 +712,17 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
   The left pane's menu has Sign out and Close source (which stops the source's backend, if the app started it).
   Everything is as that person sees it: `withYou`, Next, the recent lists. Another source starts with an
   empty stack of views.
-- **Pinned, in the left pane** (`PinnedToMe`, desktop only): under the pages and a rule, what is pinned to you, as
-  shortcuts (`finder`'s pinned, up to 16). These are notes and sources of truth more than tasks; any can still be
-  assigned to be worked on. Each opens its item and has the item menu.
+- **The left pane** (`SideNav`, desktop only) has three sections, each opened by its chevron (which are open is kept
+  in local storage) to list its items beneath, smaller and indented: **Inbox** (what is assigned to you; its name
+  opens the inbox), **Bots** (those you own; its name opens the bots page) and **Favourites** (what is pinned to you,
+  `finder`'s pinned, up to 16: notes and sources of truth more than tasks). Each item opens it and has the item menu.
+  At its foot, who is signed in (a menu with Integrations, Types, MCP, Phone and Edit log, then the source and the
+  looks) and Help beside it.
+- **Avatars** (`avatars.tsx`): every bot and person is drawn as one of eight drawings (robot heads for bots, abstract
+  marks for people) on one of eight of Flow's hues, chosen by a hash of their id, so it never changes. It is drawn as
+  an `.icon`, wherever a bot's or person's icon would be: the chat, pills, assignees, the left pane, the bots page.
+- **The right pane** starts with Assignees and Owner (`.side-fields`: the labels a column as wide as the wider, each
+  box filling the rest), then the actions: Assign me or Unassign me (Ctrl+U), Drop, the type's own.
 - **Bots** (`BotsPage`, in the left pane) lists the bots, with what each has and whether it is working or when it
   runs next, counting down), and creates new ones (a name and instructions; the rest has defaults). A bot opens on its
   Assignments; its Focus is `BotView` (its model, cycle and state; Wake now; its last run in a line; Settings,

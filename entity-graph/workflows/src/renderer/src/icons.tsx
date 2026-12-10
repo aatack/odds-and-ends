@@ -2,6 +2,7 @@
 // rest come from it too so that they match.
 import { Bot, Box, File, Monitor, Search, GitPullRequest, Hash, Layers, Link, MessageCircle, Settings, ShieldCheck, SquareCode, User, type LucideIcon } from 'lucide-react'
 import type { ItemKind, Item, ItemInfo } from '../../shared/types'
+import { Avatar } from './avatars'
 
 /** One icon an item type. */
 export const TYPE_ICON: Record<ItemKind, LucideIcon> = {
@@ -38,19 +39,24 @@ export const withBot = (item: Item, bots: { id: string }[]): boolean => item.ass
 
 /** Who an item is with: you, a bot (one on it, or someone else has it), or with nobody, its type. */
 export function ItemIcon({ item }: { item: Item }) {
+  // A bot or a person is their avatar.
+  if (item.type === 'bot' || item.type === 'user') return <Avatar id={item.id} bot={item.type === 'bot'} name={item.title} />
   if (item.withYou) return <User className="icon" aria-label="You" />
   if (item.bot || item.assignees.length) return <Bot className="icon" aria-label={item.bot ? 'A bot is on it' : 'With a bot'} />
   // Nobody has it: what it is.
   const [Icon, name] = typeIcon(item.type)
-  return <Icon className="icon" aria-label={name} />
+  return <Icon className={typeClass(item.type)} aria-label={name} />
 }
+
+/** An icon's classes, with its type's (`t-<type>`): a theme may colour each type (the demo's does). */
+export const typeClass = (type: string): string => `icon t-${type}`
 
 /** An item type's icon, named for whoever hovers it. */
 export function TypeIcon({ type }: { type: ItemKind }) {
   const [Icon, name] = typeIcon(type)
   return (
     <span className="type-icon" title={name}>
-      <Icon className="icon" />
+      <Icon className={typeClass(type)} />
     </span>
   )
 }
@@ -75,11 +81,11 @@ export function itemInfoIcon(e: { type: ItemKind }): [LucideIcon, string] {
 }
 
 /** An item's icon, inline. */
-export function ItemInfoIcon({ info }: { info: { type: ItemKind; createdBy: string; params?: Record<string, unknown> } }) {
+export function ItemInfoIcon({ info }: { info: { id?: string; type: ItemKind; createdBy: string; params?: Record<string, unknown>; summary?: string } }) {
   const [Icon, name] = itemInfoIcon(info)
   return (
     <span className="type-icon" title={name}>
-      <Icon className="icon" />
+      {info.id && (info.type === 'bot' || info.type === 'user') ? <Avatar id={info.id} bot={info.type === 'bot'} /> : <Icon className={typeClass(info.type)} />}
     </span>
   )
 }

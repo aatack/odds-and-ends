@@ -1,4 +1,5 @@
 import { Bot } from 'lucide-react'
+import { Avatar } from './avatars'
 import { useState } from 'react'
 import { useEgdb } from 'egdb-client/react'
 import type { Agent } from '../../shared/types'
@@ -78,7 +79,7 @@ export function BotsPage({ bots, act, onOpen, mobile = false }: { bots: Agent[];
         <div className="list">
           {bots.map((b) => (
             <div key={b.id} className="row" onClick={() => onOpen(b.id)}>
-              <Bot className="icon" />
+              <Avatar id={b.id} bot name={b.name} />
               <span className="row-title">{b.name}</span>
               <span className="muted row-status">
                 {b.model || 'default model'}

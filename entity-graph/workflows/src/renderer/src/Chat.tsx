@@ -16,12 +16,12 @@ type Act = (fn: () => Promise<unknown>) => Promise<void>
 export { minutes, time } from './time'
 
 /** Who made an item, if it is someone to open: a bot (its run's actor, `bot:<id>`) or a person; else null. */
-function ownerOf(o: Overview, by: string): { id: string; name: string } | null {
+function ownerOf(o: Overview, by: string): { id: string; name: string; bot: boolean } | null {
   const id = by.startsWith('bot:') ? by.slice(4) : by
   const bot = o.bots.find((b) => b.id === id)
-  if (bot) return { id, name: bot.name }
+  if (bot) return { id, name: bot.name, bot: true }
   const person = o.users.find((u) => u.id === id)
-  return person ? { id, name: person.name } : null
+  return person ? { id, name: person.name, bot: false } : null
 }
 
 /** The words an item shows in the chat, for Ctrl+F: its card's text (`cardText`), whatever its type. */
@@ -60,6 +60,7 @@ export function Chat(props: { detail: ItemDetail; overview: Overview; catalog: C
             who={isPerson(overview, e.createdBy) ? nameOf(overview, e.createdBy) : null}
             ownerId={ownerOf(overview, e.createdBy)?.id ?? null}
             ownerName={ownerOf(overview, e.createdBy)?.name ?? null}
+            ownerBot={ownerOf(overview, e.createdBy)?.bot ?? false}
             find={find}
             catalog={catalog}
             act={act}
@@ -81,6 +82,7 @@ type MessageProps = {
   who: string | null
   ownerId: string | null
   ownerName: string | null
+  ownerBot: boolean
   find: string
   catalog: Catalog
   act: Act
@@ -97,7 +99,7 @@ const Message = memo(function Message(props: MessageProps) {
   const menu = useItemMenu()
   return (
     <div className={`bubble-row ${mine ? 'mine' : 'theirs'}`}>
-      {!mine && <ItemAvatar info={e} owner={props.ownerId ? { name: props.ownerName ?? props.ownerId, onOpen: () => props.onOpen(props.ownerId!) } : null} />}
+      {!mine && <ItemAvatar info={e} owner={props.ownerId ? { id: props.ownerId, bot: props.ownerBot, name: props.ownerName ?? props.ownerId, onOpen: () => props.onOpen(props.ownerId!) } : null} />}
       <div className="bubble-stack">
         <div className={`bubble bubble-${e.type}`} title={`${who ? `${who}, ` : ''}${time(e.createdAt)}`} {...menu(e.id, () => props.onEdit(e.id), undefined, { parent: props.here, via: 'comments' })}>
           {!mine && who && <span className="bubble-who">{who}</span>}

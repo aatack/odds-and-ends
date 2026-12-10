@@ -32,7 +32,7 @@ export const TYPE_ACTIONS: Partial<Record<string, (e: Target, ctx: { act: Act })
  */
 export function itemActions(e: Target, ctx: { act: Act }): ItemAction[] {
   const own: ItemAction[] = [
-    { id: 'drop', label: 'Drop', title: 'Take its owner and everyone who has it off it', important: true, icon: CircleX, tone: '', run: () => void ctx.act(() => api().drop(e.id)) },
+    { id: 'drop', label: 'Drop', title: 'Take its owner and everyone who has it off it', important: true, icon: CircleX, tone: 'drop', run: () => void ctx.act(() => api().drop(e.id)) },
   ]
   return [
     ...own,

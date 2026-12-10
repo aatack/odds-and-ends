@@ -67,7 +67,7 @@ export function Modal({
   return createPortal(
     <div
       className={cn(
-        'fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-gray-950/30 p-6',
+        'modal-backdrop fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-gray-950/30 p-6',
         blur && 'backdrop-blur-sm',
       )}
       onClick={onClose}
@@ -76,7 +76,7 @@ export function Modal({
         ref={card}
         tabIndex={-1}
         className={cn(
-          'my-6 w-full rounded-xl bg-white shadow-lg focus:outline-none',
+          'modal-card my-6 w-full rounded-xl bg-white shadow-lg focus:outline-none',
           WIDTHS[size],
           // Exactly the room left by the backdrop's padding and the card's own
           // margin (1.5rem each, top and bottom), so the tall card fills the

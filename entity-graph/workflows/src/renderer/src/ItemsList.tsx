@@ -1,4 +1,6 @@
 import fuzzysort from 'fuzzysort'
+import type { ItemKind } from '../../shared/types'
+import { Avatar } from './avatars'
 import { useAtomValue } from 'jotai'
 import { Bot, Check, Plus, Search, User } from 'lucide-react'
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
@@ -6,7 +8,7 @@ import type { Item } from '../../shared/types'
 import { Elapsed } from './time'
 import { useItemMenu } from './ItemMenu'
 import { ItemPicker } from './ItemPicker'
-import { ItemIcon } from './icons'
+import { ItemIcon, TypeIcon, TYPE_NAME } from './icons'
 import { FINDER_SECTIONS, SECTIONS, type Recent, type SectionId } from './sections'
 import { api } from './useWorkflows'
 import { everyone } from './people'
@@ -251,7 +253,7 @@ export function ItemsList(props: {
             if ('bot' in line)
               return (
                 <div key={line.key} className={`row ${selected}`} onClick={() => choose(line)} onMouseMove={hover}>
-                  {line.chosen ? <Check className="icon" /> : line.bot.bot === false ? <User className="icon" /> : <Bot className="icon" />}
+                  {line.chosen ? <Check className="icon" /> : line.bot.id in TYPE_NAME ? <TypeIcon type={line.bot.id as ItemKind} /> : <Avatar id={line.bot.id} bot={line.bot.bot !== false} />}
                   <span className="row-title"><Marked text={line.bot.name} phrase={text} /></span>
                   <span className="muted row-status">{line.chosen ? 'Remove' : (line.bot.status ?? verb)}</span>
                 </div>

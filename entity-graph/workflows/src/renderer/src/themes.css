@@ -361,5 +361,67 @@ html[data-theme='demo'] button[data-ui].link.item-ref { border: none; border-rad
 html[data-theme='demo'] button[data-ui].link.item-ref:hover { background: var(--color-gray-200); }
 html[data-theme='demo'] .list h3 { font-weight: 500; color: var(--color-gray-500); }
 
+/* A spot of colour: each item type its own hue from Flow's palette (branch-demo's primitives), on its icon wherever
+ * it is drawn (`t-<type>`, icons.tsx); the left pane's sections each their own; buttons by what they do. */
+html[data-theme='demo'] {
+  --hue-blue: #395fe5; --hue-green: #129b12; --hue-orange: #e56c00; --hue-red: #d21e21;
+  --hue-yellow: #d6a51f; --hue-fuchsia: #a30bb7; --hue-violet: #7f57b2; --hue-cyan: #1da8c3;
+}
+html[data-theme='demo'][data-mode='dark'] {
+  --hue-blue: #6288ef; --hue-green: #69c265; --hue-orange: #ff9c5c; --hue-red: #e36358;
+  --hue-yellow: #f7c427; --hue-fuchsia: #bb5bca; --hue-violet: #9b7ec6; --hue-cyan: #6acbe1;
+}
+html[data-theme='demo'] .t-topic { color: var(--hue-blue); }
+html[data-theme='demo'] .t-script { color: var(--hue-violet); }
+html[data-theme='demo'] .t-link { color: var(--hue-cyan); }
+html[data-theme='demo'] .t-github_pr { color: var(--hue-green); }
+html[data-theme='demo'] .t-file { color: var(--hue-orange); }
+html[data-theme='demo'] .t-slack_message, html[data-theme='demo'] .t-slack_channel { color: var(--hue-fuchsia); }
+html[data-theme='demo'] .t-computer { color: var(--hue-yellow); }
+html[data-theme='demo'] .t-bot { color: var(--hue-violet); }
+html[data-theme='demo'] .t-user { color: var(--hue-cyan); }
+html[data-theme='demo'] .nav-inbox .side-nav-icon { color: var(--hue-blue); }
+html[data-theme='demo'] .nav-bots .side-nav-icon { color: var(--hue-violet); }
+html[data-theme='demo'] .nav-favourites .side-nav-icon { color: var(--hue-yellow); }
+/* Buttons by purpose: assign green, unassign and drop red (quiet till hovered), stop red, resume green. */
+html[data-theme='demo'] button[data-ui].side-action { background: none; box-shadow: 0 0 0 1px var(--color-gray-200); color: var(--color-gray-700); }
+html[data-theme='demo'] button[data-ui].side-action:hover { background: var(--color-gray-100); filter: none; }
+html[data-theme='demo'] button[data-ui].side-action.assign .icon { color: var(--hue-green); }
+html[data-theme='demo'] button[data-ui].side-action.unassign .icon, html[data-theme='demo'] button[data-ui].side-action.drop .icon { color: var(--hue-red); }
+html[data-theme='demo'] button[data-ui].side-action.drop:hover, html[data-theme='demo'] button[data-ui].side-action.unassign:hover { color: var(--hue-red); background: color-mix(in srgb, var(--hue-red) 8%, var(--panel)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--hue-red) 30%, transparent); }
+html[data-theme='demo'] button[data-ui].side-action.assign:hover { color: var(--hue-green); background: color-mix(in srgb, var(--hue-green) 8%, var(--panel)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--hue-green) 30%, transparent); }
+html[data-theme='demo'] button[data-ui].danger { color: var(--hue-red); }
+html[data-theme='demo'] .assignee-pill { background: none; box-shadow: 0 0 0 1px var(--color-gray-200); padding: 4px 8px 4px 10px; border-radius: 8px; }
+html[data-theme='demo'] .assignee-pill:hover { background: var(--color-gray-100); filter: none; }
+html[data-theme='demo'] .side-heading { color: var(--color-gray-500); }
+html[data-theme='demo'] .avatar { background: var(--color-gray-100); }
+
+/* Motion, in the demo only, for now (AGENTS.md: the rest of the app has none). Flow's own (branch-demo's motion.css):
+ * short, eased out, 150 to 280ms. It overrides index.css's rule against motion, which outranks it only here. */
+@keyframes demo-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes demo-rise-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes demo-scale-in { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: none; } }
+@keyframes demo-slide-in { from { opacity: 0; transform: translateX(-6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: no-preference) {
+  html[data-theme='demo'] button[data-ui], html[data-theme='demo'] .row, html[data-theme='demo'] .side-nav-row, html[data-theme='demo'] .assignee-pill {
+    transition: background-color 120ms ease-out, color 120ms ease-out, box-shadow 120ms ease-out, filter 120ms ease-out !important;
+  }
+  /* A view coming on screen rises in; its chat's messages with it. */
+  html[data-theme='demo'] .view-body { animation: demo-rise-in 220ms cubic-bezier(0.23, 1, 0.32, 1) both !important; }
+  html[data-theme='demo'] .bubble-row { animation: demo-rise-in 280ms cubic-bezier(0.23, 1, 0.32, 1) backwards !important; }
+  /* Menus and pickers scale in from where they open. */
+  html[data-theme='demo'] .menu, html[data-theme='demo'] .popover { animation: demo-scale-in 150ms ease-out both !important; transform-origin: top left; }
+  html[data-theme='demo'] .modal-backdrop { animation: demo-fade-in 150ms ease-out both !important; }
+  html[data-theme='demo'] .modal-card { animation: demo-scale-in 180ms cubic-bezier(0.23, 1, 0.32, 1) both !important; }
+  /* The left pane's sections fold open and shut, their chevrons turning, their items sliding in. */
+  html[data-theme='demo'] .side-nav-children { transition: grid-template-rows 280ms cubic-bezier(0.32, 0.72, 0, 1), visibility 0s linear 280ms !important; }
+  html[data-theme='demo'] .side-nav-section.open .side-nav-children { transition: grid-template-rows 280ms cubic-bezier(0.32, 0.72, 0, 1), visibility 0s !important; }
+  html[data-theme='demo'] .side-nav-toggle .icon { transition: transform 200ms cubic-bezier(0.32, 0.72, 0, 1) !important; }
+  html[data-theme='demo'] .side-nav-section.open .side-nav-child { animation: demo-slide-in 200ms ease-out backwards !important; }
+  html[data-theme='demo'] .side-pill { animation: demo-fade-in 200ms ease-out backwards !important; }
+  html[data-theme='demo'] .side-nav-working { animation: demo-pulse 1.4s ease-in-out infinite alternate !important; }
+}
+@keyframes demo-pulse { from { opacity: 1; } to { opacity: 0.35; } }
+
 /* A pin in the right pane is a card the pane's width, in every theme (after the themes' pills, so it wins). */
 html .side-pill button[data-ui].link.item-ref { padding: 6px 10px; border-radius: 8px; align-items: center; }

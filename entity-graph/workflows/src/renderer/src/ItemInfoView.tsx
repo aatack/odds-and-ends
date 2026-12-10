@@ -79,7 +79,7 @@ function Special({ detail }: { detail: ItemInfoDetail; onOpen: (id: string) => v
 /** Values as a table: words as words, anything else as JSON. */
 function Values({ values }: { values: Record<string, unknown> }) {
   const rows = Object.entries(values).filter(([, v]) => v !== undefined)
-  if (!rows.length) return <p className="muted">Nothing.</p>
+  if (!rows.length) return null
   return (
     <table className="params">
       <tbody>

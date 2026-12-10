@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Avatar } from './avatars'
 import type { Catalog, Item, ItemDetail, ItemInfo, ItemInfoDetail, Overview } from '../../shared/types'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleHelp, History, Inbox, Menu, PanelRight, Plug, Server, Shapes, SkipForward, Smartphone, X, type LucideIcon } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleHelp, History, Inbox, Menu, PanelRight, Plug, Server, Shapes, SkipForward, Smartphone, Star, X, type LucideIcon } from 'lucide-react'
 import { itemActions } from './itemActions'
 import { Dropdown, DropdownItem, DropdownSeparator } from './components/ui/Dropdown'
 import { TypesPage } from './TypesPage'
@@ -29,7 +30,8 @@ import { pasteHere, usePaste } from './paste'
 import { NotesView } from './notes/NotesView'
 import { EgdbProvider, useEgdb, useUndo } from 'egdb-client/react'
 import { newEgdb } from './egdb'
-import { ItemInfoIcon, TypeIcon, TYPE_NAME } from './icons'
+import { ItemInfoIcon, TypeIcon, TYPE_NAME, typeClass, typeIcon } from './icons'
+import { atomWithStorage } from 'jotai/utils'
 import { IntegrationsPage } from './IntegrationsPage'
 import { McpPage } from './McpPage'
 import { defaultActions } from './defaultActions'
@@ -49,7 +51,7 @@ import { FindLine } from './FindLine'
 import { AssignMeButton, AssigneePill, OwnerPill, PickPill, toggleMe } from './Assignees'
 import { BotsPage, botStatus } from './BotsPage'
 import { BotView } from './BotView'
-import { Bot, SquareCode, User as UserIcon } from 'lucide-react'
+import { Bot, SquareCode } from 'lucide-react'
 import { everyone, nameOf, sourceAtom, userAtom, type Someone } from './people'
 import { begin, cameByLink, Start } from './Start'
 import { inBrowser, REFUSED_EVENT, useMobile, usePhoneView } from './phone'
@@ -260,7 +262,7 @@ export function App({ mobile, onSignOut, onCloseSource }: { mobile: boolean; onS
         return (
           <Pill
             id={id}
-            icon={bot ? <Bot className="icon" /> : <UserIcon className="icon" />}
+            icon={<Avatar id={id} bot={!!bot} />}
             label={bot?.name ?? person!.name}
             onOpen={bot ? () => open({ kind: 'event', id }) : undefined}
           />
@@ -293,11 +295,8 @@ export function App({ mobile, onSignOut, onCloseSource }: { mobile: boolean; onS
 const ItemsContext = createContext<ReturnType<typeof useWorkflows> | null>(null)
 const useItems = () => useContext(ItemsContext)!
 
-/** The pages, in the left pane, the one on screen marked. */
-const PAGES: { kind: 'home' | 'items' | 'bots' | 'integrations' | 'types' | 'mcp' | 'phone' | 'log'; label: string; icon: LucideIcon; title?: string }[] = [
-  { kind: 'home', label: 'Help', icon: CircleHelp, title: 'How this works' },
-  { kind: 'items', label: 'Inbox', icon: Inbox, title: 'Inbox (Ctrl+L): what is assigned to you, what you own, what is pinned to you' },
-  { kind: 'bots', label: 'Bots', icon: Bot },
+/** The pages the left pane's menu (under who is signed in) goes to; Inbox, Bots and Help are in the pane itself. */
+const MENU_PAGES: { kind: 'integrations' | 'types' | 'mcp' | 'phone' | 'log'; label: string; icon: LucideIcon }[] = [
   { kind: 'integrations', label: 'Integrations', icon: Plug },
   { kind: 'types', label: 'Types', icon: Shapes },
   { kind: 'mcp', label: 'MCP', icon: Server },
@@ -305,65 +304,107 @@ const PAGES: { kind: 'home' | 'items' | 'bots' | 'integrations' | 'types' | 'mcp
   { kind: 'log', label: 'Edit log', icon: History },
 ]
 
+/** Which of the left pane's sections are open, kept between runs. */
+const navOpenAtom = atomWithStorage<Record<string, boolean>>('workflows.sideNav', { inbox: true, bots: false, favourites: true }, undefined, { getOnInit: true })
+
 /**
- * The left pane, on a desktop: the pages to go to, and below them a menu with who is signed in and on which source
- * (to leave either), and how the app looks.
+ * The left pane, on a desktop: Inbox (what is assigned to you), Bots (those you own) and Favourites (what is pinned to
+ * you), each opening with its chevron to list them; at the foot, who is signed in, whose menu has the other pages, the
+ * source and how the app looks; and Help beside it.
  */
 function SideNav({ onSignOut, onCloseSource }: { onSignOut: () => void; onCloseSource: () => void }) {
   const w = useItems()
+  const menu = useItemMenu()
+  const me = w.overview.me.id
   const busy = w.overview.bots.filter((b) => b.runId).length
   const source = useAtomValue(sourceAtom)
   const at = w.view?.kind ?? 'items'
+  const on = w.view?.kind === 'event' ? w.view.id : null
+  const [openSections, setOpenSections] = useAtom(navOpenAtom)
+  const toggle = (id: string) => setOpenSections({ ...openSections, [id]: !openSections[id] })
+  const inbox = w.overview.items.filter((i) => i.assignees.includes(me))
+  const bots = w.overview.bots.filter((b) => b.owner === me)
+  const { pinned } = useFinderItems([me], me, w.overview, !!me)
+  const child = (id: string, icon: ReactNode, label: string, extra?: ReactNode) => (
+    <button key={id} data-ui className={`side-nav-page side-nav-child ${on === id ? 'chosen' : ''}`} onClick={() => w.open({ kind: 'event', id })} {...menu(id)}>
+      {icon}
+      <span className="pill-label">{label}</span>
+      {extra}
+    </button>
+  )
   return (
     <nav className="side-nav">
       <div className="side-nav-pages">
-        {/* Only here, not on the phone: the phone may not change how it is reached. */}
-        {PAGES.filter((p) => p.kind !== 'phone' || !inBrowser).map((p) => (
-          <button key={p.kind} data-ui className={`side-nav-page ${at === p.kind ? 'chosen' : ''}`} title={p.title} onClick={() => w.open({ kind: p.kind })}>
-            <p.icon className="icon" />
-            {p.label}
-            {p.kind === 'bots' && busy > 0 && <span className="menu-status">{busy} working</span>}
-          </button>
-        ))}
-        <PinnedToMe />
+        <NavSection id="inbox" label="Inbox" icon={Inbox} open={!!openSections.inbox} onToggle={toggle} chosen={at === 'items'} title="Inbox (Ctrl+L): what is assigned to you" onOpen={() => w.open({ kind: 'items' })} count={inbox.length}>
+          {inbox.map((i) => child(i.id, <NavIcon id={i.id} type={i.type} />, i.title))}
+        </NavSection>
+        <NavSection id="bots" label="Bots" icon={Bot} open={!!openSections.bots} onToggle={toggle} chosen={at === 'bots'} onOpen={() => w.open({ kind: 'bots' })} status={busy > 0 ? `${busy} working` : undefined}>
+          {bots.map((b) => child(b.id, <Avatar id={b.id} bot name={b.name} />, b.name, b.runId ? <span className="side-nav-working" title="Working" /> : undefined))}
+        </NavSection>
+        <NavSection id="favourites" label="Favourites" icon={Star} open={!!openSections.favourites} onToggle={toggle} title="What is pinned to you" onOpen={() => toggle('favourites')}>
+          {pinned.map((i) => child(i.id, <NavIcon id={i.id} type={i.type} />, i.title))}
+        </NavSection>
       </div>
-      <Dropdown
-        menuClassName="popover"
-        trigger={({ toggle }) => (
-          <button data-ui className="side-nav-page side-nav-me" title={source ?? undefined} onClick={toggle}>
-            <UserIcon className="icon" />
-            <span className="pill-label">{w.overview.me.name}</span>
-            <ChevronUp className="icon side-nav-chevron" />
-          </button>
-        )}
-      >
-        {(close) => <MenuOptions close={close} onSignOut={onSignOut} onCloseSource={onCloseSource} />}
-      </Dropdown>
+      <div className="side-nav-foot">
+        <Dropdown
+          menuClassName="popover"
+          trigger={({ toggle: open }) => (
+            <button data-ui className="side-nav-page side-nav-me" title={source ?? undefined} onClick={open}>
+              <Avatar id={me} bot={false} />
+              <span className="pill-label">{w.overview.me.name}</span>
+              <ChevronUp className="icon side-nav-chevron" />
+            </button>
+          )}
+        >
+          {(close) => (
+            <MenuOptions
+              close={close}
+              onSignOut={onSignOut}
+              onCloseSource={onCloseSource}
+              pages={MENU_PAGES.filter((p) => p.kind !== 'phone' || !inBrowser).map((p) => (
+                <DropdownItem key={p.kind} active={at === p.kind} onClick={() => { close(); w.open({ kind: p.kind }) }}>
+                  <p.icon className="icon menu-icon" /> {p.label}
+                </DropdownItem>
+              ))}
+            />
+          )}
+        </Dropdown>
+        <IconButton title="Help: how this works" onClick={() => w.open({ kind: 'home' })}>
+          <CircleHelp className={`size-[15px] ${at === 'home' ? 'side-nav-help-on' : ''}`} />
+        </IconButton>
+      </div>
     </nav>
   )
 }
 
+/** An item's icon in the left pane: a bot's or person's avatar, else its type's. */
+function NavIcon({ id, type }: { id: string; type: Item['type'] }) {
+  if (type === 'bot' || type === 'user') return <Avatar id={id} bot={type === 'bot'} />
+  const [Icon] = typeIcon(type)
+  return <Icon className={typeClass(type)} />
+}
+
 /**
- * The left pane's shortcuts: what is pinned to you, under a rule, as the right pane draws its sections. These are more
- * notes and sources of truth than tasks, though any can still be assigned (to a bot, or to you) to be worked on. Read
- * from the store, again as anything changes.
+ * One of the left pane's sections: a chevron that opens it (its items, smaller and indented, beneath), then its icon
+ * and name, which open its page (or, with none, open it too).
  */
-function PinnedToMe() {
-  const w = useItems()
-  const menu = useItemMenu()
-  const me = w.overview.me.id
-  const { pinned } = useFinderItems([me], me, w.overview, !!me)
-  if (!pinned.length) return null
-  const on = w.view?.kind === 'event' ? w.view.id : null
+function NavSection(props: { id: string; label: string; icon: LucideIcon; open: boolean; onToggle: (id: string) => void; onOpen: () => void; chosen?: boolean; title?: string; count?: number; status?: string; children: ReactNode[] }) {
+  const { id, label, icon: Icon, open, children } = props
   return (
-    <div className="side-nav-pinned">
-      <div className="side-nav-heading">Pinned</div>
-      {pinned.map((i) => (
-        <button key={i.id} data-ui className={`side-nav-page ${on === i.id ? 'chosen' : ''}`} onClick={() => w.open({ kind: 'event', id: i.id })} {...menu(i.id)}>
-          <TypeIcon type={i.type} />
-          <span className="pill-label">{i.title}</span>
+    <div className={`side-nav-section nav-${id} ${open ? 'open' : ''}`}>
+      <div className={`side-nav-row ${props.chosen ? 'chosen' : ''}`}>
+        <button data-ui className="side-nav-toggle" title={open ? `Close ${label}` : `Open ${label}`} aria-expanded={open} onClick={() => props.onToggle(id)}>
+          <ChevronRight className="icon" />
         </button>
-      ))}
+        <button data-ui className="side-nav-page side-nav-head" title={props.title} onClick={props.onOpen}>
+          <Icon className="icon side-nav-icon" />
+          {label}
+          {props.status ? <span className="menu-status">{props.status}</span> : props.count ? <span className="side-nav-count">{props.count}</span> : null}
+        </button>
+      </div>
+      <div className="side-nav-children" aria-hidden={!open}>
+        <div>{children.length ? children : <span className="side-nav-empty">None yet</span>}</div>
+      </div>
     </div>
   )
 }
@@ -573,7 +614,7 @@ function ItemsMain({ mobile }: { mobile: boolean }) {
       {w.error && <div className="error">{w.error}</div>}
       <Unsent />
       {home && w.empty && !inboxEmpty && <p className="muted view-note">Nothing needs you.</p>}
-      <div className={`view-body ${!debug && (shown === 'comments' || shown === 'notes' || shown === 'split' || (shown === 'focus' && (e.type === 'file' || e.type === 'bot' || e.type === 'link' || e.type === 'github_pr' || e.type === 'script' || e.type === 'computer'))) ? 'fill' : ''}`}>
+      <div key={`${e.id} ${debug ? 'debug' : shown}`} className={`view-body ${!debug && (shown === 'comments' || shown === 'notes' || shown === 'split' || (shown === 'focus' && (e.type === 'file' || e.type === 'bot' || e.type === 'link' || e.type === 'github_pr' || e.type === 'script' || e.type === 'computer'))) ? 'fill' : ''}`}>
         {debug ? (
           <DebugView id={e.id} types={w.catalog?.types.map((t) => t.type)} />
         ) : shown === 'assignments' ? (
@@ -662,20 +703,21 @@ function ItemSide({ detail: d, act, pins, typeScripts }: { detail: ItemInfoDetai
   return (
     <>
       <section className="side-section">
-        {d.item && (
-          <div className="side-row">
-            <span className="side-label">Assignees</span>
-            <AssigneePill item={d.item.item} overview={w.overview} act={act} />
-            <AssignMeButton item={d.item.item} overview={w.overview} act={act} />
-          </div>
-        )}
-        <div className="side-row">
+        {/* Labels in a column as wide as the wider; each box fills the rest, to the pane's right edge. */}
+        <div className="side-fields">
+          {d.item && (
+            <>
+              <span className="side-label">Assignees</span>
+              <AssigneePill item={d.item.item} overview={w.overview} act={act} />
+            </>
+          )}
           <span className="side-label">Owner</span>
           {/* A script may be owned by an item type: it is then offered on every item of that type. */}
           <OwnerPill id={e.id} owner={e.owner} overview={w.overview} act={act} types={e.type === 'script' ? (Object.keys(TYPE_NAME) as string[]) : []} />
         </div>
-        {actions.length > 0 && (
+        {(actions.length > 0 || d.item) && (
           <div className="side-actions">
+            {d.item && <AssignMeButton item={d.item.item} overview={w.overview} act={act} />}
             {actions.map((a) => (
               <button key={a.id} data-ui className={`side-action ${a.tone}`} title={a.title} onClick={a.run}>
                 <a.icon className="icon" />
@@ -843,7 +885,7 @@ function Assignees({ item, overview, onOpen }: { item: Item; overview: Overview;
         const script = overview.scripts.some((s) => s.id === id)
         return (
           <button key={id} data-ui className="assignee-card" onClick={() => onOpen(id)}>
-            {bot ? <Bot className="icon" /> : script ? <SquareCode className="icon" /> : <UserIcon className="icon" />}
+            {bot || !script ? <Avatar id={id} bot={bot} /> : <SquareCode className="icon t-script" />}
             <span className="assignee-name">{nameOf(overview, id)}</span>
             <StatusLine id={id} />
           </button>

@@ -1,4 +1,5 @@
 import { useEntity, useEntityView } from 'egdb-client/react'
+import { Avatar } from './avatars'
 import type { Item } from '../../shared/types'
 import { pillText } from '../../shared/text'
 import { ItemIcon } from './icons'
@@ -24,5 +25,5 @@ export function ItemRef({ id, item, label, onOpen }: { id: string; item: Item | 
       </a>
     )
   if (!item && found === null) return <>{label || id}</>
-  return <Pill id={id} icon={item && <ItemIcon item={item} />} label={label || (item?.title ?? found ?? id)} onOpen={() => onOpen(id)} />
+  return <Pill id={id} icon={item ? <ItemIcon item={item} /> : info && (info.type === 'bot' || info.type === 'user') ? <Avatar id={id} bot={info.type === 'bot'} /> : undefined} label={label || (item?.title ?? found ?? id)} onOpen={() => onOpen(id)} />
 }

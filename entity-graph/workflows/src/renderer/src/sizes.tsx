@@ -12,7 +12,8 @@ import { EditValue } from './EditValue'
 import type { Mentions } from './TextInput'
 import { Markdown } from './components/ui/Markdown'
 import { useItemMenu } from './ItemMenu'
-import { itemInfoIcon } from './icons'
+import { itemInfoIcon, typeClass } from './icons'
+import { Avatar } from './avatars'
 import { SlackCard } from './SlackView'
 import { FileCard } from './FileView'
 import { TaskCard } from './TaskCard'
@@ -27,17 +28,18 @@ type Act = (fn: () => Promise<unknown>) => Promise<void>
  * An item's picture, beside its message in the chat. Given who made it (`owner`: a bot or a person), hovering it
  * names them and pressing it opens them; otherwise it is named for what it is.
  */
-export function ItemAvatar({ info, owner }: { info: { type: ItemKind; createdBy: string }; owner?: { name: string; onOpen: () => void } | null }) {
+export function ItemAvatar({ info, owner }: { info: { type: ItemKind; createdBy: string }; owner?: { id: string; bot: boolean; name: string; onOpen: () => void } | null }) {
   const [Icon, name] = itemInfoIcon(info)
   if (!owner)
     return (
       <span className="avatar" title={name}>
-        <Icon className="icon" />
+        <Icon className={typeClass(info.type)} />
       </span>
     )
+  // Made by a bot or a person: their avatar, filling the circle.
   return (
-    <button data-ui className="avatar" title={owner.name} aria-label={owner.name} onClick={owner.onOpen}>
-      <Icon className="icon" />
+    <button data-ui className="avatar avatar-of" title={owner.name} aria-label={owner.name} onClick={owner.onOpen}>
+      <Avatar id={owner.id} bot={owner.bot} fill />
     </button>
   )
 }

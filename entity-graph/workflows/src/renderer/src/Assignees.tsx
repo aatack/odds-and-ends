@@ -1,5 +1,5 @@
 import { Bot, SquareCode, User, UserMinus, UserPlus } from 'lucide-react'
-import { IconButton } from './components/ui/IconButton'
+import { Avatar } from './avatars'
 import { useState, type ReactNode } from 'react'
 import type { Item, Overview } from '../../shared/types'
 import { ItemIcon } from './icons'
@@ -44,7 +44,7 @@ export function PickPill(props: {
     return n === 'you' ? 'You' : n
   }
   const icon = (id: string): ReactNode =>
-    item(id) ? <ItemIcon item={item(id)!} /> : overview.bots.some((b) => b.id === id) ? <Bot className="icon" /> : overview.scripts.some((s) => s.id === id) ? <SquareCode className="icon" /> : <User className="icon" />
+    item(id) ? <ItemIcon item={item(id)!} /> : overview.bots.some((b) => b.id === id) ? <Avatar id={id} bot /> : overview.scripts.some((s) => s.id === id) ? <SquareCode className="icon t-script" /> : others.some((o) => o.id === id) ? <User className="icon" /> : <Avatar id={id} bot={false} />
   return (
     <>
       <button data-ui className="assignee-pill" title={value.length ? `${title}: ${value.map(name).join(', ')}` : `${title}: ${none}`} onClick={() => setPicking(true)}>
@@ -112,9 +112,10 @@ export function AssignMeButton({ item, overview, act }: { item: Item; overview: 
   const mine = item.assignees.includes(overview.me.id)
   const Icon = mine ? UserMinus : UserPlus
   return (
-    <IconButton title={mine ? 'Unassign yourself (Ctrl+U)' : 'Assign yourself (Ctrl+U)'} onClick={() => void toggleMe(item, overview.me.id, act)}>
-      <Icon className="size-[15px]" />
-    </IconButton>
+    <button data-ui className={`side-action ${mine ? 'unassign' : 'assign'}`} title={mine ? 'Unassign yourself (Ctrl+U)' : 'Assign yourself (Ctrl+U)'} onClick={() => void toggleMe(item, overview.me.id, act)}>
+      <Icon className="icon" />
+      {mine ? 'Unassign me' : 'Assign me'}
+    </button>
   )
 }
 

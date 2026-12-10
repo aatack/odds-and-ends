@@ -74,9 +74,7 @@ function PinList(props: {
           <Plus className="icon" />
         </button>
       </h3>
-      {shown.length === 0 ? (
-        <p className="muted side-none">Nothing.</p>
-      ) : (
+      {shown.length > 0 && (
         <div className="side-pills">
           {shown.map((e) => (
             <span key={e.id} className="side-pill">
