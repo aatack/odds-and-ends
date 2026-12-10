@@ -718,9 +718,11 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
   `finder`'s pinned, up to 16: notes and sources of truth more than tasks). Each item opens it and has the item menu.
   At its foot, who is signed in (a menu with Integrations, Types, MCP, Phone and Edit log, then the source and the
   looks) and Help beside it.
+- **A bot's Focus** (`BotView`): its avatar, name and state (Wake now), its instructions (Settings folded beneath
+  them), then two columns: Assigned and Recently unassigned (`finder`'s). Its Inbox view is still the finder's sections.
 - **Avatars** (`avatars.tsx`): every bot and person is drawn as a circle with one of eight drawings (a plain face for bots,
-  an abstract mark for people) on one of eight of Flow's hues, chosen by a hash of their id, so it never changes. It is drawn as
-  an `.icon`, wherever a bot's or person's icon would be: the chat, pills, assignees, the left pane, the bots page.
+  a head and shoulders for people) on one of eight of Flow's hues, chosen by a hash of their id, so it never changes. It is drawn as
+  an `.icon`, wherever a bot's or person's icon would be: the chat (beside your own messages too), pills, assignees, the left pane, the bots page.
 - **The right pane** starts with Assignees and Owner (`.side-fields`: the labels a column as wide as the wider, each
   box filling the rest), then the actions: Assign me or Unassign me (Ctrl+U), Drop, the type's own.
 - **Bots** (`BotsPage`, in the left pane) lists the bots, with what each has and whether it is working or when it

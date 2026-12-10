@@ -1,5 +1,5 @@
 // Avatars for bots and people: drawn here, not uploaded. Each id hashes to one of eight drawings (simple faces for bots,
-// abstract marks for people) on one of eight colours from Flow's palette (branch-demo's primitives), so the same bot or
+// abstract busts for people) on one of eight colours from Flow's palette (branch-demo's primitives), so the same bot or
 // person looks the same everywhere and always. Drawn as an `.icon`, so it takes the place of an icon at its size.
 
 import { useId, type ReactNode } from 'react'
@@ -62,53 +62,66 @@ const BOTS: ReactNode[] = [
   // Wide eyes.
   eyes(16, 2.4, 5),
 ]
+// People: a head and shoulders, each with its own hair or look; hair in the avatar's colour, over the white.
+const body = <path d="M5 33c0-6.8 4.9-10.5 11-10.5S27 26.2 27 33Z" fill={W} />
+const head = <circle cx="16" cy="13" r="5.5" fill={W} />
+const C = 'currentColor'
 const PEOPLE: ReactNode[] = [
-  // Sun on the horizon.
+  // Plain.
   <>
-    <circle cx="16" cy="19" r="7" fill={W} />
-    <rect x="0" y="19" width="32" height="13" fill="currentColor" opacity="0.55" />
+    {body}
+    {head}
   </>,
-  // A crescent.
+  // A bun.
   <>
-    <circle cx="16" cy="16" r="8" fill={W} />
-    <circle cx="20" cy="13" r="7" fill="currentColor" />
+    {body}
+    <circle cx="16" cy="6.2" r="2.7" fill={W} />
+    {head}
+    <path d="M10.6 12.2a5.5 5.5 0 0 1 10.8 0Z" fill={C} opacity="0.85" />
   </>,
-  // Mountains.
+  // A side parting.
   <>
-    <path d="M3 26 13 12l10 14Z" fill={W} />
-    <path d="M14 26l7-9 8 9Z" fill={W} opacity="0.7" />
-    <circle cx="23" cy="9" r="2.5" fill={W} />
+    {body}
+    {head}
+    <path d="M10.5 12.6a5.5 5.5 0 0 1 11 0c-3.4-.3-6-1.6-7.4-3.4-1 1.7-2.2 2.8-3.6 3.4Z" fill={C} opacity="0.9" />
   </>,
-  // Waves.
+  // Long hair.
   <>
-    <path d="M5 12q3.7-4 7.3 0t7.4 0 7.3 0" stroke={W} strokeWidth="2.4" fill="none" strokeLinecap="round" />
-    <path d="M5 18q3.7-4 7.3 0t7.4 0 7.3 0" stroke={W} strokeWidth="2.4" fill="none" strokeLinecap="round" opacity="0.8" />
-    <path d="M5 24q3.7-4 7.3 0t7.4 0 7.3 0" stroke={W} strokeWidth="2.4" fill="none" strokeLinecap="round" opacity="0.6" />
+    <path d="M9.3 13a6.7 6.7 0 0 1 13.4 0v8.5H9.3Z" fill={C} opacity="0.55" />
+    {body}
+    {head}
   </>,
-  // Three stones.
+  // A beanie.
   <>
-    <circle cx="10" cy="22" r="4" fill={W} />
-    <circle cx="16" cy="16" r="3.2" fill={W} opacity="0.85" />
-    <circle cx="21.5" cy="10.5" r="2.4" fill={W} opacity="0.7" />
+    {body}
+    {head}
+    <path d="M10.2 12.2a5.8 5.8 0 0 1 11.6 0Z" fill={C} />
+    <circle cx="16" cy="6" r="1.5" fill={W} />
   </>,
-  // Rings.
+  // Glasses.
   <>
-    <circle cx="16" cy="16" r="9" stroke={W} strokeWidth="2" fill="none" />
-    <circle cx="16" cy="16" r="5" stroke={W} strokeWidth="2" fill="none" opacity="0.8" />
-    <circle cx="16" cy="16" r="1.6" fill={W} />
+    {body}
+    {head}
+    <circle cx="13.6" cy="13.4" r="1.7" fill="none" stroke={C} strokeWidth="1.1" />
+    <circle cx="18.4" cy="13.4" r="1.7" fill="none" stroke={C} strokeWidth="1.1" />
+    <path d="M15.3 13.3h1.4" stroke={C} strokeWidth="1.1" />
   </>,
-  // Half and half.
+  // Curls.
   <>
-    <circle cx="16" cy="16" r="9" fill="none" stroke={W} strokeWidth="2" />
-    <path d="M16 7a9 9 0 0 1 0 18Z" fill={W} />
+    {body}
+    <circle cx="11.3" cy="10" r="2.4" fill={W} />
+    <circle cx="14.4" cy="7.9" r="2.5" fill={W} />
+    <circle cx="17.8" cy="7.9" r="2.5" fill={W} />
+    <circle cx="20.8" cy="10" r="2.3" fill={W} />
+    {head}
+    <path d="M11 11.5q2.5-2.2 5-1t5 1" stroke={C} strokeWidth="1" fill="none" opacity="0.5" />
   </>,
-  // A flower.
+  // A ponytail.
   <>
-    <circle cx="16" cy="10.5" r="4" fill={W} opacity="0.9" />
-    <circle cx="16" cy="21.5" r="4" fill={W} opacity="0.9" />
-    <circle cx="10.5" cy="16" r="4" fill={W} opacity="0.9" />
-    <circle cx="21.5" cy="16" r="4" fill={W} opacity="0.9" />
-    <circle cx="16" cy="16" r="2.6" fill="currentColor" />
+    {body}
+    <circle cx="22.4" cy="9.2" r="2.5" fill={C} opacity="0.7" />
+    {head}
+    <path d="M10.5 12.5a5.5 5.5 0 0 1 11 0Z" fill={C} opacity="0.85" />
   </>,
 ]
 

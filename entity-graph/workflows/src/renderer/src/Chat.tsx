@@ -107,6 +107,7 @@ const Message = memo(function Message(props: MessageProps) {
           <span className="bubble-time">{shortTime(e.createdAt)}</span>
         </div>
       </div>
+      {mine && props.ownerId && <ItemAvatar info={e} owner={{ id: props.ownerId, bot: false, name: props.ownerName ?? props.ownerId, onOpen: () => props.onOpen(props.ownerId!) }} />}
       {/* Its notes, and who else has it, in the margin to its right. */}
       <Margin info={e} other="notes" />
     </div>

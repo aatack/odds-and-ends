@@ -363,7 +363,7 @@ function SideNav({ onSignOut, onCloseSource }: { onSignOut: () => void; onCloseS
               onCloseSource={onCloseSource}
               pages={MENU_PAGES.filter((p) => p.kind !== 'phone' || !inBrowser).map((p) => (
                 <DropdownItem key={p.kind} active={at === p.kind} onClick={() => { close(); w.open({ kind: p.kind }) }}>
-                  <p.icon className="icon menu-icon" /> {p.label}
+                  <span className="menu-page"><p.icon className="icon menu-icon" />{p.label}</span>
                 </DropdownItem>
               ))}
             />
@@ -684,7 +684,7 @@ function ItemsMain({ mobile }: { mobile: boolean }) {
             </div>
           </div>
         ) : e.type === 'bot' ? (
-          <BotView key={e.id} bot={w.overview.bots.find((b) => b.id === e.id) ?? null} act={w.act} mobile={mobile} />
+          <BotView key={e.id} bot={w.overview.bots.find((b) => b.id === e.id) ?? null} act={w.act} overview={w.overview} onOpen={openItem} mobile={mobile} />
         ) : (
           <ItemInfoView detail={d} catalog={w.catalog} act={w.act} onOpen={openItem} />
         )}
