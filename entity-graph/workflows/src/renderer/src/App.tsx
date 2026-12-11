@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { ListSection } from './ListSection'
 import { FocusWidgetContext } from './focusWidget'
 import { SlackMessages } from './SlackView'
 import { Avatar } from './avatars'
@@ -33,7 +34,6 @@ import { NotesView } from './notes/NotesView'
 import { EgdbProvider, useEgdb, useUndo } from 'egdb-client/react'
 import { newEgdb } from './egdb'
 import { ItemInfoIcon, TypeIcon, TYPE_NAME, typeClass, typeIcon } from './icons'
-import { atomWithStorage } from 'jotai/utils'
 import { IntegrationsPage } from './IntegrationsPage'
 import { McpPage } from './McpPage'
 import { defaultActions } from './defaultActions'
@@ -309,8 +309,6 @@ const MENU_PAGES: { kind: 'integrations' | 'types' | 'mcp' | 'phone' | 'log'; la
   { kind: 'log', label: 'Edit log', icon: History },
 ]
 
-/** Which of the left pane's sections are open, kept between runs: all shut at first. */
-const navOpenAtom = atomWithStorage<Record<string, boolean>>('workflows.sideNav.v2', {}, undefined, { getOnInit: true })
 
 /**
  * The left pane, on a desktop: Inbox (what is assigned to you), Bots (those you own) and Favourites (what is pinned to
@@ -324,11 +322,11 @@ function SideNav({ onSignOut, onCloseSource }: { onSignOut: () => void; onCloseS
   const source = useAtomValue(sourceAtom)
   const at = w.view?.kind ?? 'items'
   const on = w.view?.kind === 'event' ? w.view.id : null
-  const [openSections, setOpenSections] = useAtom(navOpenAtom)
-  const toggle = (id: string) => setOpenSections({ ...openSections, [id]: !openSections[id] })
   const inbox = w.overview.items.filter((i) => i.assignees.includes(me))
   const bots = w.overview.bots.filter((b) => b.owner === me)
-  const { pinned } = useFinderItems([me], me, w.overview, !!me)
+  const working = bots.filter((b) => b.runId).length
+  const { pinned } = useFinderItems([me], me, w.overview, !!me, 200)
+  const [pinning, setPinning] = useState(false)
   const child = (id: string, type: Item['type'], label: string, extra?: ReactNode) => (
     <Card key={id} id={id} type={type} label={label} chosen={on === id} onOpen={() => w.open({ kind: 'event', id })}>
       {extra}
@@ -337,16 +335,32 @@ function SideNav({ onSignOut, onCloseSource }: { onSignOut: () => void; onCloseS
   return (
     <nav className="side-nav">
       <div className="side-nav-pages">
-        <NavSection id="inbox" label="Inbox" icon={Inbox} open={!!openSections.inbox} onToggle={toggle} chosen={at === 'items'} title="Inbox (Ctrl+L): what is assigned to you" onOpen={() => w.open({ kind: 'items' })} count={inbox.length}>
-          {inbox.map((i) => child(i.id, i.type, i.title))}
-        </NavSection>
-        <NavSection id="bots" label="Bots" icon={Bot} open={!!openSections.bots} onToggle={toggle} chosen={at === 'bots'} onOpen={() => w.open({ kind: 'bots' })} status={busy > 0 ? `${busy} working` : undefined}>
-          {bots.map((b) => child(b.id, 'bot', b.name, b.runId ? <span className="side-nav-working" title="Working" /> : undefined))}
-        </NavSection>
-        <NavSection id="favourites" label="Favourites" icon={Star} open={!!openSections.favourites} onToggle={toggle} title="What is pinned to you" onOpen={() => toggle('favourites')}>
-          {pinned.map((i) => child(i.id, i.type, i.title))}
-        </NavSection>
+        <ListSection id="nav:inbox" className="list-inbox" title="Inbox" icon={Inbox} chosen={at === 'items'} titleTip="Inbox (Ctrl+L): what is assigned to you" onTitle={() => w.open({ kind: 'items' })} right={inbox.length || undefined} rows={inbox.map((i) => child(i.id, i.type, i.title))} />
+        <ListSection
+          id="nav:bots"
+          className="list-bots"
+          title="Bots"
+          icon={Bot}
+          chosen={at === 'bots'}
+          onTitle={() => w.open({ kind: 'bots' })}
+          right={bots.length ? `${bots.length}${working ? ` · ${working} working` : ''}` : undefined}
+          rows={bots.map((b) => child(b.id, 'bot', b.name, b.runId ? <span className="side-nav-working" title="Working" /> : undefined))}
+        />
+        <ListSection id="nav:favourites" className="list-pinned" title="Favourites" icon={Star} titleTip="What is pinned to you" onAdd={() => setPinning(true)} addTip="Pin something to you" rows={pinned.map((i) => child(i.id, i.type, i.title))} />
       </div>
+      {pinning && (
+        <ItemPicker
+          title="Favourites"
+          verb="Pin"
+          items={w.overview.items.filter((i) => !pinned.some((p) => p.id === i.id))}
+          recent={w.recent}
+          onPick={(id) => {
+            setPinning(false)
+            void w.act(() => api().pin(me, [id], true))
+          }}
+          onClose={() => setPinning(false)}
+        />
+      )}
       <div className="side-nav-foot">
         <Dropdown
           menuClassName="popover"
@@ -376,31 +390,6 @@ function SideNav({ onSignOut, onCloseSource }: { onSignOut: () => void; onCloseS
         </IconButton>
       </div>
     </nav>
-  )
-}
-
-/**
- * One of the left pane's sections: a chevron that opens it (its items, smaller and indented, beneath), then its icon
- * and name, which open its page (or, with none, open it too).
- */
-function NavSection(props: { id: string; label: string; icon: LucideIcon; open: boolean; onToggle: (id: string) => void; onOpen: () => void; chosen?: boolean; title?: string; count?: number; status?: string; children: ReactNode[] }) {
-  const { id, label, icon: Icon, open, children } = props
-  return (
-    <div className={`side-nav-section nav-${id} ${open ? 'open' : ''}`}>
-      <div className={`side-nav-row ${props.chosen ? 'chosen' : ''}`}>
-        <button data-ui className="side-nav-toggle" title={open ? `Close ${label}` : `Open ${label}`} aria-expanded={open} onClick={() => props.onToggle(id)}>
-          <ChevronRight className="icon" />
-        </button>
-        <button data-ui className="side-nav-page side-nav-head" title={props.title} onClick={props.onOpen}>
-          <Icon className="icon side-nav-icon" />
-          {label}
-          {props.status ? <span className="side-nav-count">{props.status}</span> : props.count ? <span className="side-nav-count">{props.count}</span> : null}
-        </button>
-      </div>
-      <div className="side-nav-children" aria-hidden={!open}>
-        <div>{children.length ? children : <span className="side-nav-empty">None yet</span>}</div>
-      </div>
-    </div>
   )
 }
 
@@ -655,6 +644,7 @@ function ItemsMain({ mobile }: { mobile: boolean }) {
               items={w.overview.items}
               recent={{ ...w.recent, who: [e.id] }}
               sections={INBOX_SECTIONS}
+              listKey="inbox"
               onOpen={home ? openFromItems : openItem}
               onEscape={home && w.views.length > 0 ? w.back : undefined}
               onTab={home ? (title) => w.act(async () => openFromItems(await api().create(title || newTopicTitle(), null))) : undefined}
@@ -923,6 +913,25 @@ function ItemView(props: { detail: ItemDetail; catalog: Catalog; act: Act; onOpe
   useEffect(() => {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight })
   }, [count])
+  // Pinned to the bottom while it is there: when the chat's box shrinks (the input grows a line) or its messages grow (a
+  // card opens, an image loads), it stays at the bottom rather than the last message slipping under the input.
+  useEffect(() => {
+    const el = scroller.current
+    if (!el) return
+    let atBottom = true
+    const onScroll = () => (atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 24)
+    const keep = new ResizeObserver(() => {
+      if (atBottom) el.scrollTop = el.scrollHeight
+    })
+    keep.observe(el)
+    const chat = el.querySelector('.chat')
+    if (chat) keep.observe(chat)
+    el.addEventListener('scroll', onScroll, { passive: true })
+    return () => {
+      keep.disconnect()
+      el.removeEventListener('scroll', onScroll)
+    }
+  }, [])
   // While the chat fills less than half the view, its title sits just above it too, to see at a glance.
   const [short, setShort] = useState(false)
   useEffect(() => {

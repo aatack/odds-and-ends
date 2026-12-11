@@ -64,12 +64,12 @@ export function Pill({ id, label, icon, onOpen }: { id: string; label: ReactNode
  * own icon (a bot's or person's avatar, else its type's), its name and how it stands, with no border. Opens it when
  * pressed; right-click for its menu.
  */
-export function Card({ id, type, label, onOpen, chosen = false, children }: { id: string; type: ItemKind; label: ReactNode; onOpen: () => void; chosen?: boolean; children?: ReactNode }) {
+export function Card({ id, type, label, onOpen, chosen = false, icon, onHover, children }: { id: string; type: ItemKind; label: ReactNode; onOpen: () => void; chosen?: boolean; icon?: ReactNode; onHover?: () => void; children?: ReactNode }) {
   const menu = useItemMenu()
   const [Icon] = itemInfoIcon({ type })
   return (
-    <button data-ui className={`item-line ${chosen ? 'chosen' : ''}`} onClick={onOpen} {...menu(id)}>
-      {type === 'bot' || type === 'user' ? <Avatar id={id} bot={type === 'bot'} /> : <Icon className={typeClass(type)} />}
+    <button data-ui className={`item-line ${chosen ? 'chosen' : ''}`} onClick={onOpen} onMouseMove={onHover} {...menu(id)}>
+      {icon ?? (type === 'bot' || type === 'user' ? <Avatar id={id} bot={type === 'bot'} /> : <Icon className={typeClass(type)} />)}
       <span className="pill-label">{label}</span>
       <StatusDot id={id} />
       {children}

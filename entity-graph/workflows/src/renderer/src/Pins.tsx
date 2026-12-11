@@ -1,4 +1,5 @@
-import { Play, Plus, X } from 'lucide-react'
+import { Anchor, Pin, Play, X } from 'lucide-react'
+import { ListSection } from './ListSection'
 import { useState } from 'react'
 import { useEgdb } from 'egdb-client/react'
 import type { Item, ItemInfo, PasteTarget } from '../../shared/types'
@@ -67,15 +68,15 @@ function PinList(props: {
   const [picking, setPicking] = useState(false)
   return (
     <section className="side-section" {...pasteHere(props.paste)}>
-      <h3 className="side-heading">
-        {title}
-        <button data-ui className="side-add" title={`${title}: add`} aria-label={`${title}: add`} onClick={() => setPicking(true)}>
-          <Plus className="icon" />
-        </button>
-      </h3>
-      {shown.length > 0 && (
-        <div className="side-pills">
-          {shown.map((e) => (
+      <ListSection
+        id={`pins:${title === 'Pinned' ? 'pinned' : 'pinned-in'}`}
+        className="list-pinned"
+        title={title}
+        icon={title === 'Pinned' ? Pin : Anchor}
+        open
+        onAdd={() => setPicking(true)}
+        addTip={`${title}: add`}
+        rows={shown.map((e) => (
             <span key={e.id} className="side-pill">
               <Card id={e.id} type={e.type} label={pillText(e)} onOpen={() => onOpen(e.id)} />
               {props.run && e.type === 'script' && (
@@ -88,8 +89,7 @@ function PinList(props: {
               </button>
             </span>
           ))}
-        </div>
-      )}
+      />
       {picking && (
         <ItemPicker
           title={title}

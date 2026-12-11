@@ -1,14 +1,13 @@
 import fuzzysort from 'fuzzysort'
 import type { ItemKind } from '../../shared/types'
-import { Avatar } from './avatars'
 import { useAtomValue } from 'jotai'
-import { Bot, Check, Plus, Search, User } from 'lucide-react'
+import { Check, Clock, Crown, Inbox, Layers, Search, Star, Undo2, Users, type LucideIcon } from 'lucide-react'
+import { ListSection, LIST_LIMIT, useListsOpen } from './ListSection'
+import { Card } from './sizes'
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { Item } from '../../shared/types'
-import { Elapsed } from './time'
-import { useItemMenu } from './ItemMenu'
 import { ItemPicker } from './ItemPicker'
-import { ItemIcon, TypeIcon, TYPE_NAME } from './icons'
+import { TYPE_NAME } from './icons'
 import { FINDER_SECTIONS, SECTIONS, type Recent, type SectionId } from './sections'
 import { api } from './useWorkflows'
 import { everyone } from './people'
@@ -32,6 +31,9 @@ const ADDABLE: Partial<Record<SectionId, { verb: string; title: string }>> = {
   owned: { verb: 'Own', title: 'Own something' },
   pinned: { verb: 'Pin', title: 'Pin something' },
 }
+
+/** Each list's icon. */
+const LIST_ICONS: Record<string, LucideIcon> = { selected: Check, bots: Users, assigned: Inbox, owned: Crown, pinned: Star, unassigned: Undo2, everything: Layers, history: Clock }
 
 /** How well a section's rows answer what is typed: 0 one is named just that, 1 one says it whole, 2 neither. */
 const tierOf = (names: string[], text: string): number => {
@@ -74,10 +76,12 @@ export function ItemsList(props: {
   onEscape?: () => void
   /** How the link sections' + (assign, own, pin something) is done. Left out, the app's. */
   act?: Act
+  /** Where its lists keep whether they are open (`<listKey>:<section>`): an inbox's apart from the pickers'. */
+  listKey?: string
   /** On a phone: buttons rather than keys (a New button for Tab), rows of two lines, and the search line focused only when asked (it raises the keyboard). */
   mobile?: boolean
 }) {
-  const { items, recent: given, sections = FINDER_SECTIONS, perSection = 12, onOpen, onTab, verb = 'Open', selected, onEscape, mobile = false } = props
+  const { items, recent: given, sections = FINDER_SECTIONS, perSection = LIST_LIMIT, listKey = 'finder', onOpen, onTab, verb = 'Open', selected, onEscape, mobile = false } = props
   const overview = useContext(OverviewContext)
   const appAct = useContext(ActContext)
   const act = props.act ?? appAct ?? undefined
@@ -93,7 +97,7 @@ export function ItemsList(props: {
   const who = given.who?.length ? given.who : [given.me]
   const wantsExtra = sections.includes('pinned') || sections.includes('unassigned')
   const viewer = overview?.me.id || given.me
-  const extra = useFinderItems(who, viewer, overview, wantsExtra)
+  const extra = useFinderItems(who, viewer, overview, wantsExtra, 200)
   // History: what Back goes through (the views of items below the one on screen), the nearest first, each once; never
   // what Forward would bring back. Read from egdb.
   const views = useAtomValue(viewsAtom)
@@ -116,7 +120,6 @@ export function ItemsList(props: {
     })
   }
   const box = useRef<HTMLInputElement>(null)
-  const menu = useItemMenu()
   const focusAsked = useAtomValue(searchFocusAtom)
   useEffect(() => {
     if (!mobile || focusAsked) box.current?.focus()
@@ -133,13 +136,12 @@ export function ItemsList(props: {
       ...bots.filter((b) => chosen.has(b.id)).map((bot) => ({ key: `chosen:${bot.id}`, bot, chosen: true })),
       ...known.filter((i) => chosen.has(i.id)).map((item) => ({ key: `chosen:${item.id}`, item, chosen: true })),
     ]
-    const chosenGroup = chosenLines.length ? [{ id: 'selected', label: 'Selected', count: chosenLines.length, lines: chosenLines, add: false }] : []
+    const chosenGroup = chosenLines.length ? [{ id: 'selected', label: 'Selected', count: chosenLines.length, lines: chosenLines, add: false, hidden: 0 }] : []
     const others = bots.filter((b) => !chosen.has(b.id))
     const allBots = text.trim() ? fuzzysort.go(text, others, { key: 'name', threshold: 0.2 }).map((r) => r.obj) : others
     const shownBots = expanded.includes('bots') ? allBots : allBots.slice(0, perSection)
     const botLines: Line[] = shownBots.map((bot) => ({ key: `bot:${bot.id}`, bot }))
-    if (shownBots.length < allBots.length) botLines.push({ key: 'bots:more', more: 'bots', n: allBots.length - shownBots.length })
-    const botGroup = allBots.length ? [{ id: 'bots', label: 'People and bots', count: allBots.length, lines: botLines, add: false, tier: tierOf(allBots.map((b) => b.name), text) }] : []
+    const botGroup = allBots.length ? [{ id: 'bots', label: 'People and bots', count: allBots.length, lines: botLines, add: false, hidden: allBots.length - shownBots.length, tier: tierOf(allBots.map((b) => b.name), text) }] : []
     const itemGroups = sections
       .map((id) => {
         // An item shows in every section that has it (pinned to you and assigned to you, say). Everything else is only
@@ -150,8 +152,7 @@ export function ItemsList(props: {
         all.forEach((i) => seen.add(i.id))
         const shown = expanded.includes(id) ? all : all.slice(0, perSection)
         const lines: Line[] = shown.map((item) => ({ key: `${id}:${item.id}`, item }))
-        if (shown.length < all.length) lines.push({ key: `${id}:more`, more: id, n: all.length - shown.length })
-        return { id, label: SECTIONS[id].label, count: all.length, lines, add: !!act && !!ADDABLE[id], tier: tierOf(all.map((i) => i.title), text) }
+        return { id, label: SECTIONS[id].label, count: all.length, lines, add: !!act && !!ADDABLE[id], hidden: all.length - shown.length, tier: tierOf(all.map((i) => i.title), text) }
       })
       // A link section that can be added to shows even when empty, but not while something is typed.
       .filter((g) => g.count || (g.add && !matched))
@@ -159,13 +160,16 @@ export function ItemsList(props: {
     // whole, then the rest, each in its usual order (sorting is stable): a bot found by its name needs no scrolling.
     return [...chosenGroup, ...[...itemGroups, ...botGroup].sort((a, b) => a.tier - b.tier)]
   }, [items, recent, history, extra, sections, perSection, expanded, text, bots, selected, act])
-  const flat = groups.flatMap((g) => g.lines)
+  // A shut list's rows are not there for the arrow keys; while something is typed, every list is open.
+  const isOpen = useListsOpen()
+  const listOpen = (id: string) => isOpen(`${listKey}:${id}`, true, !!text.trim())
+  const flat = groups.filter((g) => listOpen(g.id)).flatMap((g) => g.lines)
   const current = Math.min(at, Math.max(flat.length - 1, 0))
   const choose = (line: Line) => ('item' in line ? onOpen(line.item.id) : 'bot' in line ? onOpen(line.bot.id) : setExpanded([...expanded, line.more]))
   // The highlighted row stays in sight as the arrows move it.
   const list = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    list.current?.querySelector('.row.selected')?.scrollIntoView({ block: 'nearest' })
+    list.current?.querySelector('.item-line.chosen')?.scrollIntoView({ block: 'nearest' })
   }, [current, text])
 
   return (
@@ -238,42 +242,32 @@ export function ItemsList(props: {
       {/* The rows, under the search line: in a picker, they scroll on their own while it stays put. */}
       <div className="items-scroll">
       {groups.map((g) => (
-        <section key={g.id} className="list items-group">
-          <h3>
-            {g.label} <span className="count">{g.count}</span>
-            {g.add && (
-              <button data-ui className="side-add" title={ADDABLE[g.id as SectionId]!.title} aria-label={ADDABLE[g.id as SectionId]!.title} onClick={() => setAdding(g.id as SectionId)}>
-                <Plus className="icon" />
-              </button>
-            )}
-          </h3>
-          {g.lines.map((line) => {
-            const selected = flat[current]?.key === line.key ? 'selected' : ''
+        <ListSection
+          key={g.id}
+          id={`${listKey}:${g.id}`}
+          className={`list-${g.id} items-group`}
+          title={g.label}
+          icon={LIST_ICONS[g.id] ?? Layers}
+          open
+          forceOpen={!!text.trim()}
+          onAdd={g.add ? () => setAdding(g.id as SectionId) : undefined}
+          addTip={ADDABLE[g.id as SectionId]?.title}
+          right={g.add ? undefined : g.count}
+          hidden={g.hidden}
+          onAll={() => setExpanded([...expanded, g.id])}
+          rows={g.lines.map((line) => {
+            const chosen = flat[current]?.key === line.key
             const hover = () => setAt(flat.indexOf(line))
-            if ('bot' in line)
-              return (
-                <div key={line.key} className={`row ${selected}`} onClick={() => choose(line)} onMouseMove={hover}>
-                  {line.chosen ? <Check className="icon" /> : line.bot.id in TYPE_NAME ? <TypeIcon type={line.bot.id as ItemKind} /> : overview?.scripts.some((x) => x.id === line.bot.id) ? <TypeIcon type="script" /> : <Avatar id={line.bot.id} bot={line.bot.bot !== false} />}
-                  <span className="row-title"><Marked text={line.bot.name} phrase={text} /></span>
-                  <span className="muted row-status">{line.chosen ? 'Remove' : (line.bot.status ?? verb)}</span>
-                </div>
-              )
-            if (!('item' in line))
-              return (
-                <div key={line.key} className={`row more ${selected}`} onClick={() => choose(line)} onMouseMove={hover}>
-                  <span className="muted">…{line.n} more</span>
-                </div>
-              )
+            if ('bot' in line) {
+              const b = line.bot
+              const type = (b.id in TYPE_NAME ? b.id : overview?.scripts.some((x) => x.id === b.id) ? 'script' : b.bot === false ? 'user' : 'bot') as ItemKind
+              return <Card key={line.key} id={b.id} type={type} label={<Marked text={b.name} phrase={text} />} chosen={chosen} onHover={hover} onOpen={() => choose(line)} icon={line.chosen ? <Check className="icon" /> : undefined} />
+            }
+            if (!('item' in line)) return null
             const i = line.item
-            return (
-              <div key={line.key} className={`row ${selected}`} onClick={() => onOpen(i.id)} onMouseMove={hover} {...menu(i.id)}>
-                {line.chosen ? <Check className="icon" /> : <ItemIcon item={i} />}
-                <span className="row-title"><Marked text={i.title} phrase={text} /></span>
-                <span className="muted row-age"><Elapsed from={i.since} /></span>
-              </div>
-            )
+            return <Card key={line.key} id={i.id} type={i.type} label={<Marked text={i.title} phrase={text} />} chosen={chosen} onHover={hover} onOpen={() => onOpen(i.id)} icon={line.chosen ? <Check className="icon" /> : undefined} />
           })}
-        </section>
+        />
       ))}
       {!flat.length && !groups.length && <p className="muted">{text.trim() ? 'Nothing matches.' : 'No tasks.'}</p>}
       </div>

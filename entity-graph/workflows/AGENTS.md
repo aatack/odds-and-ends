@@ -723,6 +723,12 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
   screen, a Slack thread, a bot's focus, a tree of notes), held open only while the chat is.
 - **A bot's Focus** (`BotView`): its avatar, name and state (Wake now), its instructions (Settings folded beneath
   them), then two columns: Assigned and Recently unassigned (`finder`'s). Its Inbox view is still the finder's sections.
+- **`ListSection`** (`ListSection.tsx`): the one way items are listed beside or in a view: the left pane's Inbox, Bots
+  and Favourites, an inbox's (the finder's) sections, the right pane's Pinned and Pinned in. A chevron opens and shuts
+  it (kept in local storage by its id, `nav:…`, `inbox:…`, `finder:…`, `pins:…`; everything open while something is
+  searched for), then its icon and name, then on the right a count (Inbox; Bots with how many are working; a section
+  nothing can be added to) or a + that opens a picker; its rows are `Card`s, the first 16 (`LIST_LIMIT`), then
+  "Show n more".
 - **`Card`** (`sizes.tsx`): an item as one borderless line (its own icon or avatar, its name, how it stands), opening
   it; the left pane's lists and the right pane's pins both use it (class `item-line`: `item-card` is Slack's).
 - **Avatars** (`avatars.tsx`): every bot and person is drawn as a circle with one of eight drawings (a plain face for bots,
