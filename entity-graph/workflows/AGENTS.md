@@ -619,7 +619,7 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
 - **The same design rules as entity-graph:** no motion, no pointer cursor,
   restrained colour, tone rather than borders. **For now, the Demo theme alone breaks two** (asked for in topic
   8b904529, "Demo theme styling", to make it demo-ready; temporary): it has Flow's motion (short eased transitions:
-  a view sliding in from the left after Back, from the right after Forward, popping in when opened (`<html data-nav>`), menus scaling in, the left pane's sections folding, hover tints; `@media (prefers-reduced-motion:
+  the whole column sliding in from the left after Back, from the right after Forward, popping in when opened (`<html data-nav>`; the column is keyed on the view, so it moves once per change), menus scaling in, the left pane's sections folding, hover tints; `@media (prefers-reduced-motion:
   no-preference)` in `themes.css`, outranking `index.css`'s rule against motion), and a spot of colour (each item
   type's icon its hue, `t-<type>` from `typeClass`; the left pane's sections; buttons by purpose, as `tone`s:
   `assign`, `unassign`, `drop`). Every other theme stays still and grey. Tailwind v4 provides the tokens.

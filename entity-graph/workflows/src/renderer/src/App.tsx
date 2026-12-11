@@ -555,12 +555,21 @@ function ItemsMain({ mobile }: { mobile: boolean }) {
   // On a phone, the right pane, open over the view; anywhere new closes it.
   const [panel, setPanel] = useState(false)
   useEffect(() => setPanel(false), [w.views])
+  // The view on screen, as a key: the column (header and all) is drawn afresh only when it changes, so a theme with
+  // motion moves it in once per change (not again as its item loads).
+  const viewKey = w.view ? JSON.stringify(w.view) : 'home'
   const frame = (view: ReactNode, side?: ReactNode) => (
     <>
       <main className="main">
-        <div className="content">{view}</div>
+        <div className="content" key={viewKey}>
+          {view}
+        </div>
       </main>
-      {!mobile && <aside className="side-pane">{side}</aside>}
+      {!mobile && (
+        <aside className="side-pane" key={viewKey}>
+          {side}
+        </aside>
+      )}
       {mobile && panel && side && (
         <div className="side-sheet-backdrop" onClick={(ev) => ev.target === ev.currentTarget && setPanel(false)}>
           <aside className="side-pane side-sheet">
@@ -631,7 +640,7 @@ function ItemsMain({ mobile }: { mobile: boolean }) {
       {w.error && <div className="error">{w.error}</div>}
       <Unsent />
       {home && w.empty && !inboxEmpty && <p className="muted view-note">Nothing needs you.</p>}
-      <div key={`${e.id} ${debug ? 'debug' : shown}`} className={`view-body ${!debug && (shown === 'comments' || shown === 'notes' || shown === 'split' || (shown === 'focus' && (e.type === 'file' || e.type === 'bot' || e.type === 'link' || e.type === 'github_pr' || e.type === 'script' || e.type === 'computer'))) ? 'fill' : ''}`}>
+      <div className={`view-body ${!debug && (shown === 'comments' || shown === 'notes' || shown === 'split' || (shown === 'focus' && (e.type === 'file' || e.type === 'bot' || e.type === 'link' || e.type === 'github_pr' || e.type === 'script' || e.type === 'computer'))) ? 'fill' : ''}`}>
         {debug ? (
           <DebugView id={e.id} types={w.catalog?.types.map((t) => t.type)} />
         ) : shown === 'assignments' ? (
