@@ -723,6 +723,8 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
   screen, a Slack thread, a bot's focus, a tree of notes), held open only while the chat is.
 - **A bot's Focus** (`BotView`): its avatar, name and state (Wake now), its instructions (Settings folded beneath
   them), then two columns: Assigned and Recently unassigned (`finder`'s). Its Inbox view is still the finder's sections.
+- **`Card`** (`sizes.tsx`): an item as one borderless line (its own icon or avatar, its name, how it stands), opening
+  it; the left pane's lists and the right pane's pins both use it (class `item-line`: `item-card` is Slack's).
 - **Avatars** (`avatars.tsx`): every bot and person is drawn as a circle with one of eight drawings (a plain face for bots,
   a head and shoulders for people) on one of eight of Flow's hues, chosen by a hash of their id, so it never changes. It is drawn as
   an `.icon`, wherever a bot's or person's icon would be: the chat (once per run of messages from one sender, beside its last, at the bottom; your own too), pills, assignees, the left pane, the bots page.

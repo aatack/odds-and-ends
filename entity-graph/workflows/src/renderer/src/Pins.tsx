@@ -3,11 +3,10 @@ import { useState } from 'react'
 import { useEgdb } from 'egdb-client/react'
 import type { Item, ItemInfo, PasteTarget } from '../../shared/types'
 import { pillText } from '../../shared/text'
-import { ItemInfoIcon } from './icons'
 import { ItemPicker } from './ItemPicker'
 import { pasteHere } from './paste'
 import type { Recent } from './sections'
-import { Pill } from './sizes'
+import { Card } from './sizes'
 import { api } from './useWorkflows'
 import { useOnScreen } from './ScriptCard'
 import { uuid } from './state/cache'
@@ -78,7 +77,7 @@ function PinList(props: {
         <div className="side-pills">
           {shown.map((e) => (
             <span key={e.id} className="side-pill">
-              <Pill id={e.id} icon={<ItemInfoIcon info={e} />} label={pillText(e)} onOpen={() => onOpen(e.id)} />
+              <Card id={e.id} type={e.type} label={pillText(e)} onOpen={() => onOpen(e.id)} />
               {props.run && e.type === 'script' && (
                 <button data-ui className="pin-play" title={`Run ${pillText(e)} on this`} aria-label="Run" onClick={() => props.run!(e.id, onScreen)}>
                   <Play className="icon" />

@@ -25,7 +25,7 @@ import { Composer } from './Composer'
 import { ItemRefContext, Markdown } from './components/ui/Markdown'
 import { GuideDoc } from './GuideDoc'
 import { ItemRef } from './ItemRef'
-import { Pill } from './sizes'
+import { Card, Pill } from './sizes'
 import { DISPLAYS, displayOf, type Display } from '../../shared/views'
 import { FileFocus, uploadFiles } from './FileView'
 import { pasteHere, usePaste } from './paste'
@@ -319,7 +319,6 @@ const navOpenAtom = atomWithStorage<Record<string, boolean>>('workflows.sideNav.
  */
 function SideNav({ onSignOut, onCloseSource }: { onSignOut: () => void; onCloseSource: () => void }) {
   const w = useItems()
-  const menu = useItemMenu()
   const me = w.overview.me.id
   const busy = w.overview.bots.filter((b) => b.runId).length
   const source = useAtomValue(sourceAtom)
@@ -330,24 +329,22 @@ function SideNav({ onSignOut, onCloseSource }: { onSignOut: () => void; onCloseS
   const inbox = w.overview.items.filter((i) => i.assignees.includes(me))
   const bots = w.overview.bots.filter((b) => b.owner === me)
   const { pinned } = useFinderItems([me], me, w.overview, !!me)
-  const child = (id: string, icon: ReactNode, label: string, extra?: ReactNode) => (
-    <button key={id} data-ui className={`side-nav-page side-nav-child ${on === id ? 'chosen' : ''}`} onClick={() => w.open({ kind: 'event', id })} {...menu(id)}>
-      {icon}
-      <span className="pill-label">{label}</span>
+  const child = (id: string, type: Item['type'], label: string, extra?: ReactNode) => (
+    <Card key={id} id={id} type={type} label={label} chosen={on === id} onOpen={() => w.open({ kind: 'event', id })}>
       {extra}
-    </button>
+    </Card>
   )
   return (
     <nav className="side-nav">
       <div className="side-nav-pages">
         <NavSection id="inbox" label="Inbox" icon={Inbox} open={!!openSections.inbox} onToggle={toggle} chosen={at === 'items'} title="Inbox (Ctrl+L): what is assigned to you" onOpen={() => w.open({ kind: 'items' })} count={inbox.length}>
-          {inbox.map((i) => child(i.id, <NavIcon id={i.id} type={i.type} />, i.title))}
+          {inbox.map((i) => child(i.id, i.type, i.title))}
         </NavSection>
         <NavSection id="bots" label="Bots" icon={Bot} open={!!openSections.bots} onToggle={toggle} chosen={at === 'bots'} onOpen={() => w.open({ kind: 'bots' })} status={busy > 0 ? `${busy} working` : undefined}>
-          {bots.map((b) => child(b.id, <Avatar id={b.id} bot name={b.name} />, b.name, b.runId ? <span className="side-nav-working" title="Working" /> : undefined))}
+          {bots.map((b) => child(b.id, 'bot', b.name, b.runId ? <span className="side-nav-working" title="Working" /> : undefined))}
         </NavSection>
         <NavSection id="favourites" label="Favourites" icon={Star} open={!!openSections.favourites} onToggle={toggle} title="What is pinned to you" onOpen={() => toggle('favourites')}>
-          {pinned.map((i) => child(i.id, <NavIcon id={i.id} type={i.type} />, i.title))}
+          {pinned.map((i) => child(i.id, i.type, i.title))}
         </NavSection>
       </div>
       <div className="side-nav-foot">
@@ -380,13 +377,6 @@ function SideNav({ onSignOut, onCloseSource }: { onSignOut: () => void; onCloseS
       </div>
     </nav>
   )
-}
-
-/** An item's icon in the left pane: a bot's or person's avatar, else its type's. */
-function NavIcon({ id, type }: { id: string; type: Item['type'] }) {
-  if (type === 'bot' || type === 'user') return <Avatar id={id} bot={type === 'bot'} />
-  const [Icon] = typeIcon(type)
-  return <Icon className={typeClass(type)} />
 }
 
 /**
@@ -855,13 +845,14 @@ function ViewHeader(props: {
         </h1>
       )}
       <div className="buttons">
-        <IconButton title="Next (Ctrl+Enter; Ctrl+Shift+Enter closes this first): the next thing assigned to you that you haven't looked at in the last half hour" onClick={() => void w.next()}>
-          <SkipForward className="size-[17px]" />
-        </IconButton>
+        {/* The same buttons as Back and Forward. */}
+        <button data-ui className="back" title="Next (Ctrl+Enter; Ctrl+Shift+Enter closes this first): the next thing assigned to you that you haven't looked at in the last half hour" aria-label="Next" onClick={() => void w.next()}>
+          <SkipForward className="icon" />
+        </button>
         {props.onPanel && (
-          <IconButton title="Its people, actions and pins" onClick={props.onPanel}>
-            <PanelRight className="size-[17px]" />
-          </IconButton>
+          <button data-ui className="back" title="Its people, actions and pins" aria-label="Its people, actions and pins" onClick={props.onPanel}>
+            <PanelRight className="icon" />
+          </button>
         )}
       </div>
     </header>
