@@ -1,19 +1,19 @@
 // Avatars for bots and people: drawn here, not uploaded. Each id hashes to one of eight drawings (simple faces for bots,
-// abstract busts for people) on one of eight colours from Flow's palette (branch-demo's primitives), so the same bot or
+// abstract a plain head and shoulders for people) on one of eight colours from Flow's palette (branch-demo's primitives), so the same bot or
 // person looks the same everywhere and always. Drawn as an `.icon`, so it takes the place of an icon at its size.
 
 import { useId, type ReactNode } from 'react'
 
-/** Flow's hues, each a darker and a lighter stop for the avatar's gradient. */
+/** Flow's hues, muted (less saturated, a little lighter), each a deeper and a softer stop for the avatar. */
 const HUES: [string, string][] = [
-  ['#1f3acb', '#6288ef'], // blue
-  ['#129b12', '#69c265'], // green
-  ['#e56c00', '#ff9c5c'], // orange
-  ['#b9011c', '#e36358'], // red
-  ['#d6a51f', '#f7c427'], // yellow
-  ['#9000a5', '#bb5bca'], // fuchsia
-  ['#6d469f', '#9b7ec6'], // violet
-  ['#1da8c3', '#6acbe1'], // cyan
+  ['#5b72c2', '#8a9cd6'], // blue
+  ['#5a946a', '#88b895'], // green
+  ['#c4834f', '#dcaa81'], // orange
+  ['#bb6767', '#d49696'], // red
+  ['#bf9d4c', '#d8bf84'], // yellow
+  ['#9c6597', '#bf97ba'], // fuchsia
+  ['#7f6eaa', '#a698c8'], // violet
+  ['#4f97a6', '#85bcc7'], // cyan
 ]
 
 /** FNV-1a: the same id always gives the same number. */
@@ -66,67 +66,22 @@ const BOTS: ReactNode[] = [
   // Wide eyes.
   eyes(16, 2.4, 5),
 ]
-// People: a head and shoulders, each with its own hair or look; hair in the avatar's colour, over the white.
-const body = <path d="M5 33c0-6.8 4.9-10.5 11-10.5S27 26.2 27 33Z" fill={W} />
-const head = <circle cx="16" cy="13" r="5.5" fill={W} />
-const C = 'currentColor'
+// People: a head and shoulders and nothing more, set a little differently in each.
+const bust = (hx: number, hy: number, hr: number, sw: number, sy: number) => (
+  <>
+    <path d={`M${16 - sw} 33c0-${(33 - sy) * 0.75} ${sw * 0.45}-${33 - sy} ${sw}-${33 - sy}s${sw} ${(33 - sy) * 0.25} ${sw} ${33 - sy}Z`} fill={W} />
+    <circle cx={hx} cy={hy} r={hr} fill={W} />
+  </>
+)
 const PEOPLE: ReactNode[] = [
-  // Plain.
-  <>
-    {body}
-    {head}
-  </>,
-  // A bun.
-  <>
-    {body}
-    <circle cx="16" cy="6.2" r="2.7" fill={W} />
-    {head}
-    <path d="M10.6 12.2a5.5 5.5 0 0 1 10.8 0Z" fill={C} opacity="0.85" />
-  </>,
-  // A side parting.
-  <>
-    {body}
-    {head}
-    <path d="M10.5 12.6a5.5 5.5 0 0 1 11 0c-3.4-.3-6-1.6-7.4-3.4-1 1.7-2.2 2.8-3.6 3.4Z" fill={C} opacity="0.9" />
-  </>,
-  // Long hair.
-  <>
-    <path d="M9.3 13a6.7 6.7 0 0 1 13.4 0v8.5H9.3Z" fill={C} opacity="0.55" />
-    {body}
-    {head}
-  </>,
-  // A beanie.
-  <>
-    {body}
-    {head}
-    <path d="M10.2 12.2a5.8 5.8 0 0 1 11.6 0Z" fill={C} />
-    <circle cx="16" cy="6" r="1.5" fill={W} />
-  </>,
-  // Glasses.
-  <>
-    {body}
-    {head}
-    <circle cx="13.6" cy="13.4" r="1.7" fill="none" stroke={C} strokeWidth="1.1" />
-    <circle cx="18.4" cy="13.4" r="1.7" fill="none" stroke={C} strokeWidth="1.1" />
-    <path d="M15.3 13.3h1.4" stroke={C} strokeWidth="1.1" />
-  </>,
-  // Curls.
-  <>
-    {body}
-    <circle cx="11.3" cy="10" r="2.4" fill={W} />
-    <circle cx="14.4" cy="7.9" r="2.5" fill={W} />
-    <circle cx="17.8" cy="7.9" r="2.5" fill={W} />
-    <circle cx="20.8" cy="10" r="2.3" fill={W} />
-    {head}
-    <path d="M11 11.5q2.5-2.2 5-1t5 1" stroke={C} strokeWidth="1" fill="none" opacity="0.5" />
-  </>,
-  // A ponytail.
-  <>
-    {body}
-    <circle cx="22.4" cy="9.2" r="2.5" fill={C} opacity="0.7" />
-    {head}
-    <path d="M10.5 12.5a5.5 5.5 0 0 1 11 0Z" fill={C} opacity="0.85" />
-  </>,
+  bust(16, 13, 5.5, 11, 22.5),
+  bust(16, 12.5, 5, 10, 22),
+  bust(16, 13.5, 6, 12, 23.5),
+  bust(15, 13, 5.2, 11, 22.5),
+  bust(17, 13, 5.2, 11, 22.5),
+  bust(16, 12, 4.6, 9.5, 21),
+  bust(16, 14, 5.8, 12.5, 24),
+  bust(16, 13, 5, 11.5, 22),
 ]
 
 /** Which drawing and colour an id has: a bot's `bot:<id>` actor is the bot. */

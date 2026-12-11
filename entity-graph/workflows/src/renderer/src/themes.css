@@ -364,12 +364,13 @@ html[data-theme='demo'] .list h3 { font-weight: 500; color: var(--color-gray-500
 /* A spot of colour: each item type its own hue from Flow's palette (branch-demo's primitives), on its icon wherever
  * it is drawn (`t-<type>`, icons.tsx); the left pane's sections each their own; buttons by what they do. */
 html[data-theme='demo'] {
-  --hue-blue: #395fe5; --hue-green: #129b12; --hue-orange: #e56c00; --hue-red: #d21e21;
-  --hue-yellow: #d6a51f; --hue-fuchsia: #a30bb7; --hue-violet: #7f57b2; --hue-cyan: #1da8c3;
+  /* Muted: Flow's hues with their saturation taken down, so colour marks things without shouting. */
+  --hue-blue: #5b72c2; --hue-green: #5a946a; --hue-orange: #c4834f; --hue-red: #bb6767;
+  --hue-yellow: #b8964a; --hue-fuchsia: #9c6597; --hue-violet: #7f6eaa; --hue-cyan: #4f97a6;
 }
 html[data-theme='demo'][data-mode='dark'] {
-  --hue-blue: #6288ef; --hue-green: #69c265; --hue-orange: #ff9c5c; --hue-red: #e36358;
-  --hue-yellow: #f7c427; --hue-fuchsia: #bb5bca; --hue-violet: #9b7ec6; --hue-cyan: #6acbe1;
+  --hue-blue: #8a9cd6; --hue-green: #88b895; --hue-orange: #dcaa81; --hue-red: #d49696;
+  --hue-yellow: #d8bf84; --hue-fuchsia: #bf97ba; --hue-violet: #a698c8; --hue-cyan: #85bcc7;
 }
 html[data-theme='demo'] .t-topic { color: var(--hue-blue); }
 html[data-theme='demo'] .t-script { color: var(--hue-violet); }
@@ -400,6 +401,9 @@ html[data-theme='demo'] .avatar { background: var(--color-gray-100); }
  * short, eased out, 150 to 280ms. It overrides index.css's rule against motion, which outranks it only here. */
 @keyframes demo-fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes demo-rise-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes demo-pop-in { from { opacity: 0; transform: scale(0.985); } to { opacity: 1; transform: none; } }
+@keyframes demo-from-left { from { opacity: 0; transform: translateX(-24px); } to { opacity: 1; transform: none; } }
+@keyframes demo-from-right { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: none; } }
 @keyframes demo-scale-in { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: none; } }
 @keyframes demo-slide-in { from { opacity: 0; transform: translateX(-6px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: no-preference) {
@@ -407,8 +411,10 @@ html[data-theme='demo'] .avatar { background: var(--color-gray-100); }
     transition: background-color 120ms ease-out, color 120ms ease-out, box-shadow 120ms ease-out, filter 120ms ease-out !important;
   }
   /* A view coming on screen rises in; its chat's messages with it. */
-  html[data-theme='demo'] .view-body { animation: demo-rise-in 220ms cubic-bezier(0.23, 1, 0.32, 1) both !important; }
-  html[data-theme='demo'] .bubble-row { animation: demo-rise-in 280ms cubic-bezier(0.23, 1, 0.32, 1) backwards !important; }
+  /* A view comes on as it was reached: Back slides it in from the left, Forward from the right, opening something pops it in. */
+  html[data-theme='demo'] .view-body { animation: demo-pop-in 220ms cubic-bezier(0.23, 1, 0.32, 1) both !important; }
+  html[data-theme='demo'][data-nav='back'] .view-body { animation: demo-from-left 240ms cubic-bezier(0.23, 1, 0.32, 1) both !important; }
+  html[data-theme='demo'][data-nav='forward'] .view-body { animation: demo-from-right 240ms cubic-bezier(0.23, 1, 0.32, 1) both !important; }
   /* Menus and pickers scale in from where they open. */
   html[data-theme='demo'] .menu, html[data-theme='demo'] .popover { animation: demo-scale-in 150ms ease-out both !important; transform-origin: top left; }
   html[data-theme='demo'] .modal-backdrop { animation: demo-fade-in 150ms ease-out both !important; }

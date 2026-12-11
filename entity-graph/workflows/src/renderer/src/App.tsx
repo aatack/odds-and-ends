@@ -1,4 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { FocusWidgetContext } from './focusWidget'
+import { SlackMessages } from './SlackView'
 import { Avatar } from './avatars'
 import type { Catalog, Item, ItemDetail, ItemInfo, ItemInfoDetail, Overview } from '../../shared/types'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
@@ -271,11 +273,13 @@ export function App({ mobile, onSignOut, onCloseSource }: { mobile: boolean; onS
     },
     [byId, bots, users, open],
   )
+  const focusWidget = useCallback((info: ItemInfo) => <FocusWidget info={info} mobile={mobile} />, [mobile])
   return (
     <ItemsContext.Provider value={items}>
       <OverviewContext.Provider value={items.overview}>
       <ActContext.Provider value={items.act}>
       <ItemRefContext.Provider value={itemRef}>
+      <FocusWidgetContext.Provider value={focusWidget}>
         {/* On a desktop: the pages on the left, the view in the middle, the item's people, actions and pins on the right. */}
         <div className={`app ${mobile ? 'mobile' : ''}`}>
           {!mobile && <SideNav onSignOut={onSignOut} onCloseSource={onCloseSource} />}
@@ -284,6 +288,7 @@ export function App({ mobile, onSignOut, onCloseSource }: { mobile: boolean; onS
         </div>
         <ItemMenu act={items.act} overview={items.overview} recent={items.recent} />
         <Preview mobile={mobile} />
+      </FocusWidgetContext.Provider>
       </ItemRefContext.Provider>
       </ActContext.Provider>
       </OverviewContext.Provider>
@@ -521,6 +526,18 @@ function AppMenu({ mobile, onSignOut, onCloseSource }: { mobile: boolean; onSign
       </button>
     </div>
   )
+}
+
+/** An item's focus, as its card expanded in a chat shows it (`FocusWidgetContext`): its type's own, smaller. */
+function FocusWidget({ info, mobile }: { info: ItemInfo; mobile: boolean }) {
+  const w = useItems()
+  const open = (id: string) => w.open({ kind: 'event', id })
+  if (info.type === 'file') return <FileFocus info={info} mobile={mobile} />
+  if (info.type === 'link' || info.type === 'github_pr') return <LinkFocus info={info} />
+  if (info.type === 'computer') return <ComputerFocus info={info} />
+  if (info.type === 'slack_message' || info.type === 'slack_channel') return <SlackMessages info={info} />
+  if (info.type === 'bot') return <BotView bot={w.overview.bots.find((b) => b.id === info.id) ?? null} act={w.act} overview={w.overview} onOpen={open} mobile />
+  return <NotesView info={info} tasks={w.overview.items} recent={w.recent} bots={everyone(w.overview)} onOpen={open} onBack={() => {}} mobile={mobile} bare />
 }
 
 /**

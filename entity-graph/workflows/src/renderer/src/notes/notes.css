@@ -28,6 +28,8 @@
   .note-row.picking { outline: 1px dashed var(--accent); outline-offset: -1px; }
   .note-mark { flex: none; display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; color: var(--muted); }
   .note-mark .icon { width: 15px; height: 15px; }
+  /* A checkbox is smaller and finer than the other marks. */
+  .note-mark .note-box { width: 12px; height: 12px; stroke-width: 1.75; }
   .note-mark .type-icon { margin: 0; }
   .note-bullet { width: 4px; height: 4px; border-radius: 2px; background: var(--muted); opacity: 0.6; }
   .note-body { flex: 1; min-width: 0; overflow-wrap: anywhere; }

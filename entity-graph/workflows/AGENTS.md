@@ -619,7 +619,7 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
 - **The same design rules as entity-graph:** no motion, no pointer cursor,
   restrained colour, tone rather than borders. **For now, the Demo theme alone breaks two** (asked for in topic
   8b904529, "Demo theme styling", to make it demo-ready; temporary): it has Flow's motion (short eased transitions:
-  views rising in, menus scaling in, the left pane's sections folding, hover tints; `@media (prefers-reduced-motion:
+  a view sliding in from the left after Back, from the right after Forward, popping in when opened (`<html data-nav>`), menus scaling in, the left pane's sections folding, hover tints; `@media (prefers-reduced-motion:
   no-preference)` in `themes.css`, outranking `index.css`'s rule against motion), and a spot of colour (each item
   type's icon its hue, `t-<type>` from `typeClass`; the left pane's sections; buttons by purpose, as `tone`s:
   `assign`, `unassign`, `drop`). Every other theme stays still and grey. Tailwind v4 provides the tokens.
@@ -718,11 +718,14 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
   `finder`'s pinned, up to 16: notes and sources of truth more than tasks). Each item opens it and has the item menu.
   At its foot, who is signed in (a menu with Integrations, Types, MCP, Phone and Edit log, then the source and the
   looks) and Help beside it.
+- **Cards open in the chat** (`focusWidget.ts`): a card that isn't a topic (or is a topic shown as notes) has an
+  expand button, which opens its focus inside its bubble (`FocusWidget` in `App.tsx`: a file, a page, a computer's
+  screen, a Slack thread, a bot's focus, a tree of notes), held open only while the chat is.
 - **A bot's Focus** (`BotView`): its avatar, name and state (Wake now), its instructions (Settings folded beneath
   them), then two columns: Assigned and Recently unassigned (`finder`'s). Its Inbox view is still the finder's sections.
 - **Avatars** (`avatars.tsx`): every bot and person is drawn as a circle with one of eight drawings (a plain face for bots,
   a head and shoulders for people) on one of eight of Flow's hues, chosen by a hash of their id, so it never changes. It is drawn as
-  an `.icon`, wherever a bot's or person's icon would be: the chat (beside your own messages too), pills, assignees, the left pane, the bots page.
+  an `.icon`, wherever a bot's or person's icon would be: the chat (once per run of messages from one sender, beside its last, at the bottom; your own too), pills, assignees, the left pane, the bots page.
 - **The right pane** starts with Assignees and Owner (`.side-fields`: the labels a column as wide as the wider, each
   box filling the rest), then the actions: Assign me or Unassign me (Ctrl+U), Drop, the type's own.
 - **Bots** (`BotsPage`, in the left pane) lists the bots, with what each has and whether it is working or when it

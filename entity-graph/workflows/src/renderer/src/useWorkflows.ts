@@ -21,6 +21,11 @@ let raw: WorkflowsAPI | null = null
 let wrapped: WorkflowsAPI | null = null
 const rawApi = (): WorkflowsAPI => (raw ??= window.workflows ?? browserApi())
 /** What the app shows, kept between draws (state/cache.ts); on the phone, across reloads too. */
+/** How the view on screen last changed (`<html data-nav>`): a theme with motion moves the new view to match. */
+const navigated = (how: 'open' | 'back' | 'forward') => {
+  if (typeof document !== 'undefined') document.documentElement.dataset.nav = how
+}
+
 export const cache = new Cache(rawApi, inBrowser ? localStorage : null)
 /**
  * The app's calls: the preload's in the app's window; in a browser (the phone), straight to the backend (phone.ts).
@@ -109,6 +114,7 @@ export function useWorkflows() {
       setError(null)
       setEmpty(false)
       // Opening the view already on screen opens nothing new.
+      if (!sameView(views[views.length - 1], v)) navigated('open')
       if (!sameView(views[views.length - 1], v)) setViews([...views, v].slice(-HISTORY_LIMIT))
       setForwards([])
     },
@@ -118,6 +124,7 @@ export function useWorkflows() {
   /** Takes the top view off the stack, keeping it for Forward. */
   const back = useCallback(() => {
     if (!views.length) return
+    navigated('back')
     setViews(views.slice(0, -1))
     setForwards([...forwards, views[views.length - 1]].slice(-HISTORY_LIMIT))
   }, [views, setViews, forwards, setForwards])
@@ -125,6 +132,7 @@ export function useWorkflows() {
   /** Puts the view Back last took off on top of the stack again. */
   const forward = useCallback(() => {
     if (!forwards.length) return
+    navigated('forward')
     setViews([...views, forwards[forwards.length - 1]].slice(-HISTORY_LIMIT))
     setForwards(forwards.slice(0, -1))
   }, [views, setViews, forwards, setForwards])

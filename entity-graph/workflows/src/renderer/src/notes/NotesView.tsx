@@ -309,9 +309,9 @@ export function NotesView(props: { info: ItemInfo; tasks: Item[]; recent: Recent
             }}
           >
             {open === true ? (
-              <Square className="icon" />
+              <Square className="icon note-box" />
             ) : open === false ? (
-              <SquareCheck className="icon" />
+              <SquareCheck className="icon note-box" />
             ) : r.info.type !== 'topic' && !r.hasKids ? (
               <ItemInfoIcon info={r.info} />
             ) : !r.hasKids ? (
@@ -346,7 +346,7 @@ export function NotesView(props: { info: ItemInfo; tasks: Item[]; recent: Recent
       createAt,
       0,
       <div key="new" className="note-row" style={{ paddingLeft: depth * 20 + 4 }}>
-        <span className="note-mark">{edit.values?.open ? <Square className="icon" /> : <span className="note-bullet" />}</span>
+        <span className="note-mark">{edit.values?.open ? <Square className="icon note-box" /> : <span className="note-bullet" />}</span>
         <div className="note-body">{box(depth, edit.values?.section === true)}</div>
       </div>,
     )

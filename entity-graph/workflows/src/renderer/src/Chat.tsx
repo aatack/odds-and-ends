@@ -1,4 +1,6 @@
-import { memo, useCallback, useRef, useState } from 'react'
+import { memo, useCallback, useContext, useRef, useState } from 'react'
+import { Maximize2, Minimize2 } from 'lucide-react'
+import { expandable, FocusWidgetContext } from './focusWidget'
 import type { Catalog, ItemDetail, ItemInfo, Overview } from '../../shared/types'
 import { cardText } from '../../shared/text'
 import { isPerson, nameOf } from './people'
@@ -23,6 +25,9 @@ function ownerOf(o: Overview, by: string): { id: string; name: string; bot: bool
   const person = o.users.find((u) => u.id === id)
   return person ? { id, name: person.name, bot: false } : null
 }
+
+/** Who sent a message, for runs: a bot's run is the bot. */
+const senderOf = (o: Overview, by: string): string => ownerOf(o, by)?.id ?? by
 
 /** The words an item shows in the chat, for Ctrl+F: its card's text (`cardText`), whatever its type. */
 const words = (e: ItemInfo) => cardText(e)
@@ -50,9 +55,12 @@ export function Chat(props: { detail: ItemDetail; overview: Overview; catalog: C
   return (
     <section className={`chat ${props.mobile ? 'mobile' : ''}`}>
       {find && !shown.length && <div className="chat-note">Nothing here says “{find}”.</div>}
-      {shown.map((e) => (
+      {shown.map((e, i) => (
           <Message
             key={e.id}
+            // A run of messages from one sender has one avatar, beside its last; a new sender starts after a wider gap.
+            first={i === 0 || senderOf(overview, shown[i - 1].createdBy) !== senderOf(overview, e.createdBy)}
+            last={i === shown.length - 1 || senderOf(overview, shown[i + 1].createdBy) !== senderOf(overview, e.createdBy)}
             info={e}
             mine={e.createdBy === overview.me.id}
             me={overview.me.id}
@@ -76,6 +84,8 @@ export function Chat(props: { detail: ItemDetail; overview: Overview; catalog: C
 
 type MessageProps = {
   here: string
+  first: boolean
+  last: boolean
   info: ItemInfo
   mine: boolean
   me: string
@@ -97,17 +107,32 @@ type MessageProps = {
 const Message = memo(function Message(props: MessageProps) {
   const { info: e, mine, me, who, act } = props
   const menu = useItemMenu()
+  const widget = useContext(FocusWidgetContext)
+  const [expanded, setExpanded] = useState(false)
+  const canExpand = !!widget && expandable(e)
+  // Beside the last of a run only; the others keep its room, so the bubbles line up.
+  const avatar = !props.last ? (
+    <span className="avatar-space" />
+  ) : (
+    <ItemAvatar info={e} owner={props.ownerId ? { id: props.ownerId, bot: props.ownerBot, name: props.ownerName ?? props.ownerId, onOpen: () => props.onOpen(props.ownerId!) } : null} />
+  )
   return (
-    <div className={`bubble-row ${mine ? 'mine' : 'theirs'}`}>
-      {!mine && <ItemAvatar info={e} owner={props.ownerId ? { id: props.ownerId, bot: props.ownerBot, name: props.ownerName ?? props.ownerId, onOpen: () => props.onOpen(props.ownerId!) } : null} />}
-      <div className="bubble-stack">
-        <div className={`bubble bubble-${e.type}`} title={`${who ? `${who}, ` : ''}${time(e.createdAt)}`} {...menu(e.id, () => props.onEdit(e.id), undefined, { parent: props.here, via: 'comments' })}>
-          {!mine && who && <span className="bubble-who">{who}</span>}
+    <div className={`bubble-row ${mine ? 'mine' : 'theirs'} ${props.first ? 'run-start' : ''}`}>
+      {!mine && avatar}
+      <div className={`bubble-stack ${expanded ? 'expanded' : ''}`}>
+        <div className={`bubble bubble-${e.type} ${expanded ? 'open' : ''}`} title={`${who ? `${who}, ` : ''}${time(e.createdAt)}`} {...menu(e.id, () => props.onEdit(e.id), undefined, { parent: props.here, via: 'comments' })}>
+          {!mine && who && props.first && <span className="bubble-who">{who}</span>}
+          {canExpand && (
+            <button data-ui className="bubble-expand" title={expanded ? 'Close' : 'Open it here'} aria-label={expanded ? 'Close' : 'Open it here'} onClick={(ev) => { ev.stopPropagation(); setExpanded(!expanded) }}>
+              {expanded ? <Minimize2 className="icon" /> : <Maximize2 className="icon" />}
+            </button>
+          )}
           <ItemCard {...props} editing={props.mentions ? { mentions: props.mentions, onDone: () => props.onEdit(null) } : undefined} />
+          {expanded && widget && <div className={`bubble-widget bubble-focus focus-${e.type}`}>{widget(e)}</div>}
           <span className="bubble-time">{shortTime(e.createdAt)}</span>
         </div>
       </div>
-      {mine && props.ownerId && <ItemAvatar info={e} owner={{ id: props.ownerId, bot: false, name: props.ownerName ?? props.ownerId, onOpen: () => props.onOpen(props.ownerId!) }} />}
+      {mine && (props.ownerId || !props.last ? avatar : <span className="avatar-space" />)}
       {/* Its notes, and who else has it, in the margin to its right. */}
       <Margin info={e} other="notes" />
     </div>
