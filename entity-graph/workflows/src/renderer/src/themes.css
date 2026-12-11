@@ -392,8 +392,6 @@ html[data-theme='demo'] button[data-ui].side-action.unassign .icon, html[data-th
 html[data-theme='demo'] button[data-ui].side-action.drop:hover, html[data-theme='demo'] button[data-ui].side-action.unassign:hover { color: var(--hue-red); background: color-mix(in srgb, var(--hue-red) 8%, var(--panel)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--hue-red) 30%, transparent); }
 html[data-theme='demo'] button[data-ui].side-action.assign:hover { color: var(--hue-green); background: color-mix(in srgb, var(--hue-green) 8%, var(--panel)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--hue-green) 30%, transparent); }
 html[data-theme='demo'] button[data-ui].danger { color: var(--hue-red); }
-html[data-theme='demo'] .assignee-pill { background: none; box-shadow: 0 0 0 1px var(--color-gray-200); padding: 4px 8px 4px 10px; border-radius: 8px; }
-html[data-theme='demo'] .assignee-pill:hover { background: var(--color-gray-100); filter: none; }
 html[data-theme='demo'] .side-heading { color: var(--color-gray-500); }
 html[data-theme='demo'] .avatar { background: var(--color-gray-100); }
 

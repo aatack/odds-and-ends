@@ -383,9 +383,9 @@ button[data-ui].side-add { display: flex; padding: 2px; border-radius: 6px; back
 button[data-ui].side-add:hover { background: var(--color-gray-100); color: var(--ink); filter: none; }
 .side-add .icon { width: 15px; height: 15px; }
 .side-none { margin: 0; font-size: 12px; }
-.side-pills { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+.side-pills { display: flex; flex-direction: column; align-items: stretch; gap: 1px; }
 /* A pin is a card the pane's width: its pill stretched, its × at the end. */
-.side-pill { display: flex; align-items: center; gap: 4px; }
+.side-pill { display: flex; align-items: center; gap: 2px; }
 .side-pill button[data-ui].item-line { flex: 1; }
 /* An item as a line (`Card`): the left pane's lists and the right pane's pins alike. No border; a tint under the mouse. */
 button[data-ui].item-line { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; padding: 5px 8px; border-radius: 6px; background: none; color: var(--muted); font-size: 12.5px; text-align: left; }
