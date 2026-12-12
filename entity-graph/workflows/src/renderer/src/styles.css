@@ -655,6 +655,8 @@ button[data-ui].bot-row:hover { background: var(--color-gray-100); filter: none;
 .file-chip .icon { width: 16px; height: 16px; }
 .file-name { font-weight: 500; overflow-wrap: anywhere; }
 .item.dropping { outline: 2px dashed var(--accent, var(--color-gray-400)); outline-offset: -6px; }
+/* Where a dragged item would go if dropped now (drop.ts). */
+.drop-over { outline: 2px dashed var(--accent, var(--color-gray-400)); outline-offset: -2px; border-radius: 6px; }
 .file-focus { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .file-bar { display: flex; align-items: center; gap: 10px; padding: 6px 32px; border-bottom: 1px solid var(--line); }
 .file-bar .icon { width: 15px; height: 15px; }

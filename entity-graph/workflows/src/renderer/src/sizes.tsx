@@ -12,6 +12,7 @@ import { EditValue } from './EditValue'
 import type { Mentions } from './TextInput'
 import { Markdown } from './components/ui/Markdown'
 import { useItemMenu } from './ItemMenu'
+import { dragItem, dropHere } from './drop'
 import { itemInfoIcon, typeClass } from './icons'
 import { Avatar } from './avatars'
 import { SlackCard } from './SlackView'
@@ -52,7 +53,7 @@ export function ItemAvatar({ info, owner }: { info: { type: ItemKind; createdBy:
 export function Pill({ id, label, icon, onOpen }: { id: string; label: ReactNode; icon?: ReactNode; onOpen?: () => void }) {
   const menu = useItemMenu()
   return (
-    <button data-ui className="link item-ref" onClick={onOpen} {...menu(id)}>
+    <button data-ui className="link item-ref" onClick={onOpen} {...menu(id)} {...dragItem(id)}>
       {icon}
       <span className="pill-label">{label}</span>
       <StatusDot id={id} />
@@ -69,7 +70,16 @@ export function Card({ id, type, label, onOpen, chosen = false, icon, onHover, c
   const menu = useItemMenu()
   const [Icon] = itemInfoIcon({ type })
   return (
-    <button data-ui className={`item-line ${chosen ? 'chosen' : ''}`} onClick={onOpen} onMouseMove={onHover} {...menu(id)}>
+    <button
+      data-ui
+      className={`item-line ${chosen ? 'chosen' : ''}`}
+      onClick={onOpen}
+      onMouseMove={onHover}
+      {...menu(id)}
+      {...dragItem(id)}
+      // A bot or person: an item dropped on it is assigned to them.
+      {...(type === 'bot' || type === 'user' ? dropHere({ assignTo: id }) : {})}
+    >
       {icon ?? (type === 'bot' || type === 'user' ? <Avatar id={id} bot={type === 'bot'} /> : <Icon className={typeClass(type)} />)}
       <span className="pill-label">{label}</span>
       <StatusDot id={id} />

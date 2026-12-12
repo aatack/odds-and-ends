@@ -190,6 +190,9 @@ window: there `window.workflows` is the preload's, as always.
   given (anything may hold or own anything); those a text refers to are read from egdb first (`loadsFor`), to tell a
   person, bot or script (who it goes to) from any other reference. So is a paste (`pasteThrough`): the window infers it (`inferPasted`), a file's bytes kept first by the
   backend (`keepFile`), and writes it; an item whose id is its web address is made by ops too. The
+  Dropping an item (`drop.ts`: any `Pill` or `Card` drags, as `[id]()` in a text box) goes wherever a paste would
+  (`pasteHere`), or where `dropHere` says (a note: into its notes; a bot or person: assigned; the left pane's Inbox and
+  Favourites): links as ops, assigning through the backend.
   screenshot script runs on an egdb-server of its own (a temp file) so these screens have data.
 - **Undo and redo** (Ctrl+Z, and Ctrl+Shift+Z or Ctrl+Y, outside a text box: `useUndoKeys` in `App.tsx`; and Undo and
   Redo at the top of the app's menu, the same on a desktop and a phone, always shown, greyed out while there is nothing

@@ -50,6 +50,8 @@ export function ListSection(props: {
   hidden?: number
   onAll?: () => void
   className?: string
+  /** Attributes for its outermost element (`dropHere`, say). */
+  attrs?: Record<string, string>
 }) {
   const [opens, setOpens] = useAtom(openAtom)
   const [allLocal, setAllLocal] = useState(false)
@@ -60,7 +62,7 @@ export function ListSection(props: {
   const more = props.hidden ?? props.rows.length - shown.length
   const Icon = props.icon
   return (
-    <div className={`list-section ${open ? 'open' : ''} ${props.className ?? ''}`}>
+    <div className={`list-section ${open ? 'open' : ''} ${props.className ?? ''}`} {...props.attrs}>
       <div className={`list-section-row ${props.chosen ? 'chosen' : ''}`}>
         <button data-ui className="list-section-toggle" title={open ? `Close ${props.title}` : `Open ${props.title}`} aria-expanded={open} onClick={toggle}>
           <ChevronRight className="icon" />

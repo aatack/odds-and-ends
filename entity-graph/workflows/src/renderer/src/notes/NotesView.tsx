@@ -21,6 +21,7 @@ import { titleKey } from '../../../shared/views'
 import { clearNotesError, createNote, linkNote, notesError, moveNote, resolve, setNoteOpen, setNoteValue, useNotes, type NotesRow } from './store'
 import { Margin } from '../Margin'
 import { pasteHere } from '../paste'
+import { dropHere } from '../drop'
 import './notes.css'
 
 const storage = <T,>() => createJSONStorage<T>(() => localStorage)
@@ -293,6 +294,8 @@ export function NotesView(props: { info: ItemInfo; tasks: Item[]; recent: Recent
           }}
           onClick={() => select(r.path)}
           onDoubleClick={() => r.info.type !== 'topic' && r.id !== root && onOpen(r.id)}
+          // An item dropped on a row goes into its notes.
+          {...dropHere({ into: r.id, via: 'notes' })}
           {...menu(r.id, () => startEdit(r), (into) => {
             // As `x` (or `Shift+R`) and `r` on the row: it is selected, and the next row picked is the other end.
             select(r.path)

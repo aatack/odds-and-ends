@@ -30,6 +30,7 @@ import { Card, Pill } from './sizes'
 import { DISPLAYS, displayOf, type Display } from '../../shared/views'
 import { FileFocus, uploadFiles } from './FileView'
 import { pasteHere, usePaste } from './paste'
+import { dropHere, useDrop } from './drop'
 import { NotesView } from './notes/NotesView'
 import { EgdbProvider, useEgdb, useUndo } from 'egdb-client/react'
 import { newEgdb } from './egdb'
@@ -185,6 +186,7 @@ function useUndoKeys(act: (fn: () => Promise<unknown>) => Promise<void>) {
 export function App({ mobile, onSignOut, onCloseSource }: { mobile: boolean; onSignOut: () => void; onCloseSource: () => void }) {
   const items = useWorkflows()
   usePaste(items.act)
+  useDrop(items.act)
   const look = useAtomValue(appearanceAtom)
   useEffect(() => applyAppearance(look), [look])
   useUndoKeys(items.act)
@@ -337,7 +339,7 @@ function SideNav({ onSignOut, onCloseSource }: { onSignOut: () => void; onCloseS
   return (
     <nav className="side-nav">
       <div className="side-nav-pages">
-        <ListSection id="nav:inbox" className="list-inbox" title="Inbox" icon={Inbox} chosen={at === 'items'} titleTip="Inbox (Ctrl+L): what is assigned to you" onTitle={() => w.open({ kind: 'items' })} right={inbox.length || undefined} rows={inbox.map((i) => child(i.id, i.type, i.title))} />
+        <ListSection id="nav:inbox" className="list-inbox" title="Inbox" icon={Inbox} attrs={dropHere({ assignTo: me })} chosen={at === 'items'} titleTip="Inbox (Ctrl+L): what is assigned to you" onTitle={() => w.open({ kind: 'items' })} right={inbox.length || undefined} rows={inbox.map((i) => child(i.id, i.type, i.title))} />
         <ListSection
           id="nav:bots"
           className="list-bots"
@@ -348,7 +350,7 @@ function SideNav({ onSignOut, onCloseSource }: { onSignOut: () => void; onCloseS
           right={bots.length ? `${bots.length}${working ? ` · ${working} working` : ''}` : undefined}
           rows={bots.map((b) => child(b.id, 'bot', b.name, b.runId ? <span className="side-nav-working" title="Working" /> : undefined))}
         />
-        <ListSection id="nav:favourites" className="list-pinned" title="Favourites" icon={Star} titleTip="What is pinned to you" onAdd={() => setPinning(true)} addTip="Pin something to you" rows={pinned.map((i) => child(i.id, i.type, i.title))} />
+        <ListSection id="nav:favourites" className="list-pinned" title="Favourites" icon={Star} attrs={dropHere({ pinTo: me })} titleTip="What is pinned to you" onAdd={() => setPinning(true)} addTip="Pin something to you" rows={pinned.map((i) => child(i.id, i.type, i.title))} />
       </div>
       {pinning && (
         <ItemPicker
