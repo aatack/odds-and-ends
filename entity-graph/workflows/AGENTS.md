@@ -133,8 +133,7 @@ are kept in local storage, so the next start opens them at once; the menu signs
 out of either. Beside the source, `<source>.data/` holds the rest: the secrets'
 key, the settings (`settings.json`: the backend's, read as it starts and written whole on each change; secrets in it
 are encrypted with that key), the bots' folders, and the running backend's `backend.json` and lock. Settings are not
-in the store: an older store's `wf.setting` entities are copied into the file the first time there is none, and left
-as they are (still kept from the window's egdb reads, since they hold secrets).
+in the store, and nothing in the store is read as settings.
 
 The backend is a process of its own, on one source. The app uses one already
 running on the source (its `backend.json` says where); otherwise it starts one,
@@ -363,7 +362,7 @@ explicit approval.** When you change or remove one, update that list in the same
   chat. There are eleven types: `topic`, `script`, `link`, `github_pr`, `file`, `slack_message`,
   `slack_channel`, `bot`, `user` (a person), `computer` and `widget`. A type the app doesn't know is never hidden: it is drawn plainly
   (its likeliest name as its card, its values as its focus), as an older build's `process`, `search` and `approval` items
-  are. Only the app's own entities (`wf.*`) are not items.
+  are. Every entity with a type is an item: none is hidden or treated apart.
 - **Widgets** (`widget`; its doc is `WIDGET_DOC` in `engine/itemTypes.ts`): `name`, `source`, `queries`, `tools`. The
   backend runs `source` as a script (`Engine.renderWidget`), as the person looking, with only `queries.<key>()` to call and
   `card` (drawn in a chat, or on its own); `WidgetView` draws what it returns: markdown, `{ html }` in a frame with
@@ -418,7 +417,7 @@ explicit approval.** When you change or remove one, update that list in the same
   again on its cycle, and dropping a topic it sits in leaves it be. `mentions(topic)` and
   `refs(item, type)` help it read what it was asked. See `SCRIPT_DOC` in `itemTypes.ts` (the summary, in item_types) and `SCRIPTS_GUIDE` in `src/shared/paradigm.ts` (`paradigm` `page: scripts`: scope, tool answers, returns, memory, trying it, and a worked Snooze that `test/engine.mts` runs; keep it in step with `runScript` and `runScriptItem`). Useful scripts (Snooze, Slack wait, Merge) are
   made in the app, not written into the code; the default actions hand topics to them by name. There are no custom actions any more: a script
-  owned by an item type does their job (an older build's `wf.custom_action` entities are skipped); `run_script` runs code once, given `item_id`, `focus_id` and `script_id` as a script would be; it answers what it returns without acting on it.
+  owned by an item type does their job; `run_script` runs code once, given `item_id`, `focus_id` and `script_id` as a script would be; it answers what it returns without acting on it.
 - The chat input sends a comment by default; `@` a bot or a person in it to hand them the item (and take it
   off the sender). With nothing typed it offers the default actions, a curated list in code
   (`renderer/src/defaultActions.ts`): assign to the last bot, and, when scripts by these names exist, "Slack wait" for each recent Slack message and "Snooze" for an hour or a day. Tab steps through the
@@ -463,8 +462,6 @@ backwards, pins say where an item is referenced. `ItemInfo.pins` / `pinnedIn` li
 - **Shown**: in the right pane of every item's view, as pills in two lists, *Pinned* and *Pinned in* (`Pins`); on a
   phone, in the debug view. A pin's × takes it off; each list's + opens the picker, to pin what is picked, or (Tab) to
   make a set of notes there.
-- **Older stores**: a `contains` link later than the one an item was made with (the old `link_items`) is read in by
-  the migration (`migrate` in `egdb.ts`) as a `pins` link, written as its author; the old link stays as it was.
 - A URL mentioned in a topic's text is still pulled in as an item (its id the URL), but in no topic: it shows in no chat
   until someone pins it.
 

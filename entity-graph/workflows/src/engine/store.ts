@@ -49,7 +49,6 @@ export interface Landed {
   timestamp: number
 }
 
-export const ROOT = '@root'
 /** The values an item keeps beside its params. */
 export { STATE_KEYS } from '../shared/model'
 

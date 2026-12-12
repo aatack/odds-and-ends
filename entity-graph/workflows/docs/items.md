@@ -106,7 +106,7 @@ the chat input should offer it, add a preset in `presets.ts`.
 
 An older build's `task` and `note` are added as topics (a task's `title` its
 text, `items` its comments, `open: true`: a task only if given `assignees`, as any topic); stored ones read as topics (see The store).
-A type the app doesn't know is never hidden: it is drawn plainly (its likeliest name as its card, its values as its focus). An older build's `process`, `search` and `approval` items show so; its `widget`s show as widgets with no source. Only the app's own entities (`wf.*`) are not items.
+A type the app doesn't know is never hidden: it is drawn plainly (its likeliest name as its card, its values as its focus). An older build's `process`, `search` and `approval` items show so; its `widget`s show as widgets with no source. Every entity with a type is an item.
 
 - **`script`** is a bot without a model (`SCRIPT_DOC` in `itemTypes.ts`, which
   agents read): it may sit on its own with a `name`, is given topics as a bot
@@ -227,20 +227,10 @@ What a person types goes through a **preset**, which turns the text into items
   run or transcript store of the app's own.
 - A source made by an earlier build (values `params` and `created_by`) is
   refused: start a new source.
-- A source the older build of this app wrote (`task` and `note` items, `contains`
-  and `assigned_to` links) is read, never rewritten, so that build still reads it
-  as before. A stored task or note reads as a topic, keeping its id
+- An older build's `task` and `note` items read as topics, keeping their ids
   (`legacyValues` in `src/shared/legacy.ts`: a task's `title` is its text; a
-  note shows its notes). Its links are read in by
-  `migrate` (`egdb.ts`) as the store loads, adding links only: an item's first
-  `contains` becomes a `comments` link (`notes` if the parent was a note), a later
-  one (the old `link_items`) a `pins` link, each `assigned_to` an `assignees`
-  link, each written as the original's author; and each task still open, bot and script
-  gets an `owns` link (by `system`) by the old owner rule (a note, or a task whose
-  `open` is false, is no task, so nobody's). The setting
-  `migration.links_until` (the newest old link read) keeps it idempotent: a
-  later load reads only what the older build added since. The older build doesn't
-  see items this build makes (they have no `contains` link).
+  note shows its notes), and are never rewritten. Its other links (`contains`,
+  `assigned_to`) are not read: there is no migration.
 - When a script is next due, and its last error, are held in memory only.
 - A source starts empty: nothing is brought in from the older app's store.
 

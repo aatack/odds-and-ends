@@ -1461,22 +1461,19 @@ assert.deepEqual(unexpected, [], 'no bot ran that no test expected')
   assert.equal(engine.info(c), null, 'an archived item is no item')
 }
 
-// Settings are a file beside the store (`<data>/settings.json`), not in it. The first time, an older store's are copied
-// in (not its migration mark); after that the file is what counts, and the store is never written.
+// Settings are a file beside the store (`<data>/settings.json`), not in it: the file is what counts.
 {
   const dir = mkdtempSync(join(tmpdir(), 'settings-'))
-  const stored = new Map<string, unknown>([['bots.max_running', 2], ['migration.links_until', 9]])
-  const store = new EgdbSink(engine.egdb, undefined, stored)
+  const store = new EgdbSink(engine.egdb)
   const a = new Engine({ db: store, dataDir: dir })
-  assert.equal(a.settings.get('bots.max_running', 0), 2, 'copied from the store, once')
-  assert.deepEqual(JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8')), { 'bots.max_running': 2 })
+  assert.equal(a.settings.get('bots.max_running', 0), 0, 'none at first')
   a.settings.set('bots.max_running', 4)
-  assert.equal(stored.get('bots.max_running'), 2, 'the store is left as it was')
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8')), { 'bots.max_running': 4 })
   assert.equal(new Engine({ db: store, dataDir: dir }).settings.get('bots.max_running', 0), 4, 'the file counts after')
   a.settings.set('bots.max_running', null)
   assert.equal(new Engine({ db: store, dataDir: dir }).settings.get('bots.max_running', 0), 0, 'null forgets it')
   writeFileSync(join(dir, 'settings.json'), '{ not json')
-  assert.equal(new Engine({ db: store, dataDir: dir }).settings.get('bots.max_running', 0), 2, 'unreadable: from the store again')
+  assert.equal(new Engine({ db: store, dataDir: dir }).settings.get('bots.max_running', 0), 0, 'unreadable: empty again')
   assert.ok(readdirSync(dir).some((f) => f.startsWith('settings.json.unreadable-')), 'and the unreadable file is kept aside')
 }
 

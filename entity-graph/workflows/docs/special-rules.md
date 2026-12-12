@@ -25,8 +25,6 @@ follow a link) is not listed. Keep this list current: see AGENTS.md. Each rule i
 | `session_id`, `seen`, `last_run`, `last_seen`, `last_wake` (old), `handoff`, `key` | Kept by the app for itself (`OWN_KEYS`), but settable like any value (overriding one is on whoever does it); left out of a bot's recap. Only `session_id`, `handoff` and `key` are still written; `seen`, `last_run` and `last_seen` are older builds' (an old `last_seen` is read once, as the app loads). | B `engine.ts` (`setMark`, `lastRuns`) |
 | `open`, `display` | A checkbox in the notes, on any item, and nothing else (see `topic`). And `display`, on any item, which view it opens on (focus, comments, notes, assignments; without one, its type's: `DISPLAY`). | B `setValue`, `setOpen`; F `displayOf`, `ViewPicker` |
 | `cycle_minutes` | On bots and scripts: how long before it runs on an item it still holds again (30). An old `debounce_minutes` is ignored. | B `cycleMinutes`, `due` |
-| `migration.links_until` (a setting) | Up to when an older build's links have been read in (`migrate`). | B `egdb.ts` |
-| `wf.setting`, `wf.custom_action`, `wf.root` types | Older builds' own entities, not items: settings (copied once into `settings.json`, then not read; kept from the window's egdb reads, as they hold secrets), the root; `wf.custom_action` is skipped. Writing to them is not refused. | B `egdb.ts`, `store.ts` |
 
 ## Links
 
@@ -37,7 +35,6 @@ follow a link) is not listed. Keep this list current: see AGENTS.md. Each rule i
 | `assignees` | From any item to a person, bot or script (by id or name): who has it. Drives `withYou`, Next, the search page, what bots and scripts run on, hand-backs. | B `setAssignee`, `assignees`, `assignedTo`, `due`, `settle` |
 | `owns` | From a person or bot to the tasks, bots and scripts they own (who is to see each through): who an item goes back to, and the finder's *Owned*. | B `ownerFor`, `setOwner`, `handBack`; F `sections.ts` |
 | any other | Written as it is by a raw write (`writeLanding`), to anything, and read by nothing. |
-| `contains`, `assigned_to` | An older build's. Read once into the above by `migrate` (added links, nothing rewritten), past `migration.links_until`. | B `egdb.ts` |
 
 ## Ids and actors
 
@@ -46,7 +43,6 @@ follow a link) is not listed. Keep this list current: see AGENTS.md. Each rule i
 | `bot:<id>` as an author | A bot's run. Its own writes are not news to it, and its own reassignments don't make an item due; the chat names it `@name`; the finder's "assign to last bot" reads it. | B `due`, `claim`, `actorName`; F `people.ts`, `Chat`, `defaultActions`, `App.likeliest` |
 | `script`, `script:bot`, `system`, `mcp`, `bot` | Other authors: scripts, the app, outside agents. `system` comments are the app's (failures). | B `authorOf`, `callAction`; F `icons.whoIcon` |
 | A username | A person, signed in by it; `me()` is the first person when nobody is said. | B `user`, `me` |
-| `@root` | The root an older build linked items in no task from; skipped by the loader and `migrate`. | B `egdb.ts` |
 
 ## Behaviour rules
 

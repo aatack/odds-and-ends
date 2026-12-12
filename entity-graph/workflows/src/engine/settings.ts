@@ -1,7 +1,6 @@
 // The app's configuration, kept in a file of its own beside the store (`<source>.data/settings.json`), not in it:
 // the backend reads it with no window open, and it is configuration, not data. Secrets go through `Secrets`, which the
-// backend backs with a key of its own (src/backend/secrets.ts). Older builds kept settings in the store (`wf.setting`
-// entities); the first time there is no file, they are copied into it, and the store's are left as they are.
+// backend backs with a key of its own (src/backend/secrets.ts).
 // The integrations are kept here for when their types come back: nothing uses them yet.
 
 import { randomBytes, randomUUID } from 'node:crypto'
@@ -55,21 +54,16 @@ export const TUNABLE: { key: string; description: string; default: number }[] = 
   },
 ]
 
-/** Keys an older build kept among its settings that are the store's own (where its migration got to), not settings. */
-const STORE_KEYS = new Set(['migration.links_until'])
-
 export class Settings {
   private values: Map<string, unknown>
 
   /** `file`: where they are kept; with none (the tests), in memory only. */
   constructor(
-    /** An older build's settings, as they were in the store (`EgdbSink.settings`). */
-    stored: ReadonlyMap<string, unknown>,
     private secrets: Secrets = plainSecrets,
     private file: string | null = null,
   ) {
     const kept = file ? read(file) : null
-    this.values = kept ?? new Map([...stored].filter(([k]) => !STORE_KEYS.has(k)))
+    this.values = kept ?? new Map()
     if (file && !kept) this.save()
   }
 
@@ -222,7 +216,7 @@ export class Settings {
 
 /**
  * The settings in a file, or null when there is none. One that can't be read as a JSON object is moved aside (to
- * `<file>.unreadable-<time>`), so it is never written over, and the settings start again from the store's.
+ * `<file>.unreadable-<time>`), so it is never written over, and the settings start again empty.
  */
 function read(file: string): Map<string, unknown> | null {
   if (!existsSync(file)) return null

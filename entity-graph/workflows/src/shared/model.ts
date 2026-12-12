@@ -22,13 +22,6 @@ export const GROUPS: LinkPair[] = [
 export const key = ([t, d]: LinkPair) => `${t}\u0000${d}`
 /** The values an item's params leave out: its type, which is said on its own. Every other value is a param. */
 export const STATE_KEYS = new Set(['type'])
-/**
- * Entities that are no item: only the app's own (`wf.*`, such as an older store's settings, which hold secrets). Any
- * other type is an item, whether the app knows it or not: one it doesn't is drawn plainly (`genericKind`: its card is
- * its likeliest name, its focus its values), never hidden. An older build's widgets, processes, searches and approvals
- * show so (a widget as a widget with no source).
- */
-export const notAnItem = (type: string) => type.startsWith('wf.')
 
 /** What an item sits in, by which link: its notes or its comments. */
 export function placeOf(view: EntityView, id: string): { parent: string; via: 'notes' | 'comments' } | null {
@@ -53,10 +46,10 @@ export const others = (view: EntityView, id: string, pair: LinkPair) => {
     .map((i) => (pair[1] === 'outbound' ? links[i].destination : links[i].source))
 }
 
-/** An item as the view reads it, from its record: undefined while its values aren't loaded, or for an entity that is no item (`notAnItem`). */
+/** An item as the view reads it, from its record: undefined while its values aren't loaded, or it has no type. */
 export function infoOf(view: EntityView, id: string): ItemInfo | undefined {
   const raw = view.get(id)?.values
-  if (!raw?.type || notAnItem(String(raw.type))) return undefined
+  if (!raw?.type) return undefined
   const x = legacyValues(raw as Record<string, unknown>)
   const params = Object.fromEntries(Object.entries(x).filter(([k]) => !STATE_KEYS.has(k)))
   const type = String(x.type) as ItemKind

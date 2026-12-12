@@ -5,8 +5,8 @@
 import type { Change, EgdbClient } from 'egdb-client'
 import type { Inspection, LogEntry, LogQuery } from './types'
 
-/** Every link type the app writes, and those an older build did. */
-export const LINK_TYPES = ['comments', 'notes', 'pins', 'assignees', 'owns', 'contains', 'assigned_to'] as const
+/** Every link type the app writes. */
+export const LINK_TYPES = ['comments', 'notes', 'pins', 'assignees', 'owns'] as const
 
 type Reader = { client: Pick<EgdbClient, 'log' | 'values' | 'linksIncludingArchived'>; branch: string }
 

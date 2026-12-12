@@ -23,7 +23,7 @@ import type { EgdbSink } from './egdb'
 import { viewText, type Size, type Who } from './views'
 import { assignedTo, byTouched, changesTo, findIds, LISTED, ofType, runnableScripts, seqOf, type Stamp } from '../shared/reads'
 import { genericKind } from '../shared/kinds'
-import { detailOf, inferredInfoOf, infoOf, itemOf, key, notAnItem, others } from '../shared/model'
+import { detailOf, inferredInfoOf, infoOf, itemOf, key, others } from '../shared/model'
 import { agentOf, agentParams, cycleMinutesOf, DEFAULT_MODEL } from '../shared/overview'
 import { focusKind, titleKey } from '../shared/views'
 import { inferPasted, inferType, inferUrl, urlsIn } from '../shared/infer'
@@ -199,7 +199,7 @@ export class Engine extends EventEmitter {
   constructor(opts: EngineOptions) {
     super()
     this.db = opts.db
-    this.settings = new Settings(this.db.settings, opts.secrets ?? plainSecrets, opts.dataDir ? join(opts.dataDir, 'settings.json') : null)
+    this.settings = new Settings(opts.secrets ?? plainSecrets, opts.dataDir ? join(opts.dataDir, 'settings.json') : null)
     this.exec = opts.exec ?? execCli
     this.fetch = opts.fetch ?? fetch
     this.now = opts.now ?? Date.now
@@ -355,7 +355,7 @@ export class Engine extends EventEmitter {
 
   /**
    * An item as egdb's cache holds it: the shared model's `infoOf`, with what its type says of it, and what memory keeps
-   * of a script's runs. Null for an id the cache has no item for, or an entity that is no item (`notAnItem`).
+   * of a script's runs. Null for an id the cache has no item for (no type).
    */
   private infoIn(view: EntityView, id: string): ItemInfo | null {
     const base = infoOf(view, id)

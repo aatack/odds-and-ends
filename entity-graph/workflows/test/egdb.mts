@@ -159,23 +159,19 @@ const file = join(dir, 'round-trip.egdb')
   // Reopened, a task is open when read back too.
   await engine2.assign(done, 'alex', true, 'alex')
   await again.sink.flush()
-  // A pin is a `pins` link, not a move: read back, the comment still sits where it was made, and is pinned. A later
-  // `contains` link (an older build's link_items) is read in as a pin, once: unpinned, it stays unpinned.
+  // A pin is a `pins` link, not a move: read back, the comment still sits where it was made, and is pinned; unpinned,
+  // it stays unpinned.
   const linkedTo = (await engine2.create('Linked'))!
   await engine2.pin(linkedTo, [note.id], true, 'alex')
-  const older = (await engine2.create('Older'))!
-  await again.sink.flush()
-  await again.client.write({ branch, author: 'alex', timestamp: Date.now() + 1000, ops: [{ link: { source: older, destination: note.id, link_type: 'contains', sort: { explicit: Date.now() + 1000 } } }] })
   await again.sink.flush()
   const third = new Engine({ db: (await loadStore(again.client)).sink, now, dataDir: dir })
   assert.equal(third.info(note.id)!.parentId, id)
   assert.deepEqual(third.info(linkedTo)!.pins, [note.id])
-  assert.deepEqual(third.info(note.id)!.pinnedIn, [linkedTo, older])
-  await third.pin(older, [note.id], false, 'alex')
+  assert.deepEqual(third.info(note.id)!.pinnedIn, [linkedTo])
   await third.pin(linkedTo, [note.id], false, 'alex')
   await third.db.flush()
   const fourth = new Engine({ db: (await loadStore(again.client)).sink, now, dataDir: dir })
-  assert.deepEqual(fourth.info(note.id)!.pinnedIn, [], 'unpinned, both stay unpinned')
+  assert.deepEqual(fourth.info(note.id)!.pinnedIn, [], 'unpinned, it stays unpinned')
   assert.equal(fourth.info(note.id)!.parentId, id)
   assert.equal(third.owner(done), 'alex', 'a reopened task reads back owned')
   // A move is a link removed and another added: read back, the item sits where it went (made when and by whom it was).
@@ -191,68 +187,31 @@ const file = join(dir, 'round-trip.egdb')
   again.egdb.stop()
 }
 
-// ---- 3. A source an older build wrote: its tasks and notes read as topics, keeping their ids; its links read in by
-// adding this build's beside them, once; nothing of the older build's is rewritten ----
+// ---- 3. The store's branch, and an older build's values read as they are now: its tasks and notes are topics, by the
+// same ids; a type the app doesn't know is an item all the same; nothing is rewritten ----
 {
   const egdb = await startEgdb(join(dir, 'older.egdb'), token)
   const client = new EgdbClient({ url: egdb.url, token })
   const branch = await storeBranch(client)
   assert.equal(branch, STORE_BRANCH, 'a new source is on the fixed branch id')
   assert.equal(await storeBranch(client), STORE_BRANCH, 'and finds it again, by its id')
-  const t0 = Date.now()
   const set = (entity: string, values: Record<string, unknown>): Op[] => Object.entries(values).map(([key, value]) => ({ set: { entity, key, value } }) as Op)
-  const contains = (source: string, destination: string, sort: number): Op => ({ link: { source, destination, link_type: 'contains', sort: { explicit: sort } } })
-  await client.write({ branch, author: 'alex', timestamp: t0, ops: [
+  await client.write({ branch, author: 'alex', timestamp: Date.now(), ops: [
+    ...set('alex', { type: 'user', username: 'alex' }),
+    ...set('old-task', { type: 'task', title: 'Old task' }),
+    ...set('old-plan', { type: 'note', text: 'Plan' }),
     ...set('@root', { type: 'wf.root' }),
-    ...set('alex', { type: 'user', username: 'alex' }), contains('@root', 'alex', 0),
-    ...set('old-bot', { type: 'bot', name: 'Old', instructions: '', provider: 'claude', model: 'opus' }), contains('@root', 'old-bot', 1),
-    ...set('old-task', { type: 'task', title: 'Old task' }), contains('@root', 'old-task', 2),
-    ...set('old-comment', { type: 'note', text: 'A comment' }), contains('old-task', 'old-comment', 0),
-    ...set('old-done', { type: 'task', title: 'Old done', open: false }), contains('@root', 'old-done', 3),
-    ...set('old-plan', { type: 'note', text: 'Plan' }), contains('@root', 'old-plan', 4),
-    ...set('old-step', { type: 'note', text: 'Step', open: true }), contains('old-plan', 'old-step', 0),
-    ...set('old-gone', { type: 'script', source: 'return {}' }),
-    { link: { source: 'old-task', destination: 'old-bot', link_type: 'assigned_to', sort: { explicit: t0 } } },
   ] })
-  await client.write({ branch, author: 'bot:old-bot', timestamp: t0 + 1, ops: [
-    ...set('old-sub', { type: 'task', title: 'Made by the bot' }), contains('old-task', 'old-sub', 1),
-  ] })
-  const ids = ['@root', 'alex', 'old-bot', 'old-task', 'old-comment', 'old-done', 'old-plan', 'old-step', 'old-sub']
-  const olds = async () => {
-    const values = await client.values(branch, ids)
-    const links = Object.values(await client.links(branch, ids, [['contains', 'outbound'], ['assigned_to', 'outbound']])).flat().flatMap((g) => g.links)
-    return [
-      ...ids.map((i) => `${i} ${JSON.stringify(Object.entries(values[i] ?? {}).sort())}`),
-      ...links.map((l) => `${l.source} ${l.link_type} ${l.destination} ${l.sort} ${l.event?.seq}`).sort(),
-    ]
-  }
-  const before = await olds()
-  const count = async (type: string) => Object.values(await client.links(branch, ids, [[type, 'outbound']])).flat().reduce((n, g) => n + g.links.length, 0)
-
-  const first = await loadStore(client)
-  await first.sink.flush()
-  const engine = new Engine({ db: first.sink, now: () => Date.now(), dataDir: dir })
+  const before = JSON.stringify(await client.values(branch, ['old-task', 'old-plan']))
+  const loaded = await loadStore(client)
+  await loaded.sink.flush()
+  const engine = new Engine({ db: loaded.sink, now: () => Date.now(), dataDir: dir })
   await engine.signIn('alex')
-  assert.deepEqual(['old-task', 'old-comment', 'old-done', 'old-plan', 'old-step', 'old-sub'].map((i) => engine.info(i)!.type), Array(6).fill('topic'), 'tasks and notes are topics, by the same ids')
-  assert.deepEqual([engine.get('old-task')!.title, dropped(engine, 'old-task'), dropped(engine, 'old-done')], ['Old task', false, true])
-  assert.deepEqual(engine.children('old-task').map((c) => c.id), ['old-comment', 'old-sub'], "a task's items are its comments")
-  assert.deepEqual(notesTree(engine, 'old-plan').map((c) => c.id), ['old-plan', 'old-step'], "a note's are its notes")
-  assert.equal(engine.info('old-plan')!.params.display, 'notes', 'and a note shows them')
-  assert.equal(engine.info('old-step')!.params.open, true, 'its checkbox is its status')
-  assert.deepEqual(engine.assignees('old-task'), ['old-bot'])
-  assert.deepEqual([dropped(engine, 'old-gone'), engine.info('old-gone')!.params.open], [true, undefined], 'a script nobody owns is closed')
-  assert.deepEqual(['old-task', 'old-sub', 'old-bot', 'old-plan', 'old-done'].map((i) => engine.owner(i)), ['alex', 'alex', 'alex', null, null], "owners, by the older build's rule, of what is still a task (a note, or a done task, is none)")
-  assert.deepEqual(await olds(), before, "the older build's values and links are as they were")
-  const added = { comments: await count('comments'), notes: await count('notes'), assignees: await count('assignees'), owns: await count('owns') }
-  assert.deepEqual(added, { comments: 2, notes: 1, assignees: 1, owns: 3 })
-
-  // Loaded again, nothing is added twice; what the older build adds since is read in.
-  await client.write({ branch, author: 'alex', timestamp: Date.now() + 10, ops: [...set('old-later', { type: 'note', text: 'Later' }), contains('old-task', 'old-later', 2)] })
-  const second = await loadStore(client)
-  await second.sink.flush()
-  const engine2 = new Engine({ db: second.sink, now: () => Date.now(), dataDir: dir })
-  assert.deepEqual(engine2.children('old-task').map((c) => c.id), ['old-comment', 'old-sub', 'old-later'])
-  assert.deepEqual({ comments: await count('comments'), notes: await count('notes'), assignees: await count('assignees'), owns: await count('owns') }, { ...added, comments: 3 }, 'the new comment is put in, and owned by nobody: a comment is no task')
+  assert.deepEqual(['old-task', 'old-plan'].map((i) => engine.info(i)!.type), ['topic', 'topic'], 'tasks and notes are topics, by the same ids')
+  assert.equal(engine.get('old-task')!.title, 'Old task')
+  assert.equal(engine.info('old-plan')!.params.display, 'notes', 'and a note shows its notes')
+  assert.deepEqual([engine.info('@root')!.type, engine.info('@root')!.summary], ['wf.root', 'wf.root'], 'any type is an item, drawn plainly')
+  assert.equal(JSON.stringify(await client.values(branch, ['old-task', 'old-plan'])), before, 'nothing is rewritten')
   egdb.stop()
 }
 
@@ -328,9 +287,6 @@ const file = join(dir, 'round-trip.egdb')
   assert.equal(((await egdb('values', { entities: [raw] })).result as Record<string, Record<string, unknown>>)[raw].text, 'Raw', 'a write is read back through egdb')
   const read = newEgdb(() => ({ egdb: (route: string, body: unknown) => call('egdb', route, body) }) as unknown as WorkflowsAPI, 'tester')
   assert.deepEqual((await loadDetail(read, id, 'tester'))?.item?.children.map((c) => c.id).slice(-1), [raw], 'and egdb has it in the chat')
-  const found = JSON.stringify((await egdb('find', { filter: { key: 'type', op: 'eq', value: 'wf.setting' } })).result ?? {})
-  assert.doesNotMatch(found, /"wf\./, 'settings never come back')
-  assert.match(String((await egdb('values', { entities: ['wf.setting.phone.token'] })).error), /not read this way/)
   assert.match(String((await egdb('undo', {})).error), /An undo is \{ seq \}/)
   assert.match(String((await egdb('fork', { name: 'other' })).error), /not open to the app/)
   // The window's way (renderer/src/egdb.ts): egdb-client over the `egdb` call, reading, writing and following the feed.
