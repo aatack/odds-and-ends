@@ -8,7 +8,7 @@ import type { Op } from 'egdb-client'
  * parent): a topic, a bot or a script. How it stands is only who owns it and
  * who has it.
  */
-export type ItemKind = 'topic' | 'script' | 'link' | 'github_pr' | 'slack_message' | 'slack_channel' | 'file' | 'bot' | 'user' | 'computer'
+export type ItemKind = 'topic' | 'script' | 'link' | 'github_pr' | 'slack_message' | 'slack_channel' | 'file' | 'bot' | 'user' | 'computer' | 'widget'
 
 /** An item as it is added. `ref` names it, so another added alongside can point at it. */
 /**
@@ -435,6 +435,10 @@ export interface WorkflowsAPI {
   /** Runs an open script that has no schedule, once. */
   /** Runs a script now: on `item` (left out, the first topic it holds), with `focus` the item on screen. */
   runNow: (itemId: string, given?: { item?: string | null; focus?: string | null }) => Promise<void>
+  /** Draws a widget, as the person signed in: what its source returned, and what it logged (`Engine.renderWidget`). */
+  widget: (itemId: string, given?: { card?: boolean; focus?: string | null }) => Promise<{ value: unknown; logs: string[] }>
+  /** Runs one of a widget's queries or tools, for its HTML, as the person signed in: what it returned. */
+  widgetCall: (itemId: string, kind: 'query' | 'tool', key: string, args: Record<string, unknown>) => Promise<unknown>
   /** Drops an item: its owner and every assignee off it, nothing else. */
   drop: (id: string) => Promise<void>
   /**
@@ -594,7 +598,7 @@ export interface LogEntry {
 
 /** WorkflowsAPI's calls (all but the subscriptions), by name: each goes to the backend as it is. */
 export const API_METHODS = [
-  'overview', 'catalog', 'create', 'send', 'runNow', 'drop', 'write', 'egdb', 'paste', 'keepFile', 'fileData', 'fileText', 'saveFileText', 'pin', 'setValue', 'setOwner',
+  'overview', 'catalog', 'create', 'send', 'runNow', 'widget', 'widgetCall', 'drop', 'write', 'egdb', 'paste', 'keepFile', 'fileData', 'fileText', 'saveFileText', 'pin', 'setValue', 'setOwner',
   'rename',
   'assign', 'wakeBot', 'users', 'signIn', 'integrations', 'addSlack', 'removeSlack', 'setIntegrationValue', 'integrationStatus', 'clearSlackCache', 'trustBotFolders', 'slackView', 'slackConversations', 'computer', 'computerHeaders', 'setDeepgramKey', 'deepgramKey', 'hasDeepgram', 'mcp', 'regenerateMcpToken', 'setMcpPort',
   'source', 'phone', 'setPhoneTailnet', 'setPhonePort', 'setPhoneTailnetPort', 'regeneratePhoneToken',

@@ -360,8 +360,14 @@ explicit approval.** When you change or remove one, update that list in the same
   assignees) is to action it now. Dropping it takes both off and writes nothing else. Unticked notes mark what still
   needs working on. Speak of owners and assignees only: there are no blockers. To wait, a topic is assigned to a
   script (or a bot or person). Topics don't depend on, or attach to, each other: a task in another is a card in its
-  chat. There are nine types: `topic`, `script`, `link`, `github_pr`, `file`, `slack_message`,
-  `slack_channel`, `bot` and `user` (a person). An older build's `widget`, `process`, `search` and `approval` items are left out on load.
+  chat. There are eleven types: `topic`, `script`, `link`, `github_pr`, `file`, `slack_message`,
+  `slack_channel`, `bot`, `user` (a person), `computer` and `widget`. An older build's `process`, `search` and `approval` items are left out on load
+  (its `widget`s show again, as widgets with no source).
+- **Widgets** (`widget`; its doc is `WIDGET_DOC` in `engine/itemTypes.ts`): `name`, `source`, `queries`, `tools`. The
+  backend runs `source` as a script (`Engine.renderWidget`), as the person looking, with only `queries.<key>()` to call and
+  `card` (drawn in a chat, or on its own); `WidgetView` draws what it returns: markdown, `{ html }` in a frame with
+  `allow-scripts` and a CSP that fetches nothing, or JSON. The frame's `yawn.query`/`yawn.tool` come to the window by
+  postMessage and go to `widgetCall`, which runs only that widget's own query or tool. Nothing drawn is kept.
 - **Inferred types** (`shared/infer.ts`): what an item looks like from its id and values (a Slack link a Slack
   message or channel, a GitHub PR link a `github_pr`, any other URL a `link`; values only one type has, that type).
   URLs in text are pulled in by it; an id no item has is shown as the item it looks like (`Engine.inferredInfo`, not
@@ -512,7 +518,7 @@ stack, so it is where a person lands) is the person signed in's own item, shown 
 (`selected` in `useWorkflows` is them): its title is their name, it opens on their Inbox (the `assignments` display: the finder: see The
 finder, under UI), and its header, right pane and views are every item's. Your own Inbox has a Help link above the
 finder; with nothing open assigned to you, Help's cards instead (`GuideDoc` with `people`: no toggle). Only Home's finder makes topics with Tab. A bot's or another person's home is their item. There are no configurable sections
-any more: an older build's `search` item (its `sections`) is left out on load, as `widget` and `process` are.
+any more: an older build's `search` item (its `sections`) is left out on load, as `process` is.
 
 ## Integrations
 

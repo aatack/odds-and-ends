@@ -32,6 +32,7 @@ export const DISPLAY: Record<ItemKind, Display> = {
   slack_channel: 'focus',
   file: 'focus',
   computer: 'focus',
+  widget: 'focus',
 }
 
 /** The view an item opens on: its `display`, else its type's. */
@@ -45,8 +46,8 @@ export const focusKind = (i: { type: ItemKind; params: Record<string, unknown> }
   return d === 'comments' ? 'chat' : d === 'notes' || d === 'split' ? 'notes' : 'details'
 }
 
-/** The value an item's name is kept in, past a topic's text: a script's, bot's or person's `name`, else its `title`. */
-export const titleKey = (type: string): string => (type === 'script' || type === 'bot' || type === 'user' ? 'name' : 'title')
+/** The value an item's name is kept in, past a topic's text: a script's, bot's, person's or widget's `name`, else its `title`. */
+export const titleKey = (type: string): string => (type === 'script' || type === 'bot' || type === 'user' || type === 'widget' ? 'name' : 'title')
 
 /** An item's name as its pill shows it (`[id]()` in any text): the first line of what it says. */
 export const pillLabel = (i: { summary: string }): string => i.summary.split('\n')[0]

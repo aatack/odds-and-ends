@@ -215,4 +215,41 @@ export const computer: ItemType = {
   ...KINDS.computer,
 }
 
-export const ITEM_TYPES: ItemType[] = [topic, script, link, githubPr, file, slackMessage, slackChannel, bot, user, computer]
+export const WIDGET_DOC =
+  'A widget: content drawn live by its own code, each time it is shown. In a chat it shows as its card; opened, it fills the ' +
+  'view; inline (as [id]()) it is only its name.\n' +
+  '- `source` is the body of an async function, run in the same sandbox as a script\'s, as the person looking at it. In scope: ' +
+  '`queries`, its own queries, called as `await queries.<key>(args)` (nothing else: no `tools`); `card`, true when it is drawn in ' +
+  'a chat (keep it small) and false when it fills the view; `item`, the widget itself; and `focus`, the item whose chat it is drawn ' +
+  'in (null on its own). Each is { id, type, title, values, owner, assignees, parentId }. It returns what to draw:\n' +
+  '  - a string: markdown (GFM: tables, lists, code, [id]() as an item\'s pill);\n' +
+  '  - { markdown }: the same;\n' +
+  '  - { html }: an HTML document (or a fragment), in a sandboxed frame. It may have <style> and inline <script>, but it fetches ' +
+  'nothing: no network, no other origin, images only as data: URLs. Its scripts reach the app only by `await yawn.query(key, args)` ' +
+  'and `await yawn.tool(key, args)`, which run that query or tool and resolve to what it returned (or reject with its error). ' +
+  '`yawn.card` says where it is drawn; `--yawn-fg`, `--yawn-muted`, `--yawn-bg`, `--yawn-border`, `--yawn-accent` and ' +
+  '`--yawn-font` are the app\'s colours and font, and the body uses them unless it says otherwise. In a chat the frame is as tall as ' +
+  'its content;\n' +
+  '  - anything else: shown as JSON.\n' +
+  '  A source that throws shows its error. A refresh button draws it again, and so does any change to its values.\n' +
+  '- `queries` and `tools` map a key to a body of their own, written as a script\'s source: `tools.<name>(args)` calls any MCP ' +
+  'tool, `args` is what it was called with and `item` the widget; what it returns (JSON) is the answer. Queries are for reading: ' +
+  'they run every time it is drawn, so they should change nothing. Tools are for acting, and only its HTML may call them ' +
+  '(from a button, say); never on drawing. These two maps are all a widget can reach.\n' +
+  '- Example: { name: "My open PRs", queries: { prs: "return tools.github_pr_list({ repo: args.repo })" }, source: ' +
+  '"const prs = await queries.prs({ repo: \'o/r\' })\\nreturn card ? `${prs.length} open` : prs.map(p => `- ${p.title}`).join(\'\\\\n\')" }.'
+
+export const widget: ItemType = {
+  type: 'widget',
+  description: WIDGET_DOC,
+  params: {
+    name: z.string().describe('What it is called: all its pill shows.'),
+    source: z.string().describe('The body of an async function of queries, card, item and focus, returning markdown (a string, or { markdown }) or { html }: see the description.'),
+    queries: z.record(z.string()).optional().describe('Key to a script body that reads (tools, args, item in scope) and returns JSON. Callable from source and from its HTML (yawn.query).'),
+    tools: z.record(z.string()).optional().describe('Key to a script body that acts (tools, args, item in scope). Callable only from its HTML (yawn.tool), never while drawing.'),
+  },
+  data: '—',
+  ...KINDS.widget,
+}
+
+export const ITEM_TYPES: ItemType[] = [topic, script, link, githubPr, file, slackMessage, slackChannel, bot, user, computer, widget]

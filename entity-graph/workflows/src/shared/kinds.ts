@@ -36,6 +36,7 @@ export const KINDS: Record<string, Kind> = {
   slack_channel: { describe: (p) => (p.title ? String(p.title) : `Slack ${p.channel}, ${at(p.oldest)} to ${p.latest ? at(p.latest) : 'now'}`) },
   file: { describe: (p) => String(p.title || p.name || p.path || 'File') },
   computer: { describe: (p) => String(p.name || 'Computer') },
+  widget: { describe: (p) => String(p.name || 'Widget') },
 }
 
 /** A type the app has nothing special for: its name from its likeliest value. */

@@ -1677,4 +1677,50 @@ export class Engine extends EventEmitter {
     }).finally(() => this.checking.delete(id))
   }
 
+
+  // ---- widgets ----
+
+  /**
+   * Draws a widget (`itemTypes.ts`'s WIDGET_DOC), as `actor`, the person looking: its source run with `queries.<key>(args)`
+   * and nothing else to call, `card` (in a chat, rather than on its own), its own item and `focus` (where it is shown).
+   * Answers what the source returned, as it is: the window draws it. Nothing is kept.
+   */
+  async renderWidget(id: string, actor: string, given: { card?: boolean; focus?: string | null } = {}): Promise<{ value: unknown; logs: string[] }> {
+    const row = this.row(id)
+    if (row?.type !== 'widget') throw new Error(`${id} is not a widget.`)
+    const queries = widgetFns(row.params.queries)
+    const source = `const card = context.card\nconst queries = tools\ntools = new Proxy({}, { get: (_, n) => { throw new Error('A widget\\'s source calls only its queries (queries.<key>(args)), not tools.' + String(n)) } })\n${String(row.params.source ?? '')}`
+    return runScript(
+      source,
+      { card: !!given.card },
+      async (key, args) => {
+        if (!queries[key]) throw new Error(`The widget has no query ${key}: it has ${Object.keys(queries).join(', ') || 'none'}.`)
+        return this.widgetCall(id, 'query', key, args, actor)
+      },
+      { item: this.scriptItem(id), focus: this.scriptItem(given.focus) },
+    )
+  }
+
+  /**
+   * Runs one of a widget's `queries` or `tools` (by `kind`), as `actor`: its body as a script's, with every tool, `args`
+   * as given, its widget as `item`. Answers what it returned. Its HTML calls either; its source only queries.
+   */
+  async widgetCall(id: string, kind: 'query' | 'tool', key: string, args: Record<string, unknown>, actor: string): Promise<unknown> {
+    const row = this.row(id)
+    if (row?.type !== 'widget') throw new Error(`${id} is not a widget.`)
+    const fns = widgetFns(kind === 'query' ? row.params.queries : row.params.tools)
+    if (!fns[key]) throw new Error(`The widget has no ${kind} ${key}.`)
+    const author: Author = this.isUser(actor) ? 'human' : 'bot'
+    const ran = await runScript(`const args = context\n${fns[key]}`, args ?? {}, (name, a) => this.callAction(name, a, { engine: this, author, actor, itemId: id, runId: null }), {
+      item: this.scriptItem(id),
+    })
+    return ran.value
+  }
+
+}
+
+/** A widget's `queries` or `tools`: each key's source, if it is text. */
+function widgetFns(v: unknown): Record<string, string> {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return {}
+  return Object.fromEntries(Object.entries(v as Record<string, unknown>).filter(([, f]) => typeof f === 'string') as [string, string][])
 }

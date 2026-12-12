@@ -300,6 +300,7 @@ Everything in the app is an item, and every item has a type. What is the same fo
 - **slack_message**: a Slack message, from its link, shown with its thread.
 - **slack_channel**: a Slack channel over a stretch of time.
 - **computer**: a desktop in the cloud that a bot drives, shown live.
+- **widget**: content drawn live by its own code: markdown, or HTML that can call the functions it lists. item_types says how to write one.
 
 There is no open or closed: an item is only who owns it and who has it, for every type, and no value changes that. A bot runs while someone owns it, and a script while the person signed in owns it (or a bot they own does); both are owned as they are made. A topic is a task while someone owns or has it.
 

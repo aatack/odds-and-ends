@@ -25,6 +25,8 @@ export function handlers(engine: Engine, admin: Admin, me: string, source = '', 
     create: (title, parentId, id) => engine.create(title, { parentId, actor: me, id }),
     send: (id, preset, text, commentId) => engine.send(id, preset, text, me, commentId),
     runNow: (itemId, given) => engine.runNow(itemId, me, given ?? {}),
+    widget: (itemId, given) => engine.renderWidget(itemId, me, given ?? {}),
+    widgetCall: (itemId, kind, key, args) => engine.widgetCall(itemId, kind === 'tool' ? 'tool' : 'query', key, args ?? {}, me),
     drop: (id) => engine.drop(id, { actor: me }),
     write: (ops) => engine.write(ops, me),
     egdb: (route, body) => {

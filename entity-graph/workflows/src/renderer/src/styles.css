@@ -816,3 +816,17 @@ button[data-ui].debug-fix { margin-left: 10px; padding: 2px 8px; font-size: 12px
 html[data-theme='demo'] .phone-frame .app.mobile .main { height: calc(100% - 12px); }
 .phone-frame .app-menu.mobile .app-menu-list { max-height: calc(100% - 80px); }
 .phone-frame .menu-status { max-width: 190px; }
+
+/* A widget (WidgetView): what its source drew, with a refresh button in its corner. */
+.widget { position: relative; min-width: 0; }
+.widget-focus { height: 100%; display: flex; flex-direction: column; padding: 16px 24px; box-sizing: border-box; overflow: auto; }
+.widget-card { min-width: 240px; }
+.widget-refresh { position: absolute; top: 0; right: 0; opacity: 0; transition: opacity 0.15s; z-index: 1; }
+.widget:hover .widget-refresh, .widget-refresh.busy { opacity: 1; }
+.widget-refresh.busy .icon { animation: widget-spin 1s linear infinite; }
+.widget-focus .widget-refresh { top: 8px; right: 8px; }
+.widget-error { white-space: pre-wrap; margin: 0 0 8px; }
+.widget-frame-box { flex: 1; display: flex; min-height: 0; }
+.widget-frame { border: 0; width: 100%; background: transparent; }
+.widget-focus .widget-frame { height: 100%; min-height: 300px; }
+@keyframes widget-spin { to { transform: rotate(360deg); } }

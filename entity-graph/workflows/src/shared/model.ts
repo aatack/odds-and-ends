@@ -22,8 +22,11 @@ export const GROUPS: LinkPair[] = [
 export const key = ([t, d]: LinkPair) => `${t}\u0000${d}`
 /** The values an item's params leave out: its type, which is said on its own. Every other value is a param. */
 export const STATE_KEYS = new Set(['type'])
-/** Entities that are no item: the app's own (`wf.*`), and an older build's leftovers (widgets, processes, searches, approvals). */
-export const notAnItem = (type: string) => type.startsWith('wf.') || ['widget', 'process', 'search', 'approval'].includes(type)
+/**
+ * Entities that are no item: the app's own (`wf.*`), and an older build's leftovers (processes, searches, approvals).
+ * `widget` was one too, and is an item type again: an older widget (no `source`) shows as one with nothing to draw.
+ */
+export const notAnItem = (type: string) => type.startsWith('wf.') || ['process', 'search', 'approval'].includes(type)
 
 /** What an item sits in, by which link: its notes or its comments. */
 export function placeOf(view: EntityView, id: string): { parent: string; via: 'notes' | 'comments' } | null {

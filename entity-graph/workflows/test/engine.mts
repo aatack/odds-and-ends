@@ -149,7 +149,26 @@ const out = (...updates: BotUpdate[]): BotOutput => ({ updates })
 const last = (id: string, type: string) => engine.children(id).filter((e) => e.type === type).at(-1)!
 
 // The types there are; those from before are gone.
-assert.deepEqual(engine.itemTypes.map((t) => t.type), ['topic', 'script', 'link', 'github_pr', 'file', 'slack_message', 'slack_channel', 'bot', 'user', 'computer'])
+assert.deepEqual(engine.itemTypes.map((t) => t.type), ['topic', 'script', 'link', 'github_pr', 'file', 'slack_message', 'slack_channel', 'bot', 'user', 'computer', 'widget'])
+// A widget: its source calls only its queries; its HTML's calls reach its queries and tools; card says where it is drawn.
+{
+  const [w] = await engine.addItems(null, [{ type: 'widget', params: {
+    name: 'Counter',
+    queries: { title: 'return (await tools.get_item({ item_id: args.id })).item.title' },
+    tools: { rename: 'await tools.set_value({ item_id: item.id, key: "name", value: args.to }); return "ok"' },
+    source: 'return `${card ? "small" : "big"}: ${await queries.title({ id: item.id })}`',
+  } }], 'human')
+  assert.equal(engine.info(w)!.summary, 'Counter', 'its pill is its name')
+  assert.equal((await engine.renderWidget(w, 'human', { card: true })).value, 'small: Counter')
+  assert.equal((await engine.renderWidget(w, 'human')).value, 'big: Counter')
+  await engine.setValue(w, 'source', 'return tools.get_item({ item_id: item.id })', 'human')
+  await assert.rejects(engine.renderWidget(w, 'human'), /calls only its queries/, 'no tools while drawing')
+  await engine.setValue(w, 'source', 'return queries.rename({ to: "x" })', 'human')
+  await assert.rejects(engine.renderWidget(w, 'human'), /no query rename/, 'its tools are not queries')
+  assert.equal(await engine.widgetCall(w, 'tool', 'rename', { to: 'Renamed' }, 'human'), 'ok')
+  assert.equal(engine.info(w)!.summary, 'Renamed')
+  await assert.rejects(engine.widgetCall(w, 'tool', 'nothing', {}, 'human'), /no tool nothing/)
+}
 // Any other type is kept and shown as any item is, with whatever values it was given.
 {
   const x = (await engine.create('x'))!

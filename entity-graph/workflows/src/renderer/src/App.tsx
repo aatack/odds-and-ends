@@ -41,6 +41,7 @@ import { minutes, useNow } from './time'
 import { LogPage } from './LogPage'
 import { OverviewContext, StatusLine } from './status'
 import { ScriptCard } from './ScriptCard'
+import { WidgetView } from './WidgetView'
 import { LinkFocus } from './LinkFocus'
 import { ComputerFocus } from './ComputerFocus'
 import { SlackChannels } from './SlackChannels'
@@ -619,7 +620,7 @@ function ItemsMain({ mobile }: { mobile: boolean }) {
       {w.error && <div className="error">{w.error}</div>}
       <Unsent />
       {home && w.empty && !inboxEmpty && <p className="muted view-note">Nothing needs you.</p>}
-      <div className={`view-body ${!debug && (shown === 'comments' || shown === 'notes' || shown === 'split' || (shown === 'focus' && (e.type === 'file' || e.type === 'bot' || e.type === 'link' || e.type === 'github_pr' || e.type === 'script' || e.type === 'computer'))) ? 'fill' : ''}`}>
+      <div className={`view-body ${!debug && (shown === 'comments' || shown === 'notes' || shown === 'split' || (shown === 'focus' && (e.type === 'file' || e.type === 'bot' || e.type === 'link' || e.type === 'github_pr' || e.type === 'script' || e.type === 'computer' || e.type === 'widget'))) ? 'fill' : ''}`}>
         {debug ? (
           <DebugView id={e.id} types={w.catalog?.types.map((t) => t.type)} />
         ) : shown === 'assignments' ? (
@@ -673,6 +674,8 @@ function ItemsMain({ mobile }: { mobile: boolean }) {
           <LinkFocus info={e} />
         ) : e.type === 'computer' ? (
           <ComputerFocus key={e.id} info={e} />
+        ) : e.type === 'widget' ? (
+          <WidgetView key={e.id} info={e} card={false} />
         ) : e.type === 'script' ? (
           // A script: its notes on the left (how it should work, to write it from), its source and details on the right.
           // The scripts the script type owns (Generate: write the source from these notes) head the right, not the right pane.
