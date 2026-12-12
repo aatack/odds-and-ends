@@ -18,21 +18,23 @@ import { LEGACY_NAMES, LEGACY_PARAMS } from './actions'
 import { PARADIGM } from './paradigm'
 import { objectSchema } from './schema'
 import { isImageAnswer } from './computer'
+import { FIND_TOOLS, isFind, registerFindTool } from './aiFind'
 
-export type Scope = { kind: 'run'; runId: string } | { kind: 'operator' }
+/** `find`: a Find with AI (aiFind.ts), which may only read, and add what it found. */
+export type Scope = { kind: 'run'; runId: string } | { kind: 'operator' } | { kind: 'find'; findId: string }
 
 
 export function makeServer(engine: Engine, scope: Scope): McpServer {
   const server = new McpServer({ name: 'workflows', version: '0.1.0' }, { instructions: PARADIGM })
   const ctx = (): ActionContext => {
-    if (scope.kind === 'operator') return { engine, author: 'bot', actor: 'mcp', itemId: null, runId: null }
+    if (scope.kind !== 'run') return { engine, author: 'bot', actor: 'mcp', itemId: null, runId: null }
     const run = engine.activeRun(scope.runId)
     if (!run) throw new Error('This run has ended.')
     // What a run does is recorded as its bot's, and its calls are traced in the bot (a run may span items).
     return { engine, author: 'bot', actor: `bot:${run.agentId}`, itemId: run.agentId, runId: scope.runId }
   }
   // Every action, the unsafe ones (which change things outside the app) too: for now, bots may run them.
-  const offered = engine.actions
+  const offered = scope.kind === 'find' ? engine.actions.filter((a) => FIND_TOOLS.has(a.name)) : engine.actions
   // A tool's old parameters are taken too: what they name is then optional here, and required by callAction.
   const inputOf = (action: (typeof offered)[number]) => {
     const old = Object.entries(LEGACY_PARAMS[action.name] ?? {})
@@ -63,6 +65,7 @@ export function makeServer(engine: Engine, scope: Scope): McpServer {
       }) as never,
     )
   for (const action of offered) register(action.name, action)
+  if (scope.kind === 'find') registerFindTool(server, scope.findId)
   // The old names answer too, but are not listed.
   const hidden = new Set<string>()
   for (const [old, now] of Object.entries(LEGACY_NAMES)) {
@@ -149,6 +152,7 @@ export async function startMcp(engine: Engine): Promise<Mcp> {
   const runs = createServer(
     listener(engine, (req) => {
       const m = /^\/mcp\/([\w-]+)$/.exec(req.url ?? '')
+      if (m && isFind(m[1])) return { kind: 'find', findId: m[1] }
       return m && engine.activeRun(m[1]) ? { kind: 'run', runId: m[1] } : 404
     }),
   )

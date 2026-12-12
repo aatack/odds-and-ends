@@ -27,6 +27,9 @@ export class Admin {
     private fetchFn: typeof fetch = fetch,
   ) {}
 
+  /** Where a Find with AI (aiFind.ts) reaches the app's tools. */
+  findUrl = (id: string): string => this.mcp.runUrl(id)
+
   /**
    * The Integrations page: what is set up, all of it kept here, so it answers at once. How each stands is a check that
    * can take seconds (a CLI, a fetch), so it is asked for apart, one at a time: integrationStatus.

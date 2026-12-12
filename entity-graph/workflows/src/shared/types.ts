@@ -500,6 +500,12 @@ export interface WorkflowsAPI {
   copyFile?: (itemId: string) => Promise<void>
   /** Wakes a bot now, whatever its debounce says. */
   wakeBot: (id: string) => Promise<void>
+  /** Find with AI (engine/aiFind.ts): starts a find for what was typed, and answers its id. */
+  aiFind: (text: string) => Promise<string>
+  /** What a find has found so far (item ids, best first), and whether it has ended. */
+  aiFound: (id: string) => Promise<{ ids: string[]; done: boolean; error: string | null }>
+  /** Stops a find. */
+  aiFindStop: (id: string) => Promise<void>
   integrations: () => Promise<IntegrationsView>
   /** Keeps a Slack workspace's user token (encrypted), once Slack says whose it is. Nothing uses it yet. */
   addSlack: (token: string) => Promise<void>
@@ -596,7 +602,7 @@ export interface LogEntry {
 export const API_METHODS = [
   'overview', 'catalog', 'create', 'send', 'runNow', 'widget', 'widgetCall', 'drop', 'write', 'egdb', 'paste', 'keepFile', 'fileData', 'fileText', 'saveFileText', 'pin', 'setValue', 'setOwner',
   'rename',
-  'assign', 'wakeBot', 'users', 'signIn', 'integrations', 'addSlack', 'removeSlack', 'setIntegrationValue', 'integrationStatus', 'clearSlackCache', 'trustBotFolders', 'slackView', 'slackConversations', 'computer', 'computerHeaders', 'setDeepgramKey', 'deepgramKey', 'hasDeepgram', 'mcp', 'regenerateMcpToken', 'setMcpPort',
+  'assign', 'wakeBot', 'aiFind', 'aiFound', 'aiFindStop', 'users', 'signIn', 'integrations', 'addSlack', 'removeSlack', 'setIntegrationValue', 'integrationStatus', 'clearSlackCache', 'trustBotFolders', 'slackView', 'slackConversations', 'computer', 'computerHeaders', 'setDeepgramKey', 'deepgramKey', 'hasDeepgram', 'mcp', 'regenerateMcpToken', 'setMcpPort',
   'source', 'phone', 'setPhoneTailnet', 'setPhonePort', 'setPhoneTailnetPort', 'regeneratePhoneToken',
 ] as const satisfies readonly ApiMethod[]
 

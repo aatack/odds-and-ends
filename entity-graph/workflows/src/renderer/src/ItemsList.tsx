@@ -1,7 +1,7 @@
 import fuzzysort from 'fuzzysort'
 import type { ItemKind } from '../../shared/types'
 import { useAtomValue } from 'jotai'
-import { Check, Clock, Crown, Inbox, Layers, Search, Star, Undo2, Users, type LucideIcon } from 'lucide-react'
+import { Check, Clock, Crown, Inbox, Layers, Search, Sparkles, Star, Undo2, Users, type LucideIcon } from 'lucide-react'
 import { ListSection, LIST_LIMIT, useListsOpen } from './ListSection'
 import { Card } from './sizes'
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
@@ -15,6 +15,7 @@ import { OverviewContext } from './status'
 import { useFinderItems, useItemsOf } from './state/items'
 import { Marked } from './components/ui/Marked'
 import { searchFocusAtom, viewsAtom } from './views'
+import { useAiFind } from './aiFind'
 
 /** A line of the finder: an item in a section, a bot, or the "n more" a section ends with when it has more than it shows. */
 /** A bot or person a finder offers: `status` is what its row says (by default, the finder's verb). */
@@ -33,7 +34,7 @@ const ADDABLE: Partial<Record<SectionId, { verb: string; title: string }>> = {
 }
 
 /** Each list's icon. */
-const LIST_ICONS: Record<string, LucideIcon> = { selected: Check, bots: Users, assigned: Inbox, owned: Crown, pinned: Star, unassigned: Undo2, everything: Layers, history: Clock }
+const LIST_ICONS: Record<string, LucideIcon> = { ai: Sparkles, selected: Check, bots: Users, assigned: Inbox, owned: Crown, pinned: Star, unassigned: Undo2, everything: Layers, history: Clock }
 
 /** How well a section's rows answer what is typed: 0 one is named just that, 1 one says it whole, 2 neither. */
 const tierOf = (names: string[], text: string): number => {
@@ -107,6 +108,9 @@ export function ItemsList(props: {
   )
   const history = useItemsOf(historyIds, viewer, overview)
   const recent = useMemo(() => ({ ...given, ...extra, history }), [given, extra, history])
+  // Find with AI (Ctrl+Enter): what it found, first, as found and unfiltered.
+  const ai = useAiFind(text)
+  const aiItems = useItemsOf(ai.ids, viewer, overview)
   // The + of a link section: which link is being made, once something is picked.
   const [adding, setAdding] = useState<SectionId | null>(null)
   const add = (id: string) => {
@@ -158,8 +162,9 @@ export function ItemsList(props: {
       .filter((g) => g.count || (g.add && !matched))
     // While something is typed, a section with a row named just that comes first, then one with a row that says it
     // whole, then the rest, each in its usual order (sorting is stable): a bot found by its name needs no scrolling.
-    return [...chosenGroup, ...[...itemGroups, ...botGroup].sort((a, b) => a.tier - b.tier)]
-  }, [items, recent, history, extra, sections, perSection, expanded, text, bots, selected, act])
+    const aiGroup = ai.active ? [{ id: 'ai', label: 'Found with AI', count: aiItems.length, lines: aiItems.map((item): Line => ({ key: `ai:${item.id}`, item })), add: false, hidden: 0 }] : []
+    return [...aiGroup, ...chosenGroup, ...[...itemGroups, ...botGroup].sort((a, b) => a.tier - b.tier)]
+  }, [items, recent, history, extra, sections, perSection, expanded, text, bots, selected, act, ai.active, aiItems])
   // A shut list's rows are not there for the arrow keys; while something is typed, every list is open.
   const isOpen = useListsOpen()
   const listOpen = (id: string) => isOpen(`${listKey}:${id}`, true, !!text.trim())
@@ -201,6 +206,11 @@ export function ItemsList(props: {
                 e.preventDefault()
                 setAt(Math.max(0, Math.min(flat.length - 1, current + (e.key === 'ArrowDown' ? 1 : -1))))
               }
+              if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                e.preventDefault()
+                ai.start()
+                return
+              }
               if (e.key === 'Enter' && flat[current]) {
                 e.preventDefault()
                 choose(flat[current])
@@ -235,6 +245,11 @@ export function ItemsList(props: {
                 <kbd>Tab</kbd> New
               </span>
             )}
+            {text.trim() && (
+              <span className="key-pill" role="button" style={{ cursor: 'pointer' }} title="Find with AI" onClick={ai.start}>
+                <kbd>Ctrl+Enter</kbd> Find with AI
+              </span>
+            )}
           </span>
         )}
       </div>
@@ -252,7 +267,7 @@ export function ItemsList(props: {
           forceOpen={!!text.trim()}
           onAdd={g.add ? () => setAdding(g.id as SectionId) : undefined}
           addTip={ADDABLE[g.id as SectionId]?.title}
-          right={g.add ? undefined : g.count}
+          right={g.add ? undefined : g.id === 'ai' && ai.running ? `${g.count} · looking…` : g.count}
           hidden={g.hidden}
           onAll={() => setExpanded([...expanded, g.id])}
           rows={g.lines.map((line) => {
@@ -269,6 +284,7 @@ export function ItemsList(props: {
           })}
         />
       ))}
+      {ai.error && <p className="muted">Find with AI: {ai.error}</p>}
       {!flat.length && !groups.length && <p className="muted">{text.trim() ? 'Nothing matches.' : 'No tasks.'}</p>}
       </div>
       {adding && (

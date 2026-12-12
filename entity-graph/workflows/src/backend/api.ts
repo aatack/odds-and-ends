@@ -11,6 +11,7 @@ import type { Admin } from '../engine/admin'
 import type { Engine } from '../engine/engine'
 import { catalog } from '../engine/mcp'
 import { egdbCall, type EgdbTarget } from './egdbProxy'
+import { found, startFind, stopFind } from '../engine/aiFind'
 
 type Methods = Omit<WorkflowsAPI, 'onChange' | 'onBack' | 'onForward' | 'onLinkStatus' | 'setUser' | 'openSource' | 'closeSource' | 'setToken' | 'token' | 'copyFile' | 'computerStream'>
 type Handlers = { [K in keyof Methods]: (...args: Parameters<Methods[K]>) => unknown }
@@ -44,6 +45,9 @@ export function handlers(engine: Engine, admin: Admin, me: string, source = '', 
     rename: (id, title) => engine.rename(id, title, me),
     assign: (itemId, to, on, own) => engine.assign(itemId, to, on, me, null, own !== false),
     wakeBot: (id) => engine.wakeAgent(id),
+    aiFind: (text) => startFind(String(text), me, admin.findUrl),
+    aiFound: (id) => found(String(id)),
+    aiFindStop: (id) => stopFind(String(id)),
     users: () => engine.users(),
     signIn: (username) => engine.signIn(username),
     integrations: () => admin.integrations(),
