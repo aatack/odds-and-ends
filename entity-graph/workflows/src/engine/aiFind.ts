@@ -67,7 +67,7 @@ export function startFind(text: string, me: string, mcpUrl: (id: string) => stri
   const mcp = JSON.stringify({ mcpServers: { workflows: { type: 'http', url: mcpUrl(id) } } })
   const child = spawn(
     'claude',
-    ['-p', prompt, '--model', 'sonnet', '--tools', '', '--mcp-config', mcp, '--strict-mcp-config',
+    ['-p', prompt, '--model', 'opus', '--tools', '', '--mcp-config', mcp, '--strict-mcp-config',
       '--allowedTools', 'mcp__workflows', '--permission-mode', 'dontAsk', '--no-session-persistence', ...(process.env.AIFIND_DEBUG ? ['--output-format', 'stream-json', '--verbose'] : [])],
     { cwd: tmpdir(), stdio: ['ignore', process.env.AIFIND_DEBUG ? 'inherit' : 'ignore', 'pipe'], env: Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'DEEPGRAM_API_KEY')) },
   )

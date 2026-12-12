@@ -230,6 +230,8 @@ export function App({ mobile, onSignOut, onCloseSource }: { mobile: boolean; onS
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Enter' || !e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return
+      // In a find box, plain Ctrl+Enter is Find with AI (ItemsList), not Next.
+      if (!e.shiftKey && (e.target as HTMLElement | null)?.closest?.('[data-ai-find]')) return
       e.preventDefault()
       e.stopPropagation()
       const dropping = e.shiftKey ? selected : null

@@ -195,6 +195,7 @@ export function ItemsList(props: {
         <div className="builder-fields hinted">
           <input
             ref={box}
+            data-ai-find
             value={text}
             aria-label="Search tasks"
             onChange={(e) => {
