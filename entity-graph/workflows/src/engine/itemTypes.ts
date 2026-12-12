@@ -44,6 +44,10 @@ export const topic: ItemType = {
  * An older build's types, as what is added today: a task is a topic with `open: true` (its title its text, its items its
  * comments; a task today only if given `assignees`),
  * a note a topic. Answers the spec as it is, for any other type.
+ *
+ * TODO(aatack, topic c034390d "Yawn dashboards"): earmarked for deletion. It is the last special case for older types:
+ * once bots no longer send `task` or `note`, remove it (and its mention in TOPIC_DOC), and let an unknown type fall back
+ * to a topic as any other does.
  */
 export function asTopic(s: { type: string; params: Record<string, unknown> }): { type: string; params: Record<string, unknown> } {
   if (s.type === 'task') {
