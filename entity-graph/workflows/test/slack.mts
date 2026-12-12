@@ -2,7 +2,7 @@
 // the actions; mrkdwn as markdown; links in notes and pasted.
 
 import assert from 'node:assert/strict'
-import { slackCall, slackConversations } from '../src/engine/slack.ts'
+import { clearSlackCache, slackCacheStats, slackCall, slackConversations, slackView } from '../src/engine/slack.ts'
 import { Admin } from '../src/engine/admin.ts'
 import { Engine } from '../src/engine/engine.ts'
 import { egdbStore, haveEgdb, stopEgdbStores } from './egdbStore.mts'
@@ -103,28 +103,29 @@ const msg = engine.info(link)!
 
 // Its view: the thread, as markdown, with names for ids; read through the cache.
 const replies = () => slackCalls.filter((c) => c.method === 'conversations.replies' && c.body.channel === 'C9').length
-const view = await admin.slackView(msg.id)
+const view = await slackView(engine, msg)
 assert.equal(view.channelName, '#eng')
 assert.equal(view.focus, '1700000100.000200')
 assert.deepEqual(view.messages.map((m) => m.author), ['Sam', 'Alex', 'Sam'])
 assert.equal(view.messages[0].text, '**Deploy** is out, @Alex: see [the run](https://ci.example/1) & #general')
 const before = replies()
-await admin.slackView(msg.id)
+await slackView(engine, msg)
 assert.equal(replies(), before, 'the second look is the cache')
 clock += 6 * 60_000
-await admin.slackView(msg.id)
+await slackView(engine, msg)
 assert.equal(replies(), before + 1, 'messages are kept five minutes')
-assert.ok((await admin.integrations()).slackCache.entries > 0)
-await admin.clearSlackCache()
-assert.equal((await admin.integrations()).slackCache.entries, 0)
+// (This file's slack.ts, not Admin's: tsx loads it once for each way it is imported.)
+assert.ok(slackCacheStats(engine).entries > 0)
+clearSlackCache(engine)
+assert.equal(slackCacheStats(engine).entries, 0)
 
 // A channel over a range: by #name; its threads open in place.
 const [chan] = await engine.addItems(task, [{ type: 'slack_channel', params: { channel: '#eng', oldest: '1700000000.000000', latest: '1700000300.000000' } }])
-const chView = await admin.slackView(chan)
+const chView = await slackView(engine, engine.info(chan)!)
 assert.deepEqual(chView.messages.map((m) => m.ts), ['1700000000.000100', '1700000100.000200', '1700000200.000500'], 'replies are left out')
-assert.deepEqual((await admin.slackView(chan, '1700000100.000200')).messages.map((m) => m.text), ['Thanks!', '*np*'])
+assert.deepEqual((await slackView(engine, engine.info(chan)!, '1700000100.000200')).messages.map((m) => m.text), ['Thanks!', '*np*'])
 const [nowhere] = await engine.addItems(task, [{ type: 'slack_channel', params: { channel: '#nowhere', oldest: '1700000000' } }])
-await assert.rejects(admin.slackView(nowhere), /No channel #nowhere/)
+await assert.rejects(slackView(engine, engine.info(nowhere)!), /No channel #nowhere/)
 
 // The actions.
 const around = (await engine.callAction('slack_messages_around', { link, before: 1, after: 1 }, ctx)) as { text: string }[]

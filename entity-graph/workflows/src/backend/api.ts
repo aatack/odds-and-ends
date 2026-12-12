@@ -5,7 +5,7 @@
 // renderer's calls through to it (src/main/backend.ts).
 
 import type { WorkflowsAPI } from '../shared/types'
-import { slackConversations } from '../engine/slack'
+import { slackConversations, slackView } from '../engine/slack'
 import { resume } from '../engine/computer'
 import type { Admin } from '../engine/admin'
 import type { Engine } from '../engine/engine'
@@ -57,7 +57,7 @@ export function handlers(engine: Engine, admin: Admin, me: string, source = '', 
     integrationStatus: (id) => admin.integrationStatus(id),
     clearSlackCache: () => admin.clearSlackCache(),
     trustBotFolders: () => admin.trustBotFolders(),
-    slackView: (itemId, thread) => admin.slackView(itemId, thread),
+    slackView: (item, thread) => slackView(engine, item, thread),
     slackConversations: () => slackConversations(engine),
     computer: async (itemId, act) => {
       if (engine.info(itemId)?.type !== 'computer') throw new Error(`${itemId} is not a computer.`)

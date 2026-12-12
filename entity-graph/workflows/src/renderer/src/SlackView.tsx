@@ -7,7 +7,10 @@ import { api } from './useWorkflows'
 const when = (ts: string) => new Date(Number(ts) * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
 
 /** A Slack item's messages, read through the backend's cache as it is shown. */
-function useSlackView(id: string): { view: SlackView | null; error: string | null } {
+type Source = { type: string; params: Record<string, unknown> }
+
+function useSlackView(item: Source): { view: SlackView | null; error: string | null } {
+  const key = JSON.stringify([item.type, item.params])
   const [view, setView] = useState<SlackView | null>(null)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
@@ -15,13 +18,13 @@ function useSlackView(id: string): { view: SlackView | null; error: string | nul
     setView(null)
     setError(null)
     api()
-      .slackView(id)
+      .slackView(item)
       .then(
         (v) => live && setView(v),
         (e: Error) => live && setError(e.message.replace(/^Error invoking remote method '\w+': (Error: )?/, '')),
       )
     return () => void (live = false)
-  }, [id])
+  }, [key])
   return { view, error }
 }
 
@@ -36,7 +39,7 @@ const quote = (text: string, lines = 6) => {
  * channel, its name, the range, and how many messages. Read from Slack (through the cache) as it is shown.
  */
 export function SlackCard({ info: e, find }: { info: ItemInfo; find: string }) {
-  const { view, error } = useSlackView(e.id)
+  const { view, error } = useSlackView(e)
   if (error) return <div className="item-card"><Markdown text={e.summary} highlight={find} /><p className="error-text">{error}</p></div>
   if (!view) return <div className="item-card muted">Reading Slack…</div>
   if (e.type === 'slack_channel') {
@@ -71,7 +74,7 @@ export function SlackCard({ info: e, find }: { info: ItemInfo; find: string }) {
  * through the cache as the view opens. A message with a thread opens it in place.
  */
 export function SlackMessages({ info }: { info: ItemInfo }) {
-  const { view, error } = useSlackView(info.id)
+  const { view, error } = useSlackView(info)
   // Where Slack shows it: the link it was added from, else the focused message's own.
   const link = typeof info.params.link === 'string' && /^https?:/.test(info.params.link)
     ? info.params.link
@@ -92,7 +95,7 @@ export function SlackMessages({ info }: { info: ItemInfo }) {
       {view && (
         <div className="slack-messages">
           {view.messages.map((m) => (
-            <Message key={m.ts} m={m} itemId={info.id} focus={view.focus === m.ts} threaded={!view.focus} />
+            <Message key={m.ts} m={m} source={info} focus={view.focus === m.ts} threaded={!view.focus} />
           ))}
         </div>
       )}
@@ -100,12 +103,12 @@ export function SlackMessages({ info }: { info: ItemInfo }) {
   )
 }
 
-function Message({ m, itemId, focus, threaded }: { m: SlackMessage; itemId: string; focus?: boolean; threaded: boolean }) {
+function Message({ m, source, focus, threaded }: { m: SlackMessage; source: Source; focus?: boolean; threaded: boolean }) {
   const [replies, setReplies] = useState<SlackMessage[] | null>(null)
   const [open, setOpen] = useState(false)
   const toggle = async () => {
     setOpen(!open)
-    if (!replies) setReplies((await api().slackView(itemId, m.ts)).messages)
+    if (!replies) setReplies((await api().slackView(source, m.ts)).messages)
   }
   const reply = m.thread_ts && m.thread_ts !== m.ts
   return (
@@ -141,7 +144,7 @@ function Message({ m, itemId, focus, threaded }: { m: SlackMessage; itemId: stri
       ) : null}
       {open && (
         <div className="slack-thread">
-          {replies ? replies.map((r) => <Message key={r.ts} m={r} itemId={itemId} threaded={false} />) : <p className="muted">Reading…</p>}
+          {replies ? replies.map((r) => <Message key={r.ts} m={r} source={source} threaded={false} />) : <p className="muted">Reading…</p>}
         </div>
       )}
     </div>

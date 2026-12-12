@@ -519,7 +519,8 @@ export interface WorkflowsAPI {
   /** Marks every bot's folder, the repos in it and their main repos as trusted by Claude Code: how many there are, and those new. */
   trustBotFolders: () => Promise<{ trusted: number; folders: string[] }>
   /** A slack_message's thread, or a slack_channel's messages; with `thread`, the replies to one of them. */
-  slackView: (itemId: string, thread?: string) => Promise<SlackView>
+  /** A Slack item's messages, from its type and params (what the window already has: a link, or channel and ts), not its id. */
+  slackView: (item: { type: string; params: Record<string, unknown> }, thread?: string) => Promise<SlackView>
   /** Every Slack conversation the person is in (channels, private channels, group DMs, DMs), for the Assignments page; empty with no Slack. */
   slackConversations: () => Promise<{ workspace: string; id: string; kind: 'channel' | 'private' | 'group' | 'dm'; label: string; link: string }[]>
   /**

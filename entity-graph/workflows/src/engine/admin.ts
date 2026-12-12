@@ -4,9 +4,8 @@ import { join } from 'node:path'
 import type { Check, IntegrationsView, McpView, PhoneView } from '../shared/types'
 import type { Engine } from './engine'
 import type { Mcp } from './mcp'
-import { inferredInfoOf } from '../shared/model'
 import { slackAuthTest } from './settings'
-import { clearSlackCache, slackCacheStats, slackView } from './slack'
+import { clearSlackCache, slackCacheStats } from './slack'
 import { trustFolders, trustTargets } from './trust'
 
 const firstLine = (s: string) => s.trim().split('\n')[0]
@@ -106,13 +105,6 @@ export class Admin {
   }
 
   /** A Slack item's messages, for its card and view; with `thread`, the replies to one of them. */
-  async slackView(itemId: string, thread?: string) {
-    // A Slack link nothing has pulled in yet is read as the item it looks like.
-    const info = this.engine.info(itemId) ?? inferredInfoOf(itemId)
-    if (!info) throw new Error(`No item ${itemId}.`)
-    return slackView(this.engine, info, thread)
-  }
-
   mcpView(): McpView {
     const { url, error } = this.mcp.operator()
     return { url, token: this.engine.settings.mcpToken(), port: this.engine.settings.mcpPort(), error }
