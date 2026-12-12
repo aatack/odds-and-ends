@@ -5,7 +5,7 @@
 //
 //   npx tsx scripts/screenshot.mts [view ...] [--out <dir>] [--seed <module>] [--press <keys>] [--theme <theme:mode>] [--no-build] [--desktop-only | --phone-only]
 //
-// Views: tasks (the default), task (the seeded task's chat), home, bot, bots, integrations, types, log, file,
+// Views: tasks (the default), task (the seeded task's chat), notes (a topic's notes), home, bot, bots, integrations, types, log, file,
 // item:<id>. Each is shot at a desktop width (1280×800) and a phone's (390×844), to <out>/<view>-<width>.png
 // (./screenshots by default); the paths are printed.
 //
@@ -165,7 +165,10 @@ async function fixture(e: Engine): Promise<Record<string, string>> {
   await e.pin(ME, [notes], true)
   // And pinned to the task, so its right pane lists a pin.
   await e.pin(task, [notes], true)
-  return { task, bot, file }
+  // Some notes in it, opened on them: the `notes` view.
+  await e.addItems(notes, ['Typecheck passes', 'Screenshots at both widths', 'Tag the release'].map((text) => ({ type: 'topic' as const, params: { text } })), ME, 'human', 'notes')
+  await e.setValue(notes, 'display', 'notes')
+  return { task, bot, file, notes }
 }
 
 /** A PNG of a gradient, so the file card and view have an image of a size to draw. */

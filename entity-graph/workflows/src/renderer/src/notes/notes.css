@@ -25,7 +25,7 @@
   html[data-theme='discord'] .note-row.selected { background: var(--color-gray-200); box-shadow: none; }
   html[data-theme='classic'] .note-row { border-radius: 0; }
   html[data-theme='classic'] .note-row.selected { background: #ccccff; box-shadow: none; }
-  .note-row.picking { outline: 1px dashed var(--accent); outline-offset: -1px; }
+  .note-row.picking { outline: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: -1px; background: color-mix(in srgb, var(--accent) 7%, transparent); }
   .note-mark { flex: none; display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; color: var(--muted); }
   .note-mark .icon { width: 15px; height: 15px; }
   /* A checkbox is smaller and finer than the other marks. */
