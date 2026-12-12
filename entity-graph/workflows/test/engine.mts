@@ -1493,6 +1493,14 @@ assert.deepEqual(unexpected, [], 'no bot ran that no test expected')
   }
 }
 
+{
+  // A script named as another is, but owned by an item type (an action on every topic), is not who the name means.
+  const [action] = await engine.addItems(null, [{ type: 'script', params: { name: 'Same name', source: 'return null' } }])
+  await engine.setOwner(action, 'topic')
+  const [real] = await engine.addItems(null, [{ type: 'script', params: { name: 'Same name', source: 'return null' } }])
+  assert.equal(engine.resolveAssignee('@Same name'), real)
+}
+
 mcp.close()
 await stopEgdbStores()
 console.log('engine: ok')

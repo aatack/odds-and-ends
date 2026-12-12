@@ -623,10 +623,15 @@ export class Engine extends EventEmitter {
     const kind = this.row(ref.trim())?.type
     if (kind === 'script' || kind === 'bot') return ref.trim()
     const named = (x: ItemInfo) => String(x.params.name ?? '').toLowerCase() === r.toLowerCase()
-    // A name an owned one has first; else any's. With what the batch running made: an update names a script
-    // it makes in the same batch.
+    // A name one owned by a person or bot has first (not an item type's action, "Merge" beside the Merge script);
+    // then any owned one's; else any's. With what the batch running made: an update names a script it makes in the
+    // same batch.
     const all = [...this.rowsOf('bot'), ...this.rowsOf('script')].filter(named)
-    return (all.find((x) => !!this.owner(x.id)) ?? all[0])?.id ?? null
+    const byWho = (x: ItemInfo) => {
+      const o = this.owner(x.id)
+      return !!o && (!!this.user(o.toLowerCase()) || !!this.row(o))
+    }
+    return (all.find(byWho) ?? all.find((x) => !!this.owner(x.id)) ?? all[0])?.id ?? null
   }
 
   /** Who `ref` names (a person, or a bot or script by name or id); anything else is taken as an id, as given. */

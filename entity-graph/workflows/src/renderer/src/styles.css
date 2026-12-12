@@ -724,11 +724,14 @@ button[data-ui].assignee-card { display: flex; align-items: center; gap: 8px; wi
 button[data-ui].script-play-button, button[data-ui].pin-play { flex: none; display: inline-flex; padding: 4px; border-radius: 6px; background: none; color: var(--muted); }
 button[data-ui].script-play-button:hover, button[data-ui].pin-play:hover { background: var(--color-gray-200); color: var(--ink); filter: none; }
 .script-play-button .icon, .pin-play .icon { width: 14px; height: 14px; }
-.side-scripts { display: flex; flex-direction: column; gap: 6px; }
-button[data-ui].script-card.whole { width: 100%; padding: 8px 10px; border-radius: 8px; background: var(--color-gray-100); text-align: left; font-size: 13px; }
+.side-scripts { display: flex; flex-direction: column; gap: 4px; }
+button[data-ui].script-card.whole { width: 100%; align-items: center; padding: 4px 8px; border-radius: 6px; background: var(--color-gray-100); text-align: left; font-size: 12px; color: var(--muted); }
+button[data-ui].script-card.whole:hover { color: var(--ink); }
+.script-card.whole > .icon { margin-top: 0; width: 13px; height: 13px; }
+.script-card.whole .script-card-name { flex: 1; min-width: 0; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 button[data-ui].script-card.whole:hover { background: var(--color-gray-200); filter: none; }
 .script-card.whole .script-play { width: 14px; height: 14px; flex: none; margin-top: 2px; color: var(--muted); }
-.script-card.whole .script-card-key { flex: none; margin-top: 1px; font-size: 11px; color: var(--muted); font-family: inherit; }
+.script-card.whole .script-card-key { flex: none; font-size: 11px; color: var(--muted); font-family: inherit; }
 
 /* Home: how this works, as a page to read. */
 .home-doc { max-width: 760px; line-height: 1.6; }

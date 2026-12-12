@@ -34,13 +34,7 @@ export function ScriptCard({ info, on, act, whole = false, hint }: { info: ItemI
       </span>
     </>
   )
-  if (whole)
-    return (
-      <button data-ui className="script-card whole" title={`Run ${pillText(info)} on this${hint ? ` (${hint})` : ''}`} onClick={run}>
-        {body}
-        {hint ? <kbd className="script-card-key">{hint}</kbd> : <Play className="icon script-play" />}
-      </button>
-    )
+  if (whole) return <ActionCard icon={SquareCode} label={pillText(info)} description={description || undefined} run={run} hint={hint} />
   return (
     <div className="script-card">
       {body}
@@ -53,13 +47,11 @@ export function ScriptCard({ info, on, act, whole = false, hint }: { info: ItemI
 
 /** One of the app's own actions on an item (Assign me, Drop), drawn as the right pane draws a type's scripts. */
 export function ActionCard({ icon: Icon, label, description, run, hint, tone = '' }: { icon: LucideIcon; label: string; description?: string; run: () => void; hint?: string; tone?: string }) {
+  // Just its name, densely: what it does is its tooltip.
   return (
-    <button data-ui className={`script-card whole ${tone}`} title={`${label}${hint ? ` (${hint})` : ''}`} onClick={run}>
+    <button data-ui className={`script-card whole ${tone}`} title={[description ?? label, hint].filter(Boolean).join(' · ')} onClick={run}>
       <Icon className="icon" />
-      <span className="script-card-text">
-        <span className="script-card-name">{label}</span>
-        {description && <span className="muted script-card-description">{description}</span>}
-      </span>
+      <span className="script-card-name">{label}</span>
       {hint && <kbd className="script-card-key">{hint}</kbd>}
     </button>
   )
