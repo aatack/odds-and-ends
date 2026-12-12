@@ -1,5 +1,5 @@
 import { useAtomValue } from 'jotai'
-import { Play, SquareCode } from 'lucide-react'
+import { Play, SquareCode, type LucideIcon } from 'lucide-react'
 import type { ItemInfo } from '../../shared/types'
 import { pillText } from '../../shared/text'
 import { StatusLine } from './status'
@@ -20,7 +20,7 @@ export function useOnScreen(): string | null {
  * in, is pinned to, or whose right pane it is in) with the item on screen as its focus. `whole`, the card itself is
  * the button (the right pane's scripts for an item's type).
  */
-export function ScriptCard({ info, on, act, whole = false }: { info: ItemInfo; on: string | null; act: Act; whole?: boolean }) {
+export function ScriptCard({ info, on, act, whole = false, hint }: { info: ItemInfo; on: string | null; act: Act; whole?: boolean; hint?: string }) {
   const focus = useOnScreen()
   const run = () => void act(() => api().runNow(info.id, { item: on, focus }))
   const description = typeof info.params.description === 'string' && info.params.name ? info.params.description : ''
@@ -36,9 +36,9 @@ export function ScriptCard({ info, on, act, whole = false }: { info: ItemInfo; o
   )
   if (whole)
     return (
-      <button data-ui className="script-card whole" title={`Run ${pillText(info)} on this`} onClick={run}>
+      <button data-ui className="script-card whole" title={`Run ${pillText(info)} on this${hint ? ` (${hint})` : ''}`} onClick={run}>
         {body}
-        <Play className="icon script-play" />
+        {hint ? <kbd className="script-card-key">{hint}</kbd> : <Play className="icon script-play" />}
       </button>
     )
   return (
@@ -48,5 +48,19 @@ export function ScriptCard({ info, on, act, whole = false }: { info: ItemInfo; o
         <Play className="icon" />
       </button>
     </div>
+  )
+}
+
+/** One of the app's own actions on an item (Assign me, Drop), drawn as the right pane draws a type's scripts. */
+export function ActionCard({ icon: Icon, label, description, run, hint, tone = '' }: { icon: LucideIcon; label: string; description?: string; run: () => void; hint?: string; tone?: string }) {
+  return (
+    <button data-ui className={`script-card whole ${tone}`} title={`${label}${hint ? ` (${hint})` : ''}`} onClick={run}>
+      <Icon className="icon" />
+      <span className="script-card-text">
+        <span className="script-card-name">{label}</span>
+        {description && <span className="muted script-card-description">{description}</span>}
+      </span>
+      {hint && <kbd className="script-card-key">{hint}</kbd>}
+    </button>
   )
 }

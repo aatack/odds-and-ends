@@ -1,4 +1,4 @@
-import { Bot, SquareCode, User, UserMinus, UserPlus } from 'lucide-react'
+import { Bot, SquareCode, User } from 'lucide-react'
 import { Avatar } from './avatars'
 import { useState, type ReactNode } from 'react'
 import type { Item, Overview } from '../../shared/types'
@@ -101,22 +101,10 @@ export function AssigneePill({ item, overview, act }: { item: Item; overview: Ov
   )
 }
 
-/** Adds the person signed in to the task's assignees, or takes them off if they have it: Ctrl+U, and `AssignMeButton`. */
+/** Adds the person signed in to the task's assignees, or takes them off if they have it: Ctrl+U, and the right pane's Assign me. */
 /** Only the assignee: the owner is left as it is, even on a topic nobody owns. */
 export function toggleMe(item: Item, me: string, act: Act) {
   return act(() => api().assign(item.id, me, !item.assignees.includes(me), false))
-}
-
-/** Beside the assignees pill: assign yourself (a person with a plus), or unassign yourself (a minus) if you have it. */
-export function AssignMeButton({ item, overview, act }: { item: Item; overview: Overview; act: Act }) {
-  const mine = item.assignees.includes(overview.me.id)
-  const Icon = mine ? UserMinus : UserPlus
-  return (
-    <button data-ui className={`side-action ${mine ? 'unassign' : 'assign'}`} title={mine ? 'Unassign yourself (Ctrl+U)' : 'Assign yourself (Ctrl+U)'} onClick={() => void toggleMe(item, overview.me.id, act)}>
-      <Icon className="icon" />
-      {mine ? 'Unassign me' : 'Assign me'}
-    </button>
-  )
 }
 
 /** Who owns an item, in the right pane: one person or bot, or nobody (`PickPill`; picking another takes it from the last). */

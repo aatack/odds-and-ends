@@ -5,7 +5,7 @@ import { SlackMessages } from './SlackView'
 import { Avatar } from './avatars'
 import type { Catalog, Item, ItemDetail, ItemInfo, ItemInfoDetail, Overview } from '../../shared/types'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleHelp, History, Inbox, Menu, PanelRight, Plug, Server, Shapes, SkipForward, Smartphone, Star, X, type LucideIcon } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleHelp, History, Inbox, Menu, PanelRight, Plug, Server, Shapes, SkipForward, Smartphone, Star, UserMinus, UserPlus, X, type LucideIcon } from 'lucide-react'
 import { itemActions } from './itemActions'
 import { Dropdown, DropdownItem, DropdownSeparator } from './components/ui/Dropdown'
 import { TypesPage } from './TypesPage'
@@ -41,7 +41,7 @@ import { defaultActions } from './defaultActions'
 import { minutes, useNow } from './time'
 import { LogPage } from './LogPage'
 import { OverviewContext, StatusLine } from './status'
-import { ScriptCard } from './ScriptCard'
+import { ActionCard, ScriptCard, useOnScreen } from './ScriptCard'
 import { WidgetView } from './WidgetView'
 import { LinkFocus } from './LinkFocus'
 import { ComputerFocus } from './ComputerFocus'
@@ -51,7 +51,7 @@ import { useFinderItems } from './state/items'
 import { opsFor, loadsFor } from './state/ops'
 import { findAtom, findFocusAtom, forwardAtom, menuAtom, NEXT_ORDERS, nextOrderAtom, previewAtom, renameAtom, searchFocusAtom, useKeptFind, viewedAtom, viewKeyOf, viewsAtom, type View } from './views'
 import { FindLine } from './FindLine'
-import { AssignMeButton, AssigneePill, OwnerPill, PickPill, toggleMe } from './Assignees'
+import { AssigneePill, OwnerPill, PickPill, toggleMe } from './Assignees'
 import { BotsPage, botStatus } from './BotsPage'
 import { BotView } from './BotView'
 import { Bot, SquareCode } from 'lucide-react'
@@ -715,6 +715,33 @@ function ItemSide({ detail: d, act, pins, typeScripts }: { detail: ItemInfoDetai
   const w = useItems()
   const e = d.info
   const actions = itemActions(e, { act })
+  const me = w.overview.me.id
+  const item = d.item?.item
+  const mine = !!item?.assignees.includes(me)
+  const focus = useOnScreen()
+  type Card = { key: string; run: () => void } & ({ script: ItemInfo } | { icon: LucideIcon; label: string; description?: string; tone?: string })
+  const cards: Card[] = [
+    ...(item
+      ? [{ key: 'me', icon: mine ? UserMinus : UserPlus, label: mine ? 'Unassign me' : 'Assign me', description: mine ? 'Take yourself off it (Ctrl+U)' : 'Put it on your list (Ctrl+U)', run: () => void toggleMe(item, me, act) }]
+      : []),
+    ...actions.map((a) => ({ key: a.id, icon: a.icon, label: a.label, description: a.title, tone: a.tone, run: a.run })),
+    ...typeScripts.map((s) => ({ key: s.id, script: s, run: () => void act(() => api().runNow(s.id, { item: e.id, focus })) })),
+  ]
+  // Ctrl+1 to Ctrl+9 press the first nine cards, anywhere (a text box too).
+  const runs = useRef<(() => void)[]>([])
+  runs.current = cards.slice(0, 9).map((c) => c.run)
+  useEffect(() => {
+    const onKey = (ev: KeyboardEvent) => {
+      if (!ev.ctrlKey || ev.altKey || ev.shiftKey || ev.metaKey || !/^Digit[1-9]$/.test(ev.code)) return
+      const run = runs.current[Number(ev.code.slice(5)) - 1]
+      if (!run) return
+      ev.preventDefault()
+      ev.stopPropagation()
+      run()
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [])
   return (
     <>
       <section className="side-section">
@@ -730,23 +757,18 @@ function ItemSide({ detail: d, act, pins, typeScripts }: { detail: ItemInfoDetai
           {/* A script may be owned by an item type: it is then offered on every item of that type. */}
           <OwnerPill id={e.id} owner={e.owner} overview={w.overview} act={act} types={e.type === 'script' ? (Object.keys(TYPE_NAME) as string[]) : []} />
         </div>
-        {(actions.length > 0 || d.item) && (
-          <div className="side-actions">
-            {d.item && <AssignMeButton item={d.item.item} overview={w.overview} act={act} />}
-            {actions.map((a) => (
-              <button key={a.id} data-ui className={`side-action ${a.tone}`} title={a.title} onClick={a.run}>
-                <a.icon className="icon" />
-                {a.label}
-              </button>
-            ))}
-          </div>
-        )}
-        {/* The scripts this item's type owns, each a card that runs it on this item. */}
-        {typeScripts.length > 0 && (
+        {/* What can be done to it, each a card: Assign me, Drop and its type's own, then the scripts its type owns.
+            The first nine are Ctrl+1 to Ctrl+9, in this order. */}
+        {cards.length > 0 && (
           <div className="side-scripts">
-            {typeScripts.map((s) => (
-              <ScriptCard key={s.id} info={s} on={e.id} act={act} whole />
-            ))}
+            {cards.map((c, i) => {
+              const hint = i < 9 ? `Ctrl+${i + 1}` : undefined
+              return 'script' in c ? (
+                <ScriptCard key={c.key} info={c.script} on={e.id} act={act} whole hint={hint} />
+              ) : (
+                <ActionCard key={c.key} icon={c.icon} label={c.label} description={c.description} run={c.run} hint={hint} tone={c.tone} />
+              )
+            })}
           </div>
         )}
       </section>
