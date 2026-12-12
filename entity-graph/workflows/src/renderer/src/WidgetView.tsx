@@ -81,10 +81,11 @@ function themeVars(el: HTMLElement): string {
   ].join('; ')
 }
 
-/** HTML in a frame that runs its scripts but can fetch nothing: the CSP comes first, so the widget's can only narrow it. */
+/** HTML in a frame that runs its scripts but can fetch nothing: the CSP comes first, so the widget's can only narrow it.
+ *  Forms are allowed (without allow-forms the frame drops a form's submit event), but they can send nowhere (form-action). */
 function frameDoc(html: string, card: boolean, vars: string): string {
   const prelude = `<!doctype html><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; form-action 'none'">
 <style>:root { ${vars} } html, body { margin: 0; background: transparent; color: var(--yawn-fg); font-family: var(--yawn-font); font-size: 14px }</style>
 <script>
 (() => {
@@ -142,7 +143,7 @@ function WidgetFrame({ id, html, card }: { id: string; html: string; card: boole
   return (
     <div ref={box} className="widget-frame-box">
       {vars !== null && (
-        <iframe ref={frame} className="widget-frame" sandbox="allow-scripts" srcDoc={frameDoc(html, card, vars)} title="Widget" style={card ? { height } : undefined} />
+        <iframe ref={frame} className="widget-frame" sandbox="allow-scripts allow-forms" srcDoc={frameDoc(html, card, vars)} title="Widget" style={card ? { height } : undefined} />
       )}
     </div>
   )
