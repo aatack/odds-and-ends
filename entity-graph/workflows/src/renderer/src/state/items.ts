@@ -5,7 +5,7 @@
 import { useEgdb, useEntityView, useFind, useLog } from 'egdb-client/react'
 import { useEffect, useMemo, useRef } from 'react'
 import type { Filter, LinkPair } from 'egdb-client'
-import { GROUPS, infoOf, itemNeeds, itemOf, key, others } from '../../../shared/model'
+import { GROUPS, inferredInfoOf, infoOf, itemNeeds, itemOf, key, others } from '../../../shared/model'
 import { agentOf, byMade, recentAssigneesIn, scriptOwnerOf, userOf } from '../../../shared/overview'
 import { byTouched, LISTED, unassignedFrom, unassignedLog } from '../../../shared/reads'
 import type { BackendOverview, Item, ItemInfo, Overview } from '../../../shared/types'
@@ -30,7 +30,8 @@ export function useMadeBy(ids: readonly string[]): void {
 }
 
 /** These items (those that are items, in the order given), loaded as needed; the bot on each from the overview. */
-export function useItemsOf(ids: readonly string[], viewer: string, overview: BackendOverview | null): Item[] {
+/** `inferred`: an id no item has (a URL) is shown as the item it looks like (`inferredInfoOf`), as Find with AI's are. */
+export function useItemsOf(ids: readonly string[], viewer: string, overview: BackendOverview | null, inferred = false): Item[] {
   const egdb = useEgdb()
   const view = useEntityView()
   const needs = itemNeeds(view, ids)
@@ -42,8 +43,8 @@ export function useItemsOf(ids: readonly string[], viewer: string, overview: Bac
   const idKey = ids.join(',')
   useMadeBy(useMemo(() => [...ids, ...ids.flatMap((id) => others(view, id, ['comments', 'outbound']))], [view, idKey]))
   return useMemo(
-    () => (idKey ? idKey.split(',') : []).flatMap((id) => itemOf(view, id, viewer, (i) => withRuntime(infoOf(view, i), overview), overview?.running?.[id] ?? null) ?? []),
-    [view, idKey, viewer, overview],
+    () => (idKey ? idKey.split(',') : []).flatMap((id) => itemOf(view, id, viewer, (i) => withRuntime(infoOf(view, i) ?? (inferred ? (inferredInfoOf(i) ?? undefined) : undefined), overview), overview?.running?.[id] ?? null) ?? []),
+    [view, idKey, viewer, overview, inferred],
   )
 }
 

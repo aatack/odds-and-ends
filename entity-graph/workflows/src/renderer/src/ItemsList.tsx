@@ -113,7 +113,7 @@ export function ItemsList(props: {
   const recent = useMemo(() => ({ ...given, ...extra, history }), [given, extra, history])
   // Find with AI (Ctrl+Enter): what it found, first, as found and unfiltered.
   const ai = useAiFind(text, props.kept?.found)
-  const aiItems = useItemsOf(ai.ids, viewer, overview)
+  const aiItems = useItemsOf(ai.ids, viewer, overview, true)
   const found = ai.active ? ai.ids : undefined
   useEffect(() => {
     const k = props.kept

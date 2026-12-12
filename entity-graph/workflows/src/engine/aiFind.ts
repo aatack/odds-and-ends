@@ -16,6 +16,9 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 export const FIND_TOOLS = new Set([
   'paradigm', 'item_types', 'list_items', 'items_waiting_on', 'next_for_human', 'list_people', 'list_bots', 'get_item',
   'get_children', 'edit_log', 'activity_log',
+  // Slack, GitHub and the calendar, reading only: what they find goes in by its link.
+  'slack_search', 'slack_messages', 'slack_message', 'slack_thread', 'slack_replies', 'slack_channels', 'slack_channel_history',
+  'github_pr_list', 'github_pr_view', 'github_issue_list', 'github_issue_view', 'calendar_events', 'calendar_event',
 ])
 
 const LIMIT_MS = 5 * 60_000
@@ -63,7 +66,10 @@ export function startFind(text: string, me: string, mcpUrl: (id: string) => stri
     `They typed into the app's search box:\n\n${text}\n\n` +
     'Find the items they mean with the "workflows" tools (list_items, get_item, get_children, edit_log and activity_log ' +
     'are the most useful; edit_log takes a time range in ms). Call add_results with the ids of each match as soon as you ' +
-    'find it, best matches first. Stop once you are confident you have them; say nothing else.'
+    'find it, best matches first. Stop once you are confident you have them; say nothing else.\n\n' +
+    'A Slack message, a GitHub pull request or a web page is an item whose id is its URL, so add_results takes its link ' +
+    '(a Slack message link, a PR URL, any URL) as an id, even if it is only mentioned in some text or found through the ' +
+    'Slack or GitHub tools and was never added to the app: it shows as that message, pull request or page.'
   const mcp = JSON.stringify({ mcpServers: { workflows: { type: 'http', url: mcpUrl(id) } } })
   const child = spawn(
     'claude',

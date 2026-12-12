@@ -254,7 +254,7 @@ ${say(
       key: 'slack',
       title: 'Slack',
       body: `Read only: the app never posts. It reads with a person's user token, one per workspace. ${say(
-  `Paste a Slack message's link into an empty chat input, or write it in a note, and it is pulled in as a **slack_message**, shown as Slack shows it, with its thread. A **slack_channel** is a channel over a stretch of time. Channels you follow show on your [Inbox](#items).`,
+  `Paste a Slack message's link into an empty chat input, or write it in a note, and it is pulled in as a **slack_message**, shown as Slack shows it, with its thread. A **slack_channel** is a channel over a stretch of time.`,
   `A Slack link in a person's note becomes a **slack_message** item by itself; add one with add_items (its link, or channel and ts), or a **slack_channel** (a channel from a time).
 - Reading: slack_workspaces, slack_channels, slack_message, slack_messages, slack_messages_around, slack_channel_history, slack_thread, slack_replies, slack_search.
 - A message's files (screenshots, GIFs, logs): slack_files downloads them and says where, to open with Read (needs files:read).
@@ -301,6 +301,8 @@ Everything in the app is an item, and every item has a type. What is the same fo
 - **slack_channel**: a Slack channel over a stretch of time.
 - **computer**: a desktop in the cloud that a bot drives, shown live.
 - **widget**: content drawn live by its own code: markdown, or HTML that can call the functions it lists. item_types says how to write one.
+
+A link, a pull request and a Slack message have their URL as their id. So a URL is an id wherever one is asked for (get_item, pin, assign, \`[url]()\` in text), even if nothing has pulled it in yet: the app shows it as the item it looks like.
 
 There is no open or closed: an item is only who owns it and who has it, for every type, and no value changes that. A bot runs while someone owns it, and a script while the person signed in owns it (or a bot they own does); both are owned as they are made. A topic is a task while someone owns or has it.
 
