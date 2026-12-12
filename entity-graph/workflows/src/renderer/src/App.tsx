@@ -49,7 +49,7 @@ import { api, cache, useWorkflows } from './useWorkflows'
 import { useItemDetail } from './state/detail'
 import { useFinderItems } from './state/items'
 import { opsFor, loadsFor } from './state/ops'
-import { findAtom, findFocusAtom, forwardAtom, menuAtom, NEXT_ORDERS, nextOrderAtom, previewAtom, renameAtom, searchFocusAtom, viewedAtom, viewsAtom, type View } from './views'
+import { findAtom, findFocusAtom, forwardAtom, menuAtom, NEXT_ORDERS, nextOrderAtom, previewAtom, renameAtom, searchFocusAtom, useKeptFind, viewedAtom, viewKeyOf, viewsAtom, type View } from './views'
 import { FindLine } from './FindLine'
 import { AssignMeButton, AssigneePill, OwnerPill, PickPill, toggleMe } from './Assignees'
 import { BotsPage, botStatus } from './BotsPage'
@@ -463,9 +463,10 @@ function MenuOptions({ close, onSignOut, onCloseSource, pages }: { close: () => 
 function AppMenu({ mobile, onSignOut, onCloseSource }: { mobile: boolean; onSignOut: () => void; onCloseSource: () => void }) {
   const w = useItems()
   const [open, setOpen] = useState(false)
+  const viewKey = viewKeyOf(w.views)
   const busy = w.overview.bots.filter((b) => b.runId).length
   // Anywhere new (Back, Next, the phone's own Back) closes it.
-  useEffect(() => setOpen(false), [w.views])
+  useEffect(() => setOpen(false), [viewKey])
   useEffect(() => {
     if (!open) return
     const close = () => setOpen(false)
@@ -536,10 +537,11 @@ function ItemsMain({ mobile }: { mobile: boolean }) {
   const d = w.detail
   // On a phone, the right pane, open over the view; anywhere new closes it.
   const [panel, setPanel] = useState(false)
-  useEffect(() => setPanel(false), [w.views])
-  // The view on screen, as a key: the column (header and all) is drawn afresh only when it changes, so a theme with
-  // motion moves it in once per change (not again as its item loads).
-  const viewKey = w.view ? JSON.stringify(w.view) : 'home'
+  // The view on screen, as a key (not what it keeps): anywhere new closes the panel, and the column (header and all) is
+  // drawn afresh only when it changes, so a theme with motion moves it in once per change (not again as its item loads).
+  const viewKey = viewKeyOf(w.views)
+  const [kept, keep] = useKeptFind()
+  useEffect(() => setPanel(false), [viewKey])
   const frame = (view: ReactNode, side?: ReactNode) => (
     <>
       <main className="main">
@@ -644,6 +646,9 @@ function ItemsMain({ mobile }: { mobile: boolean }) {
                 </p>
               ))}
             <ItemsList
+              key={viewKey}
+              kept={kept}
+              onKeep={keep}
               items={w.overview.items}
               recent={{ ...w.recent, who: [e.id] }}
               sections={INBOX_SECTIONS}

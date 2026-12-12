@@ -370,7 +370,9 @@ explicit approval.** When you change or remove one, update that list in the same
   postMessage and go to `widgetCall`, which runs only that widget's own query or tool. Nothing drawn is kept.
 - **Find with AI** (`engine/aiFind.ts`, kept apart to remove in one go): Ctrl+Enter in a finder's search line starts a
   one-off `claude -p` (opus, no folder, no built-in tools, no saved session) with only the app's reading tools and
-  `add_results` (the MCP server's `find-` scope); the window polls `aiFound` and shows what it found first, as "Found with AI".
+  `add_results` (the MCP server's `find-` scope); the window polls `aiFound` and shows what it found first, as "Found with AI". The inbox keeps
+  its search text and what was found in its view on the stack (`View.find`; home's in `workflows.homeFind`), so Back
+  brings both back.
 - **Inferred types** (`shared/infer.ts`): what an item looks like from its id and values (a Slack link a Slack
   message or channel, a GitHub PR link a `github_pr`, any other URL a `link`; values only one type has, that type).
   URLs in text are pulled in by it; an id no item has is shown as the item it looks like (`Engine.inferredInfo`, not

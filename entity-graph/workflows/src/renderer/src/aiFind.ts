@@ -1,5 +1,6 @@
 // Find with AI, in the window: starts a find (engine/aiFind.ts) for what is typed, and asks what it has found each
-// second until it ends. What it found is runtime state only, and is gone when the text changes.
+// second until it ends. What it found is gone when the text changes; the inbox keeps it in its view (`found`), so Back
+// brings it back.
 
 import { useEffect, useRef, useState } from 'react'
 import { api } from './useWorkflows'
@@ -14,8 +15,10 @@ export interface AiFind {
   start: () => void
 }
 
-export function useAiFind(text: string): AiFind {
-  const [state, setState] = useState<{ for: string; id: string; ids: string[]; running: boolean; error: string | null } | null>(null)
+export function useAiFind(text: string, found?: string[]): AiFind {
+  const [state, setState] = useState<{ for: string; id: string; ids: string[]; running: boolean; error: string | null } | null>(() =>
+    found ? { for: text, id: '', ids: found, running: false, error: null } : null,
+  )
   const findId = useRef<string | null>(null)
   const stop = () => {
     if (findId.current) void api().aiFindStop(findId.current).catch(() => {})

@@ -1,7 +1,7 @@
 // What the content pane shows: a stack of views, kept in local storage so it
 // survives a reload. Opening a view puts it on top; Back takes it off.
 
-import { atom } from 'jotai'
+import { atom, useAtom } from 'jotai'
 import { atomWithStorage, createJSONStorage } from 'jotai/utils'
 
 /**
@@ -11,7 +11,7 @@ import { atomWithStorage, createJSONStorage } from 'jotai/utils'
  * `integrations` and `mcp` are the app's settings pages; `types` the item types and their actions. `bots` lists the
  * bots (each opens as an `item`: its settings, runs and own chat). More kinds of view go here.
  */
-export type View =
+export type View = (
   /** The person signed in's assignments (their item, on its Assignments view): also what an empty stack shows. */
   | { kind: 'items' }
   /** Home: how the app works (the paradigm the bots are given), as a person reads it. */
@@ -26,6 +26,12 @@ export type View =
   | { kind: 'bots' }
   /** The edit log: of one item, given its id; else of everything. */
   | { kind: 'log'; id?: string }
+) & {
+  /** What its inbox's search line had, and what Find with AI found there: back as it was when Back returns to it. */
+  find?: KeptFind
+}
+
+export type KeptFind = { text: string; found?: string[] }
 
 // Storage can throw (a private window, cleared site data): then the stack just isn't kept.
 const storage = createJSONStorage<View[]>(() => {
@@ -46,6 +52,27 @@ export const forwardAtom = atomWithStorage<View[]>('workflows.forward', [], stor
 
 /** How many views the stack, and what Back took off, keep: the oldest go first. */
 export const HISTORY_LIMIT = 250
+
+/** A view as a key: its kind and item, not what it keeps (`find`), and where it is on the stack. */
+export const viewKeyOf = (views: View[]): string => {
+  const v = views[views.length - 1]
+  return v ? `${views.length}:${v.kind}:${'id' in v ? v.id : ''}` : 'home'
+}
+
+/** What home (nothing on the stack) keeps of its search line: the views keep theirs in themselves. */
+const homeFindAtom = atomWithStorage<KeptFind | null>('workflows.homeFind', null, createJSONStorage(() => localStorage), { getOnInit: true })
+
+/** What the view on screen keeps of its search line, and how to keep more. */
+export function useKeptFind(): [KeptFind | undefined, (k: KeptFind) => void] {
+  const [views, setViews] = useAtom(viewsAtom)
+  const [home, setHome] = useAtom(homeFindAtom)
+  const kept = views.length ? views[views.length - 1].find : (home ?? undefined)
+  const keep = (k: KeptFind) => {
+    if (!views.length) return setHome(k)
+    setViews((vs) => (vs.length ? [...vs.slice(0, -1), { ...vs[vs.length - 1], find: k }] : vs))
+  }
+  return [kept, keep]
+}
 
 /** Two views are the same view: the same kind, of the same item. */
 export const sameView = (a: View | undefined, b: View): boolean =>

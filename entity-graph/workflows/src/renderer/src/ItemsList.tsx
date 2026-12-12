@@ -14,7 +14,7 @@ import { everyone } from './people'
 import { OverviewContext } from './status'
 import { useFinderItems, useItemsOf } from './state/items'
 import { Marked } from './components/ui/Marked'
-import { searchFocusAtom, viewsAtom } from './views'
+import { searchFocusAtom, viewsAtom, type KeptFind } from './views'
 import { useAiFind } from './aiFind'
 
 /** A line of the finder: an item in a section, a bot, or the "n more" a section ends with when it has more than it shows. */
@@ -79,6 +79,9 @@ export function ItemsList(props: {
   act?: Act
   /** Where its lists keep whether they are open (`<listKey>:<section>`): an inbox's apart from the pickers'. */
   listKey?: string
+  /** What its search line had when last shown here, and how to keep it (the inbox keeps it in its view). */
+  kept?: KeptFind
+  onKeep?: (k: KeptFind) => void
   /** On a phone: buttons rather than keys (a New button for Tab), rows of two lines, and the search line focused only when asked (it raises the keyboard). */
   mobile?: boolean
 }) {
@@ -90,7 +93,7 @@ export function ItemsList(props: {
     () => props.bots ?? (overview ? everyone(overview).map((p) => ({ ...p, name: p.id === overview.me.id ? `${p.name} (you)` : p.name })) : []),
     [props.bots, overview],
   )
-  const [text, setText] = useState('')
+  const [text, setText] = useState(props.kept?.text ?? '')
   const [at, setAt] = useState(0)
   const [expanded, setExpanded] = useState<string[]>([])
   // What is pinned to whoever the finder is for, and what was assigned to them lately: read from egdb (the latter from
@@ -109,8 +112,13 @@ export function ItemsList(props: {
   const history = useItemsOf(historyIds, viewer, overview)
   const recent = useMemo(() => ({ ...given, ...extra, history }), [given, extra, history])
   // Find with AI (Ctrl+Enter): what it found, first, as found and unfiltered.
-  const ai = useAiFind(text)
+  const ai = useAiFind(text, props.kept?.found)
   const aiItems = useItemsOf(ai.ids, viewer, overview)
+  const found = ai.active ? ai.ids : undefined
+  useEffect(() => {
+    const k = props.kept
+    if (props.onKeep && ((k?.text ?? '') !== text || k?.found?.join() !== found?.join())) props.onKeep({ text, found })
+  }, [text, found?.join()])
   // The + of a link section: which link is being made, once something is picked.
   const [adding, setAdding] = useState<SectionId | null>(null)
   const add = (id: string) => {
