@@ -129,22 +129,19 @@ const tick = async () => {
 const item = (id: string) => engine.get(id)!
 /** A run's output: one update for each item given. */
 /** A Snooze script, as one would be made in the app: "[id]() 2h" keeps a topic till then (its state on the topic), then hands it back. */
-const SNOOZE_SOURCE = `const out = []
+const SNOOZE_SOURCE = `if (!item) return
 const now = Date.parse(context.now)
-for (const t of context.topics) {
-  const v = (await tools.get_item({ item_id: t.id })).values
-  if (!v.sleepUntil) {
-    const m = (await mentions(t.id))[0]
-    const n = parseFloat(m?.text) || 1
-    const unit = { m: 6e4, h: 36e5, d: 864e5 }[(m?.text.match(/[mhd]/) || ['h'])[0]]
-    await tools.set_value({ item_id: t.id, key: 'sleepUntil', value: now + n * unit })
-    await tools.set_value({ item_id: t.id, key: 'snoozedBy', value: m?.by ?? null })
-  } else if (v.sleepUntil <= now) {
-    await tools.set_value({ item_id: t.id, key: 'sleepUntil', value: null })
-    out.push({ item: t.id, to: [v.snoozedBy] })
-  }
-}
-return { assign: out }`
+const v = item.values
+if (!v.sleepUntil) {
+  const m = (await mentions(item.id))[0]
+  const n = parseFloat(m?.text) || 1
+  const unit = { m: 6e4, h: 36e5, d: 864e5 }[(m?.text.match(/[mhd]/) || ['h'])[0]]
+  await tools.set_value({ item_id: item.id, key: 'sleepUntil', value: now + n * unit })
+  await tools.set_value({ item_id: item.id, key: 'snoozedBy', value: m?.by ?? null })
+} else if (v.sleepUntil <= now) {
+  await tools.set_value({ item_id: item.id, key: 'sleepUntil', value: null })
+  return { assign: [{ item: item.id, to: [v.snoozedBy] }] }
+}`
 const out = (...updates: BotUpdate[]): BotOutput => ({ updates })
 const last = (id: string, type: string) => engine.children(id).filter((e) => e.type === type).at(-1)!
 
@@ -251,7 +248,7 @@ behaviours.push(async ({ prompt, sessionId, resume, call }) => {
   // It makes a script that checks CI, and hands it the task: the script hands it back when CI passes.
   const { ids } = JSON.parse(await call('add_items', { items: [{ type: 'script', params: { name: 'CI', cycle_minutes: 1 / 60, source: `if (!item.values.ci_checked) { await tools.set_value({ item_id: item.id, key: 'ci_checked', value: true }); return null }
 await tools.set_value({ item_id: item.id, key: 'ci_checked', value: null })
-return { messages: [{ item: context.topics[0].id, text: 'CI passed' }], assign: [{ item: context.topics[0].id, to: ['Threepio'] }] }` } }] }))
+return { messages: [{ item: item.id, text: 'CI passed' }], assign: [{ item: item.id, to: ['Threepio'] }] }` } }] }))
   return out({ item: id, assign: [ids[0]] })
 })
 await toBot(id, 'Wait for CI')
@@ -948,8 +945,8 @@ await engine.drop(bad)
     const items = await tools.list_items({})
     console.log('run', context.runs, 'items', items.length)
     const n = context.runs + 1
-    if (n < 3) return { messages: context.topics.map((t) => ({ item: t.id, text: 'Still waiting on ' + t.title })) }
-    return { assign: context.topics.map((t) => ({ item: t.id, to: ['human'] })), done: true }` } }])
+    if (n < 3) return { messages: [{ item: item.id, text: 'Still waiting on ' + item.title }] }
+    return { assign: [{ item: item.id, to: ['human'] }], done: true }` } }])
   await engine.assign(a, watch, true)
   await engine.assign(b, watch, true)
   // Given in the same millisecond: egdb's order says which came first, once it has them.

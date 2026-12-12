@@ -70,7 +70,7 @@ export const SCRIPT_DOC =
   'item on screen when a person ran it (else null); each is { id, type, title, values, owner, assignees, parentId }, or null. ' +
   'Also in scope: mentions(topicId, who = itself), the comments in a topic that mention it, newest first, each { id, by, at, text } ' +
   '(text: what follows the mention); refs(itemId, type?), the items in an item; and context (the script\'s id, name and values, ' +
-  'now, trigger: "wake" or "press", and runs; its older `topics` is [item] as { id, title }: use item).\n' +
+  'now, trigger: "wake" or "press", and runs).\n' +
   '- It returns (all optional): { messages: [{ item, text }] (item: where it sits, if left out), assign: [{ item, to: [who] }] }. ' +
   'A run that throws says so where it sits; it runs again regardless.\n' +
   '- It keeps nothing of its own between runs: what it must remember about an item (when to wake it, who gave it, what it last ' +

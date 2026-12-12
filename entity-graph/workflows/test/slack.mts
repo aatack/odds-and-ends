@@ -175,30 +175,28 @@ assert.deepEqual([fromReply.replies.map((m) => m.text), fromReply.after], [['*np
 
 // A "Slack wait" script, as one would be made in the app: given a topic with a message ("[id]() <link>"), it keeps the
 // topic until something new appears after that message, then says what and hands it back. Its state is on the topic.
-const SLACK_WAIT = `const out = { messages: [], assign: [] }
-for (const t of context.topics) {
-  const v = (await tools.get_item({ item_id: t.id })).values
-  let w = v.slackWait
-  if (!w) {
-    const m = (await mentions(t.id))[0]
-    w = { link: m.text.trim(), by: m.by }
-  }
-  const msg = await tools.slack_message({ link: w.link })
-  const top = !msg.message.thread_ts || msg.message.thread_ts === msg.message.ts
-  const thread = await tools.slack_thread({ channel: msg.channel, ts: msg.message.thread_ts ?? msg.message.ts })
-  const channel = top ? await tools.slack_channel_history({ channel: msg.channel, oldest: msg.message.ts, limit: 50 }) : []
-  const newest = (xs) => xs.reduce((a, x) => (Number(x.ts) > Number(a) ? x.ts : a), msg.message.ts)
-  if (!w.since) {
-    await tools.set_value({ item_id: t.id, key: 'slackWait', value: { ...w, since: { thread: newest(thread), channel: newest(channel) } } })
-    continue
-  }
-  const newer = [...thread.filter((x) => Number(x.ts) > Number(w.since.thread)), ...channel.filter((x) => Number(x.ts) > Number(w.since.channel))]
-  if (!newer.length) continue
-  await tools.set_value({ item_id: t.id, key: 'slackWait', value: null })
-  out.messages.push({ item: t.id, text: 'New on Slack, in ' + msg.channel_name + ':\\n\\n' + newer.map((x) => '**' + x.author + '**: ' + x.text).join('\\n\\n') })
-  out.assign.push({ item: t.id, to: [w.by] })
+const SLACK_WAIT = `if (!item) return
+let w = item.values.slackWait
+if (!w) {
+  const m = (await mentions(item.id))[0]
+  w = { link: m.text.trim(), by: m.by }
 }
-return out`
+const msg = await tools.slack_message({ link: w.link })
+const top = !msg.message.thread_ts || msg.message.thread_ts === msg.message.ts
+const thread = await tools.slack_thread({ channel: msg.channel, ts: msg.message.thread_ts ?? msg.message.ts })
+const channel = top ? await tools.slack_channel_history({ channel: msg.channel, oldest: msg.message.ts, limit: 50 }) : []
+const newest = (xs) => xs.reduce((a, x) => (Number(x.ts) > Number(a) ? x.ts : a), msg.message.ts)
+if (!w.since) {
+  await tools.set_value({ item_id: item.id, key: 'slackWait', value: { ...w, since: { thread: newest(thread), channel: newest(channel) } } })
+  return
+}
+const newer = [...thread.filter((x) => Number(x.ts) > Number(w.since.thread)), ...channel.filter((x) => Number(x.ts) > Number(w.since.channel))]
+if (!newer.length) return
+await tools.set_value({ item_id: item.id, key: 'slackWait', value: null })
+return {
+  messages: [{ item: item.id, text: 'New on Slack, in ' + msg.channel_name + ':\\n\\n' + newer.map((x) => '**' + x.author + '**: ' + x.text).join('\\n\\n') }],
+  assign: [{ item: item.id, to: [w.by] }],
+}`
 {
   await admin.clearSlackCache()
   const [w] = await engine.addItems(null, [{ type: 'script', params: { name: 'Slack wait', source: SLACK_WAIT, cycle_minutes: 5 } }])

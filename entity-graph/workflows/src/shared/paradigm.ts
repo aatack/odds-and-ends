@@ -334,7 +334,7 @@ A script is a bot without a model: JavaScript the app runs on the items assigned
 - **tools**: every MCP tool, as \`await tools.<name>({ ...args })\`, with the same arguments. Each answers as the tool does, parsed from JSON. A tool that fails throws, and so fails the run, unless caught.
 - **mentions(topicId, who?)**: the comments in a topic that mention \`who\` (the script itself, if left out) as \`[id]()\` or \`[label](id)\`, the newest first: \`[{ id, by, at, text }]\`. \`by\` is who wrote it (a username, for a person), \`at\` when (ms), and \`text\` what follows the mention ("2d", say).
 - **refs(itemId, type?)**: the items in an item's comments, of one type if given, in get_children's shape.
-- **context**: \`{ id, name, now, trigger, runs }\` and the script's own values. \`id\` is the script's id, \`now\` an ISO time, \`trigger\` is \`"wake"\` (the loop ran it) or \`"press"\`, \`runs\` how many times it has run since the app started. \`context.topics\` is an older form of \`item\`: \`[{ id, title }]\` of the item it runs on, or \`[]\`. Use \`item\`.
+- **context**: \`{ id, name, now, trigger, runs }\` and the script's own values. \`id\` is the script's id, \`now\` an ISO time, \`trigger\` is \`"wake"\` (the loop ran it) or \`"press"\`, \`runs\` how many times it has run since the app started.
 
 \`console.log\` is kept in the run's logs. There are no timers, no \`fetch\` and no \`Intl\`: it reaches outside only through tools. A run has 5s of CPU and 120s in all.
 

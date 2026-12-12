@@ -1632,7 +1632,6 @@ export class Engine extends EventEmitter {
         id,
         name: own.name ?? own.description ?? null,
         runs: this.ran(id).runs,
-        topics: topic ? [{ id: topic, title: this.get(topic)?.title ?? topic }] : [],
         now: new Date(woke).toISOString(),
         trigger: pressed ? 'press' : 'wake',
       }
