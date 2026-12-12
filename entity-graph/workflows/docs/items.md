@@ -111,9 +111,10 @@ items show so, read as they are. Every entity with a type is an item.
 - **`script`** is a bot without a model (`SCRIPT_DOC` in `itemTypes.ts`, which
   agents read): it may sit on its own with a `name`, is given topics as a bot
   is (assigned, or `@`-ed), and runs by the bot rule (`Engine.due`), on one
-  topic at a time. Each run: `context` (the script's values, `state`, `runs`,
-  `topics`: the one topic it is run on, `now`, `trigger`) and `tools` in scope,
-  with `mentions` and `refs`; it returns `{ messages, assign, state }`.
+  topic at a time. Each run: `item` (the topic it is run on), `focus`, `context`
+  (the script's values, `runs`, `now`, `trigger`) and `tools` in scope, with
+  `mentions` and `refs`; it returns `{ messages, assign }`, and keeps what it
+  remembers on the item it is about.
   It keeps its state on the topics it works on (`set_value`). It never ends on
   its own: throwing, it says so in its chat (once per new error) and runs again
   on its cycle; cancelled, it hands back what it holds. Where it last ran on
