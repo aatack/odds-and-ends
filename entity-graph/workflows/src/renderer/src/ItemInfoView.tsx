@@ -43,12 +43,6 @@ export function ItemInfoView({
       <section className="card">
         <h2>What it was given</h2>
         <Values values={e.params} />
-        {e.data && (
-          <>
-            <h2>What it came to</h2>
-            <Values values={{ ...e.data, output: undefined }} />
-          </>
-        )}
       </section>
 
       <section className="card">
@@ -71,7 +65,6 @@ function Special({ detail }: { detail: ItemInfoDetail; onOpen: (id: string) => v
         {e.nextCheckAt && ` · next ${new Date(e.nextCheckAt).toLocaleTimeString()}`}
       </p>
       <Markdown text={fenced(String(e.params.source ?? ''), 'js')} />
-      {Array.isArray(e.data?.logs) && (e.data!.logs as string[]).length > 0 && <pre className="output">{(e.data!.logs as string[]).join('\n')}</pre>}
     </section>
   )
 }

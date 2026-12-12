@@ -360,9 +360,9 @@ explicit approval.** When you change or remove one, update that list in the same
   needs working on. Speak of owners and assignees only: there are no blockers. To wait, a topic is assigned to a
   script (or a bot or person). Topics don't depend on, or attach to, each other: a task in another is a card in its
   chat. There are eleven types: `topic`, `script`, `link`, `github_pr`, `file`, `slack_message`,
-  `slack_channel`, `bot`, `user` (a person), `computer` and `widget`. A type the app doesn't know is never hidden: it is drawn plainly
-  (its likeliest name as its card, its values as its focus), as an older build's `process`, `search` and `approval` items
-  are. Every entity with a type is an item: none is hidden or treated apart.
+  `slack_channel`, `bot`, `user` (a person), `computer` and `widget`. A type the app doesn't know is never hidden, and is treated as a topic
+  would be (its likeliest name as its card; it opens on its comments), as an older build's `task`, `note`, `process`,
+  `search` and `approval` items are. Every entity with a type is an item: none is hidden, read specially or migrated.
 - **Widgets** (`widget`; its doc is `WIDGET_DOC` in `engine/itemTypes.ts`): `name`, `source`, `queries`, `tools`. The
   backend runs `source` as a script (`Engine.renderWidget`), as the person looking, with only `queries.<key>()` to call and
   `card` (drawn in a chat, or on its own); `WidgetView` draws what it returns: markdown, `{ html }` in a frame with
@@ -387,8 +387,7 @@ explicit approval.** When you change or remove one, update that list in the same
   **Bots and scripts run by one rule** (`Engine.due`), **on one item at a time**: the runner checks each second; for
   each one not running, it takes the first item assigned to it (the longest held first) that it hasn't run on in the
   last `cycle_minutes` (`CYCLE_MINUTES`), unless someone else assigned it to it again since; a person writing in an
-  item while a run on it went on makes it due at once (without making its whole history news again). The marks are its
-  `last_seen` value. Changing its settings doesn't wake it; Wake now runs it on its first held item at once. A run may
+  item while a run on it went on makes it due at once (without making its whole history news again). The marks are in memory only. Changing its settings doesn't wake it; Wake now runs it on its first held item at once. A run may
   end with a `handoff` (optional, in its output): done for
   now, so its next run starts a fresh session told the handoff once (else it carries on, and Claude's auto-compaction
   keeps the session in bounds). Due more than `bots.idle_minutes` (30) after its last run ended, it starts a fresh
@@ -406,7 +405,7 @@ explicit approval.** When you change or remove one, update that list in the same
   or assign it), runs by the same rule, and runs its JavaScript on one topic a run. Its source is the body of a
   function of `tools`, `item` (what it runs on) and `focus` (the item on screen, when a person ran it); the older
   `context` is still in scope, and a source declaring its own `item` still runs (`runScript` nests it). The app keeps
-  what it has run on (`last_seen`); it need not. **The loop runs only the scripts reached from the person signed in**
+  what it has run on (in memory); it need not. **The loop runs only the scripts reached from the person signed in**
   along `owns` links, through bots they own, recursively (`runnableScripts`); any other runs only when pressed. A script
   may be owned by an **item type** (`set_owner` to `topic`, `bot`…): every item of that type offers it in its right
   pane, under its actions (`typeScripts`, in `ItemInfoDetail`), as a card that runs it on that item; a script on Focus
@@ -440,7 +439,7 @@ merging, sending, deploying and deleting, in any integration.
 - **For now it is a label, not a gate** (aatack, Nov 2026): bots, scripts and custom-made scripts are given every tool,
   unsafe ones too (the only ones are GitHub's, which a bot could run with its shell anyway). The
   bots' instructions say to act outside the app only when a person asked. The MCP page marks
-  unsafe tools. There are no approvals any more: an older build's `approval` items are left out on load.
+  unsafe tools. There are no approvals any more.
 - Slack (`slack.ts`) is the app's one integration with tools: its reads are safe (through a cache in the backend's
   memory: names a day, channels an hour, messages five minutes). Its one write is `slack_post` (unsafe; aatack, Dec 2026):
   `chat.postMessage` to an internal channel only, every message starting `🤖 `. `internalOnly` reads the channel fresh
@@ -561,7 +560,7 @@ setup alone.
 src/engine     everything but the window; plain Node, so the tests drive it headlessly
   engine.ts      topics and their items, assignments and owners, what bots and scripts run on, the loop
   store.ts       the store, in memory; every change goes on as egdb ops; older items read as topics
-  egdb.ts        the store's home: writing to egdb, reading it back (and an older build's links in), running egdb-server
+  egdb.ts        the store's home: writing to egdb, reading it back, running egdb-server
   itemTypes.ts   the item types
   presets.ts     what the chat input can send
   actions.ts     the actions on items: the MCP tools
@@ -778,14 +777,13 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
   (`serial`).
 - **egdb is the history.** Every write is an egdb event, with its author and time, and egdb keeps every value an
   entity had and every state a link had. So the app keeps no trace, runs or transcripts of its own:
-  - An item's values are its params (`open` is only a checkbox in notes, on any type: see the top-level rule). A script keeps no `state` of its own: what it remembers about an item it sets on that item (an older build's `state` on a script is ignored, and returning one fails). Who
+  - An item's values are its params (`open` is only a checkbox in notes, on any type: see the top-level rule). A script keeps no `state` of its own: what it remembers about an item it sets on that item (returning `state` fails). Who
     made it and when is egdb's event for its `type`; who has it, its `assignees` links; who owns it, its `owns` link.
   - A bot keeps only its `session_id` and `handoff` as values. Its last run (`{ id, startedAt, endedAt, items, costUsd,
     turns, error, output }`) is the runner's, in memory (`lastRuns`); what happened in each run is egdb's edit log.
     Claude Code keeps its own session files.
   - What happened in an item since a bot last ran on it is told by egdb's order (each link's and value's event),
-    against the bot's mark on that item, set as each run starts, in memory only (`marks`). Older builds' `last_run`,
-    `seen` and `last_seen` values are left as they are; only `last_seen` is read, once, as the app loads.
+    against the bot's mark on that item, set as each run starts, in memory only (`marks`).
 - **The store is egdb.** The backend runs an egdb-server of its own on the
   source's file (loopback, a token). The engine reads it synchronously from
   egdb-client's `Egdb` (its cache, loaded whole on start and kept current by the change feed), and writes every change

@@ -4,7 +4,7 @@ Everything is an **event**, topics included. Each is an item in egdb (an entity)
 and *item* is the general word for one; *topic* is the `topic` type.
 
 - A **topic** is what people write: something said, a thing to be done, a note in
-  a tree; one type for all of them (an older build's `task` and `note`). Its
+  a tree; one type for all of them. Its
   `text`'s first line is its title. It is a **task** while someone owns it (an
   `owns` link: who is to see it through); whoever has it (`assignees`) is to
   action it now. A topic nobody owns is a comment or a note. There is no open or closed (AGENTS.md, top-level rule). Its `open` is only its checkbox in a tree
@@ -26,7 +26,7 @@ and *item* is the general word for one; *topic* is the `topic` type.
 - There are no top-level items as such. An item may sit in none, but every list
   shows every item, at any depth.
 
-People are never owned. An older build's kept **data** when it ended; nothing writes it now.
+People are never owned.
 
 ## The interface
 
@@ -44,7 +44,6 @@ and how it reads (`summary`, `message`).
 | `type` | Its type: one of the table below. |
 | `params` | What it was given, as its type's params schema says. |
 | `createdBy`, `createdAt` | Who added it, and when (the author and time of the write that set its `type`; a move changes neither): a person's username, `bot:<id>` (a bot's run), `bot` (an agent acting as a bot), `system`, `script`, `script:bot`, or `mcp`. |
-| `data` | What an older build's script run ended with, as its type's data says (a script's logs). Never written now; else null. |
 | `actor` | Who made it: `createdBy`. The chat puts the signed-in person's on the right. |
 | `summary` | One line saying what it is, from its type's `describe`: how rows and prompts name it. |
 | `message` | What it says in the chat, from its type's `said`. Null when it says nothing (a bot, a person, a script). A topic's is its text. |
@@ -81,7 +80,6 @@ Defined in `src/engine/integrations.ts` and written in `src/engine/itemTypes.ts`
 | --- | --- |
 | `type`, `description` | Its name, and what it is for (shown to bots by `item_types`, and on the MCP page). |
 | `params` | A zod shape: advice, for the docs and the bots' schemas. Nothing is checked against it: an item keeps whatever values it is given. |
-| `data` | What an older build's item of it ended with, in words. |
 | `describe(params)` | Its `summary`. |
 | `said(params, data)` | Its `message`; null for nothing. Left out, it says its summary. |
 | `expand(params, author)` | Optional: turns it into the items actually added. |
@@ -95,7 +93,7 @@ the chat input should offer it, add a preset in `presets.ts`.
 | type | params | data |
 | --- | --- | --- |
 | `topic` | `text` (its first line its title), `open?` (its checkbox in a tree of notes: true unticked, false ticked, absent none), `section?` (a heading, in a tree), `display?` (the view it opens on: `comments`, the default, `notes`, or any other), `comments?` and `notes?` (its first items, added in it), `assignees?` (who has it from the start; links, not kept in its params), `detached?` (sits in no item, wherever it is added), `key?` (so it is added once) | — |
-| `script` | `source`, `name?`, `description?`, `cycle_minutes?` (30); the app sets `last_seen` | none: it runs while reached along `owns` (an older one may have `{ result, runs, logs }` or `{ error }`) |
+| `script` | `source`, `name?`, `description?`, `cycle_minutes?` (30) | none: it runs while reached along `owns` |
 | `bot` | `name`, `instructions?`, `provider?`, `model?` (opus), `cycle_minutes?` (30), `folder?`; the app sets `session_id` and `handoff` (its run history is kept in memory) | none |
 | `file` | `path` (a file on this machine, read as it is when shown; one that is not there says so then), or `copy: true` with it (a copy kept in `<source>.data/files/<sha256>`, as `hash`; `copy` and `path` not kept); `name?`, `title?`; the app sets `mime` (from the name), and `size` for a copy | — (its card and view read it through the backend: `fileData`, `fileText`) |
 | `slack_message` | `link`, or `channel` and `ts` (`thread_ts?`), `workspace?` | — (its card and view read Slack, through the cache, as shown) |
@@ -105,8 +103,10 @@ the chat input should offer it, add a preset in `presets.ts`.
 | `user` | `username` (its id), `name?` | none |
 
 An older build's `task` and `note` are added as topics (a task's `title` its
-text, `items` its comments, `open: true`: a task only if given `assignees`, as any topic); stored ones read as topics (see The store).
-A type the app doesn't know is never hidden: it is drawn plainly (its likeliest name as its card, its values as its focus). An older build's `process`, `search` and `approval` items show so; its `widget`s show as widgets with no source. Every entity with a type is an item.
+text, `items` its comments, `open: true`: a task only if given `assignees`, as any topic).
+A type the app doesn't know is never hidden, and treated as a topic would be: its card is its likeliest name (`title`,
+`name`, `text`, `url`), and it opens on its comments. An older build's `task`, `note`, `process`, `search` and `approval`
+items show so, read as they are. Every entity with a type is an item.
 
 - **`script`** is a bot without a model (`SCRIPT_DOC` in `itemTypes.ts`, which
   agents read): it may sit on its own with a `name`, is given topics as a bot
@@ -117,7 +117,7 @@ A type the app doesn't know is never hidden: it is drawn plainly (its likeliest 
   It keeps its state on the topics it works on (`set_value`). It never ends on
   its own: throwing, it says so in its chat (once per new error) and runs again
   on its cycle; cancelled, it hands back what it holds. Where it last ran on
-  each topic is its `last_seen`.
+  each topic is kept in memory.
   - It is given every tool, unsafe ones too (see Who may do what). Pressed
     by a person (`runNow`), it acts as them; else as `script`.
   - `run_script` runs a body once, now, with the caller's tools.
@@ -168,7 +168,7 @@ A type the app doesn't know is never hidden: it is drawn plainly (its likeliest 
   in the last `cycle_minutes` (`CYCLE_MINUTES`, 30), unless someone else assigned
   it to the bot again since (then at once). A person writing in an item while a
   run on it went on makes it due again at once, without making its whole history
-  news again. Where it last ran on each item is its `last_seen` value. Woken by
+  news again. Where it last ran on each item is kept in memory. Woken by
   hand (Wake now), its first held item runs at once.
 - **One run at a time**, in **one session**
   (`--session-id`, then `--resume`), in its own folder. Its instructions are its
@@ -225,12 +225,9 @@ What a person types goes through a **preset**, which turns the text into items
   to it. egdb keeps every value an entity had, and
   every state a link had, so nothing is lost by a change: there is no trace,
   run or transcript store of the app's own.
-- A source made by an earlier build (values `params` and `created_by`) is
-  refused: start a new source.
-- An older build's `task` and `note` items read as topics, keeping their ids
-  (`legacyValues` in `src/shared/legacy.ts`: a task's `title` is its text; a
-  note shows its notes), and are never rewritten. Its other links (`contains`,
-  `assigned_to`) are not read: there is no migration.
+- Nothing an older build wrote is read specially or migrated: its items show as
+  whatever their types are (an unknown one as a topic would), and its other links
+  (`contains`, `assigned_to`) and values are left unread.
 - When a script is next due, and its last error, are held in memory only.
 - A source starts empty: nothing is brought in from the older app's store.
 

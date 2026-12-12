@@ -56,9 +56,6 @@ export interface ItemInfo {
   createdBy: string
   createdAt: number
 
-  /** What an older build's script run ended with, as its type's data says (a script's logs); else null. */
-  data: Record<string, unknown> | null
-
   /** Who made it: createdBy. The chat puts the human's on the right. */
   actor: string
   /** One line saying what it is, from its type's `describe`: how rows and prompts name it. */
@@ -286,7 +283,6 @@ export interface ItemTypeInfo {
   type: ItemKind
   description: string
   params: ObjectSchema
-  data: string
 }
 
 /** A way to send from the chat input: what the typed text becomes. */

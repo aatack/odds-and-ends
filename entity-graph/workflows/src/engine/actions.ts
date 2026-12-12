@@ -100,7 +100,6 @@ export const itemActions: Action[] = [
         type: t.type,
         description: t.description,
         params: objectSchema(t.params),
-        resolvesWith: t.data,
       })),
   },
   {

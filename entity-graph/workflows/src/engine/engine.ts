@@ -29,7 +29,7 @@ import { focusKind, titleKey } from '../shared/views'
 import { inferPasted, inferType, inferUrl, urlsIn } from '../shared/infer'
 
 /** What the app keeps on items for itself: never set by `setValue`. */
-const OWN_KEYS = new Set(['session_id', 'seen', 'last_run', 'last_wake', 'last_seen', 'handoff', 'key', 'last_owner', 'last_assignees'])
+const OWN_KEYS = new Set(['session_id', 'handoff', 'key'])
 
 const MINUTE = 60_000
 export { CYCLE_MINUTES, DEFAULT_MODEL } from '../shared/overview'
@@ -60,7 +60,7 @@ export interface BotOutput {
 
 /**
  * A point in the branch's order: where egdb stood (`pos.seq`, raised once what was written before it lands) and the
- * time. An older build's mark (`last_seen`) has no place in the order (`pos` null): it is a time only.
+ * time; `pos` is null till the mark has a place in the order.
  */
 interface Mark {
   pos: { seq: number; settled: boolean } | null
@@ -129,7 +129,6 @@ function genericType(name: string): ItemType {
     type: name as ItemType['type'],
     description: `An item of type ${name}, which the app has nothing special for.`,
     params: {},
-    data: '—',
     ...genericKind(name),
   }
 }
@@ -183,7 +182,7 @@ export class Engine extends EventEmitter {
   private sessionSeen = new Map<string, string[]>()
   /**
    * Each bot's last run, in memory only (the runner's own record, not the store's): a run the app stopped during is
-   * simply gone, and what it was on, still the bot's, runs again. A `last_run` value an older build wrote is not read.
+   * simply gone, and what it was on, still the bot's, runs again.
    */
   private lastRuns = new Map<string, LastRun>()
   /** When each bot was woken by hand: it runs then, on its first item, whatever it last saw. */
@@ -206,12 +205,6 @@ export class Engine extends EventEmitter {
     this.dataDir = opts.dataDir ?? join(tmpdir(), 'workflows')
     this.files = new Files(join(this.dataDir, 'files'))
     this.computers = (opts.computers ?? e2bProvider)(this)
-    // An older build's marks (`last_seen`), read once.
-    for (const id of [...this.ofType('bot'), ...this.ofType('script')]) {
-      const last = this.cached().get(id)?.values?.last_seen
-      const seen = last && typeof last === 'object' && !Array.isArray(last) ? (last as Record<string, number>) : {}
-      this.marks.set(id, new Map(Object.entries(seen).map(([item, at]) => [item, { pos: null, at: Number(at) }])))
-    }
   }
 
   /** egdb-client's cache, which holds everything and follows the change feed. */
@@ -894,7 +887,7 @@ export class Engine extends EventEmitter {
     const when = (at: number) => new Date(at).toISOString().slice(0, 16).replace('T', ' ')
     // Its own bookkeeping, and the type a new item is made with, say nothing.
     const wrote = did
-      .filter((e) => !(e.entity === agentId && OWN_KEYS.has(e.key)) && e.key !== 'type' && !(e.kind === 'link' && ['contains', 'comments', 'notes', 'owns'].includes(e.key)))
+      .filter((e) => !(e.entity === agentId && OWN_KEYS.has(e.key)) && e.key !== 'type' && !(e.kind === 'link' && ['comments', 'notes', 'owns'].includes(e.key)))
       .slice(0, limit)
       .map((e) =>
         e.kind === 'link'
@@ -937,8 +930,7 @@ export class Engine extends EventEmitter {
 
   /**
    * Marks that a bot or script ran on an item (null: as if it never had): what comes after is new to it, and it is not
-   * due there again for its cycle. In memory only (not the store's history), for the items it still holds; a store an
-   * older build wrote has `last_seen` values, read once as it loads.
+   * due there again for its cycle. In memory only (not the store's history), for the items it still holds.
    */
   private setMark(agentId: string, itemId: string, mark: Mark | null): void {
     const marks = this.marks.get(agentId) ?? new Map<string, Mark>()
@@ -1634,8 +1626,7 @@ export class Engine extends EventEmitter {
       // Pressed on an item, it runs on that; else on the topic it is due on (pressed: the first it holds), marked as seen.
       const topic = given.item ?? (due && (pressed || due.at <= woke) ? due.item : pressed ? (this.assignedTo(id)[0] ?? null) : null)
       if (topic && !given.item) this.setMark(id, topic, this.markNow(woke))
-      // An older script's `state` is not passed on: a script keeps what it remembers on the item it is about.
-      const { source, last_wake: _w, last_seen: _s, state: _st, ...own } = row.params
+      const { source, ...own } = row.params
       const context = {
         ...own,
         id,

@@ -6,7 +6,6 @@ import type { EntityView, LinkPair } from 'egdb-client'
 import type { Item, ItemInfo, ItemInfoDetail, ItemKind } from './types'
 import { KINDS, kindOf } from './kinds'
 import { inferType } from './infer'
-import { legacyValues } from './legacy'
 
 /** The link groups each item in a tree is read with. */
 export const GROUPS: LinkPair[] = [
@@ -50,7 +49,7 @@ export const others = (view: EntityView, id: string, pair: LinkPair) => {
 export function infoOf(view: EntityView, id: string): ItemInfo | undefined {
   const raw = view.get(id)?.values
   if (!raw?.type) return undefined
-  const x = legacyValues(raw as Record<string, unknown>)
+  const x = raw as Record<string, unknown>
   const params = Object.fromEntries(Object.entries(x).filter(([k]) => !STATE_KEYS.has(k)))
   const type = String(x.type) as ItemKind
   const kind = kindOf(type)
@@ -60,14 +59,13 @@ export function infoOf(view: EntityView, id: string): ItemInfo | undefined {
   const made = view.get(id)?.set?.type ?? (place ? view.get(id)?.links[key([place.via, 'inbound'])]?.[0]?.event : null)
   const owner = others(view, id, ['owns', 'inbound'])[0] ?? null
   const assignees = others(view, id, ['assignees', 'outbound'])
-  const data = topic ? null : x.data && typeof x.data === 'object' && !Array.isArray(x.data) ? (x.data as Record<string, unknown>) : null
   // A bot is its name (its id, without one).
   const summary = type === 'bot' ? String(params.name ?? id) : kind.describe(params)
-  const message = topic ? summary : kind.said ? kind.said(params, data ?? {}) : summary
+  const message = topic ? summary : kind.said ? kind.said(params) : summary
   return {
     id, parentId: place?.parent ?? null, via: place?.via ?? null, owner, type, params,
     createdBy: made?.author ?? '', createdAt: made?.timestamp ?? 0,
-    data, actor: made?.author ?? '', summary, message,
+    actor: made?.author ?? '', summary, message,
     nextCheckAt: null, lastError: null, runs: 0, pins: others(view, id, ['pins', 'outbound']), pinnedIn: others(view, id, ['pins', 'inbound']),
     comments: others(view, id, ['comments', 'outbound']).length, notes: others(view, id, ['notes', 'outbound']).length,
     assignees,
@@ -188,7 +186,7 @@ export function inferredInfoOf(id: string, at = Date.now()): ItemInfo | null {
   const summary = kind.describe(got.params)
   return {
     id, parentId: null, via: null, owner: null, type: got.type as ItemKind, params: got.params, createdBy: 'system', createdAt: at,
-    data: null, actor: 'system', summary, message: kind.said ? kind.said(got.params, {}) : summary,
+    actor: 'system', summary, message: kind.said ? kind.said(got.params) : summary,
     nextCheckAt: null, lastError: null, runs: 0, pins: [], pinnedIn: [], comments: 0, notes: 0, assignees: [],
   }
 }

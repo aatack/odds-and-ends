@@ -238,8 +238,7 @@ export class EgdbSink {
 
 /**
  * The store, loaded from egdb into the backend's `Egdb`: every entity with a type, with its links (`LOADED_GROUPS`) and
- * who made it, and each item type's `owns` links (the scripts a type owns). A source written by an earlier build (its
- * items' params in one value) is refused: start a new one.
+ * who made it, and each item type's `owns` links (the scripts a type owns).
  */
 export async function loadStore(client: EgdbClient, onError?: (message: string) => void): Promise<{ sink: EgdbSink }> {
   const branch = await storeBranch(client)
@@ -248,11 +247,7 @@ export async function loadStore(client: EgdbClient, onError?: (message: string) 
   const itemIds = await egdb.loadAll({ not_null: { key: 'type' } }, LOADED_GROUPS)
   const view = egdb.view()
   const types = new Set<string>(ITEM_TYPES.map((t) => t.type))
-  for (const id of itemIds) {
-    const x = view.get(id)?.values ?? {}
-    if ('params' in x && 'created_by' in x) throw new Error('This source was made by an earlier build of the app, which kept items differently: start a new source.')
-    types.add(String(x.type))
-  }
+  for (const id of itemIds) types.add(String(view.get(id)?.values?.type))
   const sink = new EgdbSink(egdb, onError)
   // Who made each item, and when (who set its `type`), into the cache (`set`), where the shared model reads it.
   await egdb.loadSetBy({ keys: ['type'] })

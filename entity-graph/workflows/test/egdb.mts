@@ -3,6 +3,7 @@
 // and links; and the backend runs on its own, answering calls and sending
 // changes. Needs the egdb-server binary (npm run egdb:build): skipped without it.
 
+import { displayOf } from '../src/shared/views.ts'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -116,9 +117,9 @@ const file = join(dir, 'round-trip.egdb')
   assert.deepEqual(after.bots.map((b) => [b.id, b.name, b.instructions, b.model, b.cycleMinutes, b.sessionId]),
     before.bots.map((b) => [b.id, b.name, b.instructions, b.model, b.cycleMinutes, b.sessionId]))
   assert.equal(after.bots[0].instructions, 'Be very polite.')
-  // Items keep their params, data, memo and order; waits are checked again at once.
-  assert.deepEqual(after.detail.children.map((e) => [e.id, e.type, e.params, e.data, e.owner, e.createdBy]),
-    before.detail.children.map((e) => [e.id, e.type, e.params, e.data, e.owner, e.createdBy]))
+  // Items keep their params, memo and order; waits are checked again at once.
+  assert.deepEqual(after.detail.children.map((e) => [e.id, e.type, e.params, e.owner, e.createdBy]),
+    before.detail.children.map((e) => [e.id, e.type, e.params, e.owner, e.createdBy]))
   assert.ok(after.detail.children.filter((e) => (e.owner || e.assignees?.length) && e.type !== 'topic' && e.type !== 'script').every((e) => e.nextCheckAt === clock))
   assert.equal(after.detail.children.find((e) => e.id === hi)!.params.colour, 'blue')
   assert.deepEqual([engine2.info('https://example.com/a?b=1#c')!.type, engine2.info('https://example.com/a?b=1#c')!.parentId], ['link', null], 'an item whose id is a URL reads back, in no task')
@@ -187,8 +188,8 @@ const file = join(dir, 'round-trip.egdb')
   again.egdb.stop()
 }
 
-// ---- 3. The store's branch, and an older build's values read as they are now: its tasks and notes are topics, by the
-// same ids; a type the app doesn't know is an item all the same; nothing is rewritten ----
+// ---- 3. The store's branch, and a source with types the app doesn't know: each is an item all the same, read as it
+// is (named by its likeliest value, opening on its comments as a topic does), and nothing is rewritten ----
 {
   const egdb = await startEgdb(join(dir, 'older.egdb'), token)
   const client = new EgdbClient({ url: egdb.url, token })
@@ -207,10 +208,8 @@ const file = join(dir, 'round-trip.egdb')
   await loaded.sink.flush()
   const engine = new Engine({ db: loaded.sink, now: () => Date.now(), dataDir: dir })
   await engine.signIn('alex')
-  assert.deepEqual(['old-task', 'old-plan'].map((i) => engine.info(i)!.type), ['topic', 'topic'], 'tasks and notes are topics, by the same ids')
-  assert.equal(engine.get('old-task')!.title, 'Old task')
-  assert.equal(engine.info('old-plan')!.params.display, 'notes', 'and a note shows its notes')
-  assert.deepEqual([engine.info('@root')!.type, engine.info('@root')!.summary], ['wf.root', 'wf.root'], 'any type is an item, drawn plainly')
+  assert.deepEqual(['old-task', 'old-plan', '@root'].map((i) => [engine.info(i)!.type, engine.info(i)!.summary]), [['task', 'Old task'], ['note', 'Plan'], ['wf.root', 'wf.root']])
+  assert.equal(displayOf(engine.info('old-task')!), 'comments', 'an unknown type opens as a topic')
   assert.equal(JSON.stringify(await client.values(branch, ['old-task', 'old-plan'])), before, 'nothing is rewritten')
   egdb.stop()
 }

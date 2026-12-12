@@ -37,7 +37,6 @@ export const topic: ItemType = {
       .optional()
       .describe('Who has it from the start: people by username, bots by name or id. Not kept in its values: they are links.'),
   },
-  data: '—',
   ...KINDS.topic,
 }
 
@@ -97,7 +96,6 @@ export const script: ItemType = {
     description: z.string().optional().describe('What it does, in a line.'),
     cycle_minutes: z.number().min(0).optional().describe('How long before it runs on a topic again that it still holds: 30 if left out.'),
   },
-  data: 'none: it runs till a person cancels it (older scripts may have { result, runs, logs } or { error }, from when they could end)',
   ...KINDS.script,
 }
 
@@ -116,7 +114,6 @@ export const bot: ItemType = {
     folder: z.string().optional().describe('Its working folder; its own, under the app\'s, if left out.'),
     session_id: z.string().optional().describe("Its Claude session, set by the app once it first runs. Don't set it."),
   },
-  data: 'none',
   ...KINDS.bot,
 }
 
@@ -129,7 +126,6 @@ export const user: ItemType = {
     username: z.string().optional().describe('Their username: the id of this item.'),
     name: z.string().optional().describe('What they are called, if not their username.'),
   },
-  data: 'none',
   ...KINDS.user,
 }
 
@@ -145,7 +141,6 @@ export const githubPr: ItemType = {
     number: z.number().optional().describe('Its number, from the URL if left out.'),
     title: z.string().optional().describe('Its title, if known.'),
   },
-  data: '—',
   ...KINDS.github_pr,
 }
 
@@ -155,7 +150,6 @@ export const link: ItemType = {
     "A web page, pulled into the task: a URL in a note becomes one (its id is the URL), so [url]() refers to it. Made by hand, " +
     'give it the url and, if you like, a title.',
   params: { url: z.string().optional().describe('Its address: a web page (http(s)://…) shows in the app; any other opens outside it.'), title: z.string().optional().describe('What it is, in a line; the URL if left out.') },
-  data: '—',
   ...KINDS.link,
 }
 
@@ -168,7 +162,6 @@ export const slackMessage: ItemType = {
     'A Slack message, pulled into the task: from its link (or its channel and ts). The chat shows who said it and what, read from Slack as it ' +
     "is shown; its view shows the thread it is in. A Slack link in a person's note is pulled in this way by itself.",
   params: slackMessageParams,
-  data: '—',
   ...KINDS.slack_message,
 }
 
@@ -176,7 +169,6 @@ export const slackChannel: ItemType = {
   type: 'slack_channel',
   description: 'A Slack channel over a range of time, pulled into the task: its view shows the messages, with their threads.',
   params: slackChannelParams,
-  data: '—',
   ...KINDS.slack_channel,
 }
 
@@ -195,7 +187,6 @@ export const file: ItemType = {
     size: z.number().optional().describe('Set by the app: a kept copy\'s size, in bytes.'),
     mime: z.string().optional().describe("Set by the app, from its name: the file's type."),
   },
-  data: '—',
   ...KINDS.file,
 }
 
@@ -211,7 +202,6 @@ export const computer: ItemType = {
     template: z.string().optional().describe('Set by the app: the image it started from, if not the default.'),
     stream_url: z.string().optional().describe('Set by the app: the address of its live screen.'),
   },
-  data: '—',
   ...KINDS.computer,
 }
 
@@ -248,7 +238,6 @@ export const widget: ItemType = {
     queries: z.record(z.string()).optional().describe('Key to a script body that reads (tools, args, item in scope) and returns JSON. Callable from source and from its HTML (yawn.query).'),
     tools: z.record(z.string()).optional().describe('Key to a script body that acts (tools, args, item in scope). Callable only from its HTML (yawn.tool), never while drawing.'),
   },
-  data: '—',
   ...KINDS.widget,
 }
 

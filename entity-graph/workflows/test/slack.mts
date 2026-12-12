@@ -208,7 +208,7 @@ return out`
   clock += 60_000
   await engine.checkDue()
   await engine.idle()
-  assert.ok(!!engine.info(w)!.owner, String(engine.info(w)!.data?.error ?? ''))
+  assert.ok(!!engine.info(w)!.owner)
   assert.ok((engine.info(waiting)!.params.slackWait as { since?: unknown }).since, 'its state is on the topic')
   // Something new in the thread.
   eng.push({ ts: '1700000170.000600', user: 'USAM', text: 'Any news?', thread_ts: '1700000100.000200' })
@@ -216,7 +216,7 @@ return out`
   clock += 5 * 60_000
   await engine.checkDue()
   await engine.idle()
-  assert.deepEqual(engine.get(waiting)!.assignees, ['alex'], String(engine.info(w)!.data?.error ?? ''))
+  assert.deepEqual(engine.get(waiting)!.assignees, ['alex'])
   assert.match(String(engine.children(waiting).filter((e) => e.type === 'topic').at(-1)!.params.text), /New on Slack, in #eng:\n\n\*\*Sam\*\*: Any news\?/)
 }
 

@@ -9,7 +9,7 @@ export interface Kind {
   /**
    * What it says in the chat (not called when cancelled). Null to say nothing. Left out, it says `describe`.
    */
-  said?: (params: Record<string, unknown>, data: Record<string, unknown>) => string | null
+  said?: (params: Record<string, unknown>) => string | null
 }
 
 /** When, to the minute, from a Slack ts or any time slack.ts reads. */
@@ -21,11 +21,7 @@ const at = (when: unknown) => {
 
 export const KINDS: Record<string, Kind> = {
   topic: { describe: (p) => String(p.text ?? '') },
-  script: {
-    describe: (p) => String(p.name ?? p.description ?? 'Script'),
-    // Only what an older build's run ended with (its data) is said; a script itself says nothing.
-    said: (p, d) => (!Object.keys(d).length ? null : d.error ? `The script failed: ${d.error}` : `${p.name ?? p.description ?? 'Script'}: done`),
-  },
+  script: { describe: (p) => String(p.name ?? p.description ?? 'Script'), said: () => null },
   bot: { describe: (p) => String(p.name ?? 'Bot'), said: () => null },
   user: { describe: (p) => String(p.name || p.username || 'Person'), said: () => null },
   github_pr: { describe: (p) => String(p.title || (p.number ? `${p.repo ?? ''}#${p.number}` : (p.url ?? 'Pull request'))) },

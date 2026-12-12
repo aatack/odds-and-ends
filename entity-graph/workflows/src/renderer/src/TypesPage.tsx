@@ -45,12 +45,7 @@ export function TypesPage({ catalog, act, onOpen, overview, mobile = false }: { 
               </button>
             </h2>
             <Markdown className="muted" text={fields === t.type ? t.description : t.description.split('\n')[0]} />
-            {fields === t.type && (
-              <>
-                <Params schema={t.params} />
-                <code className="muted">→ {t.data}</code>
-              </>
-            )}
+            {fields === t.type && <Params schema={t.params} />}
             <div className="type-actions">
               {builtIn.map((a) => (
                 <div key={a.id} className="type-action builtin" title={a.title}>

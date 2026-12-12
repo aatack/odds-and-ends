@@ -35,9 +35,9 @@ export const DISPLAY: Record<ItemKind, Display> = {
   widget: 'focus',
 }
 
-/** The view an item opens on: its `display`, else its type's. */
+/** The view an item opens on: its `display`, else its type's; a type the app doesn't know opens as a topic does. */
 export const displayOf = (i: { type: ItemKind; params: Record<string, unknown> }): Display =>
-  DISPLAYS.some((d) => d.id === i.params.display) ? (i.params.display as Display) : (DISPLAY[i.type] ?? 'focus')
+  DISPLAYS.some((d) => d.id === i.params.display) ? (i.params.display as Display) : (DISPLAY[i.type] ?? 'comments')
 
 /** How an item reads at its focus as text, for bots: its comments as a chat, its notes as a tree, or its details. */
 export const focusKind = (i: { type: ItemKind; params: Record<string, unknown> }): 'chat' | 'details' | 'notes' => {
