@@ -44,7 +44,6 @@ import { ScriptCard } from './ScriptCard'
 import { WidgetView } from './WidgetView'
 import { LinkFocus } from './LinkFocus'
 import { ComputerFocus } from './ComputerFocus'
-import { SlackChannels } from './SlackChannels'
 import { api, cache, useWorkflows } from './useWorkflows'
 import { useItemDetail } from './state/detail'
 import { useFinderItems } from './state/items'
@@ -659,8 +658,6 @@ function ItemsMain({ mobile }: { mobile: boolean }) {
               act={w.act}
               mobile={mobile}
             />
-            {/* Your own page only: your Slack conversations, while Slack is set up. */}
-            {e.id === w.overview.me.id && <SlackChannels onOpen={home ? openFromItems : openItem} />}
           </>
         ) : shown === 'split' && d.item ? (
           // Its notes on the left and its comments on the right (one above the other on a phone), each as on its own.
