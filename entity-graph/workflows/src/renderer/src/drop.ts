@@ -5,13 +5,13 @@
 // - Anywhere something can be pasted (`pasteHere`: a chat, the notes, Pinned, Pinned in) takes a dropped item the same
 //   way, and so does anywhere marked `dropHere`: a note (into its notes), a bot or person (assigned to them), the left
 //   pane's Inbox (assigned to you) and Favourites (pinned to you). The nearest such place around where it is dropped
-//   takes it, and is outlined while it is over it.
+//   takes it, and is outlined while it is over it. Each is a link written through the window's egdb (so it can be
+//   undone); the backend sees it as it sees any other write.
 
 import { useEffect } from 'react'
 import { useEgdb } from 'egdb-client/react'
 import { op } from 'egdb-client'
 import type { PasteTarget } from '../../shared/types'
-import { api } from './useWorkflows'
 
 /** Where a dropped item goes: as a paste would put it, or assigned to someone. */
 export type DropTarget = PasteTarget | { assignTo: string }
@@ -72,7 +72,7 @@ export function useDrop(act: Act) {
       e.stopPropagation()
       const t = place.target
       void act(async () => {
-        if ('assignTo' in t) return t.assignTo !== id && api().assign(id, t.assignTo, true)
+        if ('assignTo' in t) return t.assignTo !== id && egdb.write([op.link(id, t.assignTo, 'assignees')])
         if ('pinTo' in t) return t.pinTo !== id && egdb.write([op.link(t.pinTo, id, 'pins')])
         if ('pinIn' in t) return t.pinIn !== id && egdb.write([op.link(id, t.pinIn, 'pins')])
         if (t.into && t.into !== id) await egdb.write([op.link(t.into, id, t.via ?? 'comments')])
