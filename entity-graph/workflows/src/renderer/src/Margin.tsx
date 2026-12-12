@@ -22,7 +22,7 @@ export function Margin({ info, other }: { info: ItemInfo; other: 'comments' | 'n
   const working = o?.items.find((i) => i.id === info.id)?.bot ?? null
   const link = (as: 'comments' | 'notes' | 'pins') => {
     const count = (as === 'notes' ? info.notes : as === 'comments' ? info.comments : info.pins.length) ?? 0
-    const Icon = as === 'notes' ? NotebookText : as === 'comments' ? MessageSquare : Pin
+    const Icon = as === 'notes' ? NotebookText : as === 'comments' ? MessageSquare : Paperclip
     const showing = preview?.id === info.id && preview.as === as
     const noun = as === 'notes' ? 'note' : as === 'comments' ? 'comment' : 'pin'
     return (
