@@ -1,4 +1,4 @@
-import { Bot, MessageSquare, NotebookText, Pin, SquareCode, User } from 'lucide-react'
+import { Bot, MessageSquare, NotebookText, Paperclip, SquareCode, User } from 'lucide-react'
 import { useContext } from 'react'
 import { useAtom } from 'jotai'
 import type { ItemInfo } from '../../shared/types'

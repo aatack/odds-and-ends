@@ -1,4 +1,4 @@
-import { Anchor, Pin, Play, X } from 'lucide-react'
+import { FolderOpen, Paperclip, Play, X } from 'lucide-react'
 import { ListSection } from './ListSection'
 import { useState } from 'react'
 import { useEgdb } from 'egdb-client/react'
@@ -72,7 +72,7 @@ function PinList(props: {
         id={`pins:${title === 'Pinned' ? 'pinned' : 'pinned-in'}`}
         className="list-pinned"
         title={title}
-        icon={title === 'Pinned' ? Pin : Anchor}
+        icon={title === 'Pinned' ? Paperclip : FolderOpen}
         open
         onAdd={() => setPicking(true)}
         addTip={`${title}: add`}
