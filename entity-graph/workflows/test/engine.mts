@@ -426,6 +426,24 @@ await engine.drop(loose)
   await engine.drop(t2)
 }
 
+// Given a topic again by another script (a topic action handing it to Merge, say), a script is due on it at once.
+{
+  const [t] = await engine.addItems(null, [{ type: 'topic', params: { text: 'Handed between scripts' } }])
+  const [hold] = await engine.addItems(null, [{ type: 'script', params: { source: 'return null', cycle_minutes: 30 } }])
+  await engine.assign(t, hold, true)
+  clock += 1
+  await engine.checkDue()
+  await engine.idle()
+  assert.equal(engine.info(hold)!.runs, 1)
+  await engine.assign(t, hold, false, 'script')
+  await engine.assign(t, hold, true, 'script')
+  await engine.idle()
+  await engine.db.flush()
+  clock += 1
+  assert.ok(engine.due(hold)!.at <= clock, 'a script giving it is someone else giving it')
+  await engine.drop(t)
+}
+
 // Closing is plain: owner and assignees off (a topic's open, its checkbox, untouched). Reopening: owned by and assigned to who did it.
 {
   const t = (await engine.create('Reopen me'))!

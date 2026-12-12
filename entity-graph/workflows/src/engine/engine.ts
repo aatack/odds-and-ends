@@ -792,6 +792,9 @@ export class Engine extends EventEmitter {
   due(agentId: string): { item: string; at: number } | null {
     // Who it is when it writes: a bot as itself, a script as `script` (any script: they write by one name).
     const self = this.row(agentId)?.type === 'bot' ? [`bot:${agentId}`] : [agentId, 'script']
+    // Given it by another script (an action handing a topic to Merge, say) is new to it, as any hand-over is: scripts
+    // all write as `script`, but a script never newly gives itself a topic (keeping one it holds writes nothing).
+    const gaveSelf = this.row(agentId)?.type === 'bot' ? self : [agentId]
     const cycle = this.cycleMinutes(agentId) * MINUTE
     let next: { item: string; at: number } | null = null
     const view = this.cached()
@@ -801,7 +804,7 @@ export class Engine extends EventEmitter {
       const mark = this.markOn(agentId, itemId)
       // Changed by someone else since it last ran on it (not the app itself): due at once, whatever its cycle.
       const changed = mark ? changesTo(view, itemId).filter((c) => !self.includes(c.author) && c.author !== 'system' && after(c, mark)) : []
-      const at = !mark || (after(given, mark) && !self.includes(given.author))
+      const at = !mark || (after(given, mark) && !gaveSelf.includes(given.author))
         ? given.timestamp
         : mark.again
           ? mark.at
