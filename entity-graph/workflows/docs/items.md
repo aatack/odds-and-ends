@@ -106,7 +106,7 @@ the chat input should offer it, add a preset in `presets.ts`.
 
 An older build's `task` and `note` are added as topics (a task's `title` its
 text, `items` its comments, `open: true`: a task only if given `assignees`, as any topic); stored ones read as topics (see The store).
-An older build's `widget`, `process`, `search` and `approval` items are left out as a store loads.
+A type the app doesn't know is never hidden: it is drawn plainly (its likeliest name as its card, its values as its focus). An older build's `process`, `search` and `approval` items show so; its `widget`s show as widgets with no source. Only the app's own entities (`wf.*`) are not items.
 
 - **`script`** is a bot without a model (`SCRIPT_DOC` in `itemTypes.ts`, which
   agents read): it may sit on its own with a `name`, is given topics as a bot

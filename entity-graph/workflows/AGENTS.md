@@ -361,8 +361,9 @@ explicit approval.** When you change or remove one, update that list in the same
   needs working on. Speak of owners and assignees only: there are no blockers. To wait, a topic is assigned to a
   script (or a bot or person). Topics don't depend on, or attach to, each other: a task in another is a card in its
   chat. There are eleven types: `topic`, `script`, `link`, `github_pr`, `file`, `slack_message`,
-  `slack_channel`, `bot`, `user` (a person), `computer` and `widget`. An older build's `process`, `search` and `approval` items are left out on load
-  (its `widget`s show again, as widgets with no source).
+  `slack_channel`, `bot`, `user` (a person), `computer` and `widget`. A type the app doesn't know is never hidden: it is drawn plainly
+  (its likeliest name as its card, its values as its focus), as an older build's `process`, `search` and `approval` items
+  are. Only the app's own entities (`wf.*`) are not items.
 - **Widgets** (`widget`; its doc is `WIDGET_DOC` in `engine/itemTypes.ts`): `name`, `source`, `queries`, `tools`. The
   backend runs `source` as a script (`Engine.renderWidget`), as the person looking, with only `queries.<key>()` to call and
   `card` (drawn in a chat, or on its own); `WidgetView` draws what it returns: markdown, `{ html }` in a frame with
@@ -518,7 +519,7 @@ stack, so it is where a person lands) is the person signed in's own item, shown 
 (`selected` in `useWorkflows` is them): its title is their name, it opens on their Inbox (the `assignments` display: the finder: see The
 finder, under UI), and its header, right pane and views are every item's. Your own Inbox has a Help link above the
 finder; with nothing open assigned to you, Help's cards instead (`GuideDoc` with `people`: no toggle). Only Home's finder makes topics with Tab. A bot's or another person's home is their item. There are no configurable sections
-any more: an older build's `search` item (its `sections`) is left out on load, as `process` is.
+any more: an older build's `search` item (its `sections`) shows as a plain item of its type.
 
 ## Integrations
 

@@ -23,10 +23,12 @@ export const key = ([t, d]: LinkPair) => `${t}\u0000${d}`
 /** The values an item's params leave out: its type, which is said on its own. Every other value is a param. */
 export const STATE_KEYS = new Set(['type'])
 /**
- * Entities that are no item: the app's own (`wf.*`), and an older build's leftovers (processes, searches, approvals).
- * `widget` was one too, and is an item type again: an older widget (no `source`) shows as one with nothing to draw.
+ * Entities that are no item: only the app's own (`wf.*`, such as an older store's settings, which hold secrets). Any
+ * other type is an item, whether the app knows it or not: one it doesn't is drawn plainly (`genericKind`: its card is
+ * its likeliest name, its focus its values), never hidden. An older build's widgets, processes, searches and approvals
+ * show so (a widget as a widget with no source).
  */
-export const notAnItem = (type: string) => type.startsWith('wf.') || ['process', 'search', 'approval'].includes(type)
+export const notAnItem = (type: string) => type.startsWith('wf.')
 
 /** What an item sits in, by which link: its notes or its comments. */
 export function placeOf(view: EntityView, id: string): { parent: string; via: 'notes' | 'comments' } | null {
