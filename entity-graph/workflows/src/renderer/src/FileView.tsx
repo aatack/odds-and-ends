@@ -1,6 +1,6 @@
 // A file item, at its two sizes: its card in the chat (an image inline, anything else as its name), and on its own
 // (an image to zoom and pan; text, edited in place when it is a file on this machine; a PDF or Word document as it
-// looks; with a switch between the text and how it looks for what is both, such as markdown). Its bytes come
+// looks; Typst compiled to its pages; with a switch between the text and how it looks for what is both, such as markdown). Its bytes come
 // through the backend (fileData, fileText), as a blob here, so the phone shows them as the window does.
 
 import { Check, ChevronDown, Copy, Download, FileText, Pencil, RefreshCw, ZoomIn, ZoomOut, Maximize } from 'lucide-react'
@@ -16,6 +16,7 @@ import { api } from './useWorkflows'
 
 const PdfPreview = lazy(() => import('./FilePreviews').then((m) => ({ default: m.PdfPreview })))
 const DocxPreview = lazy(() => import('./FilePreviews').then((m) => ({ default: m.DocxPreview })))
+const TypstPreview = lazy(() => import('./FilePreviews').then((m) => ({ default: m.TypstPreview })))
 
 type Kind = 'image' | 'pdf' | 'docx' | 'video' | 'audio' | 'other'
 
@@ -33,7 +34,8 @@ function kindOf(info: ItemInfo): Kind {
 }
 
 /** Text that also has a look of its own: the switch between them is offered. */
-const PREVIEWS: Record<string, 'markdown' | 'html' | 'svg' | 'csv'> = { md: 'markdown', markdown: 'markdown', html: 'html', htm: 'html', svg: 'svg', csv: 'csv' }
+type Preview = 'markdown' | 'html' | 'svg' | 'csv' | 'typst'
+const PREVIEWS: Record<string, Preview> = { md: 'markdown', markdown: 'markdown', html: 'html', htm: 'html', svg: 'svg', csv: 'csv', typ: 'typst' }
 
 /** Prism's name for a file's language, from its name; plain text when it knows none. */
 const LANG: Record<string, string> = {
@@ -333,8 +335,15 @@ function TextFile({ itemId, name, text, editable, onSaved }: { itemId: string; n
   )
 }
 
-/** How text looks: markdown drawn, HTML in a frame that runs nothing, an SVG as an image, a CSV as a table. */
-function TextPreview({ kind, text, url }: { kind: 'markdown' | 'html' | 'svg' | 'csv'; text: string; url: string | null }) {
+/** How text looks: markdown drawn, HTML in a frame that runs nothing, an SVG as an image, a CSV as a table, Typst
+ *  compiled to its pages. */
+function TextPreview({ kind, text, url }: { kind: Preview; text: string; url: string | null }) {
+  if (kind === 'typst')
+    return (
+      <Suspense fallback={<p className="muted">Opening…</p>}>
+        <TypstPreview text={text} />
+      </Suspense>
+    )
   if (kind === 'markdown') return <div className="file-markdown"><Markdown text={text} /></div>
   if (kind === 'html') return <iframe className="file-html" sandbox="" srcDoc={text} title="Preview" />
   if (kind === 'svg') return url ? <ZoomImage url={url} name="SVG" /> : null

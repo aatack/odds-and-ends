@@ -16,6 +16,7 @@
 // `--press` presses keys in each view before it is shot, comma-separated as Playwright names them (`s,s,Enter`,
 // `Shift+A`, `Control+f`); `type:<text>` types text, `click:<selector>` clicks, `rclick:<selector>` right-clicks, `hover:<selector>` hovers, `move:<x>x<y>` moves the mouse there (a tooltip shows after
 // half a second: add `wait:600`), and `wait:<ms>` waits.
+// With SHOT_CONSOLE=1 in the environment, the page's console and failed requests are printed too.
 
 import { execSync } from 'node:child_process'
 import { deflateSync } from 'node:zlib'
@@ -96,6 +97,8 @@ try {
       const page = await browser.newPage({ viewport: { width: s.width, height: s.height } })
       const errors: string[] = []
       page.on('pageerror', (e) => errors.push(e.message))
+      page.on('console', (m) => process.env.SHOT_CONSOLE && console.error('console:', m.type(), m.text().slice(0, 400)))
+      page.on('requestfailed', (r) => process.env.SHOT_CONSOLE && console.error('failed:', r.url().slice(0, 120), r.failure()?.errorText))
       await page.addInitScript(
         // Signed in already, on this source (a new source would empty the view stack).
         ([t, u, v, src, look]) => {

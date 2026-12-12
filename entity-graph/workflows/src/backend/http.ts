@@ -178,12 +178,13 @@ const TYPES: Record<string, string> = {
   '.woff': 'font/woff',
   '.woff2': 'font/woff2',
   '.ttf': 'font/ttf',
+  '.wasm': 'application/wasm',
 }
 
 /** The built app: a file in `root`, or (for a path that names no file) index.html; nothing outside `root`. */
 /** The built app's files as gzipped, by path: the hashed assets never change, so each is gzipped once. */
 const gzipped = new Map<string, Buffer>()
-const COMPRESSIBLE = new Set(['.html', '.js', '.mjs', '.css', '.json', '.webmanifest', '.svg', '.ttf'])
+const COMPRESSIBLE = new Set(['.html', '.js', '.mjs', '.css', '.json', '.webmanifest', '.svg', '.ttf', '.wasm'])
 
 async function files(root: string | null, path: string, req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (!root) return void res.writeHead(404, { 'content-type': 'text/plain' }).end('The app is not built.')

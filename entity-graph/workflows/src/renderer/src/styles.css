@@ -688,6 +688,10 @@ button[data-ui].bot-row:hover { background: var(--color-gray-100); filter: none;
 .file-pdf { display: flex; flex-direction: column; align-items: center; gap: 12px; }
 .file-pdf-page { box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15); }
 .file-docx { overflow: auto; }
+.file-typst { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.file-typst-pages { width: 100%; max-width: 900px; }
+.file-typst-pages > svg { display: block; width: 100%; height: auto; background: white; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15); }
+.file-typst-error { white-space: pre-wrap; align-self: stretch; margin: 0; }
 .file-media { max-width: 100%; max-height: 100%; }
 .file-focus.mobile .file-bar { padding: 6px 12px; }
 .file-focus.mobile .file-body { padding: 8px 12px 16px; }

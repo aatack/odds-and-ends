@@ -36,7 +36,7 @@ export function mimeOf(name: string): string {
 const TEXT_EXTS = new Set(
   ('.ts .tsx .js .jsx .mjs .cjs .mts .cts .py .rs .go .java .kt .rb .php .c .h .cc .cpp .hpp .cs .swift .sh .bash .zsh .fish .ps1 .sql .css .scss ' +
     '.less .xml .yaml .yml .toml .ini .cfg .conf .env .gitignore .dockerfile .lua .r .jl .ex .exs .erl .hs .ml .scala .vue .svelte .tex .rst .org ' +
-    '.diff .patch .lock .graphql .proto .tf .nix .zig .npmrc .editorconfig .gitattributes .dockerignore .prettierrc .eslintrc .bashrc .zshrc .profile')
+    '.typ .diff .patch .lock .graphql .proto .tf .nix .zig .npmrc .editorconfig .gitattributes .dockerignore .prettierrc .eslintrc .bashrc .zshrc .profile')
     .split(' '),
 )
 

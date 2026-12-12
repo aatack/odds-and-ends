@@ -296,7 +296,7 @@ Everything in the app is an item, and every item has a type. What is the same fo
 - **user**: a person who signs in, by username. Things are assigned to people as to bots.
 - **link**: a web page. A URL in a note becomes one, so the same page is one item wherever it is mentioned.
 - **github_pr**: a GitHub pull request, from its link: its state, checks and comments.
-- **file**: a file on this machine, shown whole: an image, text, a PDF or a Word document.
+- **file**: a file on this machine, shown whole: an image, text, a PDF, a Word document, or Typst compiled to its pages.
 - **slack_message**: a Slack message, from its link, shown with its thread.
 - **slack_channel**: a Slack channel over a stretch of time.
 - **computer**: a desktop in the cloud that a bot drives, shown live.

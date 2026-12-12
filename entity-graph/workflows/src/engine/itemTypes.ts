@@ -183,8 +183,8 @@ export const slackChannel: ItemType = {
 export const file: ItemType = {
   type: 'file',
   description:
-    'A file, shown in the chat: an image inline, anything else as its name; its view shows it whole (an image to zoom, text, a PDF or Word ' +
-    'document as it looks). Give the absolute path of a file on this machine: it refers to that file as it is when looked at (and a person ' +
+    'A file, shown in the chat: an image inline, anything else as its name; its view shows it whole (an image to zoom, text, a PDF, Word ' +
+    'document or Typst file as it looks). Give the absolute path of a file on this machine: it refers to that file as it is when looked at (and a person ' +
     'may edit it, if it is text). With copy: true a copy is kept with the app instead, which lasts whatever happens to the file.',
   params: {
     path: z.string().optional().describe('The absolute path of a file on this machine.'),
