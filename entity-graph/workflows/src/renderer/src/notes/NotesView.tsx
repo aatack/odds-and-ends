@@ -15,7 +15,7 @@ import { useItemMenu } from '../ItemMenu'
 import { ItemPicker } from '../ItemPicker'
 import type { Recent } from '../sections'
 import { DialogContext, modalOpen } from '../state/ui'
-import { TextInput, type Mentions } from '../TextInput'
+import { Editor, type Mentions } from '../Editor'
 import { findAtom } from '../views'
 import { titleKey } from '../../../shared/views'
 import { clearNotesError, createNote, linkNote, notesError, moveNote, resolve, setNoteOpen, setNoteValue, useNotes, type NotesRow } from './store'
@@ -178,7 +178,7 @@ export function NotesView(props: { info: ItemInfo; tasks: Item[]; recent: Recent
     const on = (e: WheelEvent) => {
       const el = scroller.current
       const t = e.target as HTMLElement | null
-      if (dialog.current || modalOpen() || !el || e.defaultPrevented || t?.closest('.notes-scroll, .split-view > .item, .side-pane, .side-nav, .modal, [role="dialog"], .menu, textarea')) return
+      if (dialog.current || modalOpen() || !el || e.defaultPrevented || t?.closest('.notes-scroll, .split-view > .item, .side-pane, .side-nav, .modal, [role="dialog"], .menu, textarea, .editor')) return
       el.scrollBy({ top: e.deltaY, left: 0 })
     }
     window.addEventListener('wheel', on, { passive: true })
@@ -194,7 +194,7 @@ export function NotesView(props: { info: ItemInfo; tasks: Item[]; recent: Recent
       if (e.key === 'Escape') {
         e.preventDefault()
         cancel()
-      } else scroller.current?.querySelector<HTMLTextAreaElement>('textarea.note-input')?.focus()
+      } else scroller.current?.querySelector<HTMLElement>('.note-input .cm-content')?.focus()
       return
     }
     const k = e.key
@@ -251,14 +251,13 @@ export function NotesView(props: { info: ItemInfo; tasks: Item[]; recent: Recent
   }, [])
 
   const box = (depth: number, section: boolean) => (
-    <TextInput
+    <Editor
       autoFocus
       className={`note-input ${section ? `note-section depth-${Math.min(depth, 3)}` : ''}`}
       value={edit?.draft ?? ''}
       mentions={{ items: tasks, recent, bots }}
       placeholder={edit?.mode === 'create' ? (section ? 'New section…' : 'New note…') : undefined}
       onText={(draft) => setEdit((x) => x && { ...x, draft })}
-      onFocus={(e) => e.target.setSelectionRange(e.target.value.length, e.target.value.length)}
       onKeyDown={(e) => {
         if (e.key === 'Enter' && !e.shiftKey) {
           e.preventDefault()
@@ -290,7 +289,7 @@ export function NotesView(props: { info: ItemInfo; tasks: Item[]; recent: Recent
           // note, it opens it.
           onMouseDown={(e) => {
             if (!e.currentTarget.contains(e.target as Node)) return
-            if (edit && !(e.target as HTMLElement).closest('textarea')) commit()
+            if (edit && !(e.target as HTMLElement).closest('.editor')) commit()
           }}
           onClick={() => select(r.path)}
           onDoubleClick={() => r.info.type !== 'topic' && r.id !== root && onOpen(r.id)}

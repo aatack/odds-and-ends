@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import type { ItemInfo } from '../../shared/types'
 import { api } from './useWorkflows'
 import { modalOpen } from './state/ui'
-import { TextInput } from './TextInput'
+import { Editor } from './Editor'
 import type { Editing } from './sizes'
 
 type Act = (fn: () => Promise<unknown>) => Promise<void>
@@ -26,13 +26,12 @@ export function EditValue({ info, valueKey, editing, act }: { info: ItemInfo; va
     void act(() => api().setValue(info.id, valueKey, draft.trim() ? draft : null))
   }
   return (
-    <TextInput
+    <Editor
       autoFocus
       className="bubble-edit"
       value={draft}
       mentions={editing.mentions}
       onText={setDraft}
-      onFocus={(t) => t.target.setSelectionRange(t.target.value.length, t.target.value.length)}
       // Not when the `@` finder took the focus: it gives it back.
       onBlur={() => !modalOpen() && finish(true)}
       onKeyDown={(k) => {

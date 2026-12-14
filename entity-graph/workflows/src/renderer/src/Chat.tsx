@@ -11,7 +11,7 @@ import { useAtomValue } from 'jotai'
 import { shows } from './components/ui/Markdown'
 import { findAtom } from './views'
 import { Margin } from './Margin'
-import type { Mentions } from './TextInput'
+import type { Mentions } from './Editor'
 
 type Act = (fn: () => Promise<unknown>) => Promise<void>
 

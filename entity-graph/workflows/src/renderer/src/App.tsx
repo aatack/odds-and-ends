@@ -1104,7 +1104,7 @@ function Preview({ mobile }: { mobile: boolean }) {
   const close = useMemo(
     () => () => {
       const at = document.activeElement
-      if (at instanceof HTMLElement && panel.current?.contains(at) && ['INPUT', 'TEXTAREA'].includes(at.tagName)) {
+      if (at instanceof HTMLElement && panel.current?.contains(at) && (at.isContentEditable || ['INPUT', 'TEXTAREA'].includes(at.tagName))) {
         at.blur()
         panel.current.focus()
       } else setP(null)
@@ -1170,7 +1170,7 @@ function Preview({ mobile }: { mobile: boolean }) {
   // The keys are its from the start: its input, for a chat; itself, for a tree.
   useEffect(() => {
     if (!d || !p) return
-    const box = p.as === 'comments' ? panel.current?.querySelector<HTMLElement>('.composer textarea') : null
+    const box = p.as === 'comments' ? panel.current?.querySelector<HTMLElement>('.composer .cm-content') : null
     ;(box ?? panel.current)?.focus()
   }, [d?.info.id, p?.as])
   if (!p) return null

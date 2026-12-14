@@ -8,10 +8,10 @@ html[data-serif='newsreader'] { --font-serif: 'Newsreader Variable', Georgia, se
 html[data-serif='literata'] { --font-serif: 'Literata Variable', Georgia, serif; --serif-weight: 350; }
 html[data-serif='crimson'] { --font-serif: 'Crimson Pro Variable', Georgia, serif; --serif-weight: 400; }
 /* None: what the human typed is set like everything else (Fira Code, in Terminal). */
-html[data-serif='none'] .mine .bubble .markdown, html[data-serif='none'] .composer textarea, html[data-serif='none'] .row-title {
+html[data-serif='none'] .mine .bubble .markdown, html[data-serif='none'] .composer .editor, html[data-serif='none'] .row-title {
   font-family: inherit; font-weight: inherit; letter-spacing: inherit;
 }
-html[data-serif='crimson'] .mine .bubble .markdown, html[data-serif='crimson'] .composer textarea, html[data-serif='crimson'] .row-title { font-size: 1.08em; }
+html[data-serif='crimson'] .mine .bubble .markdown, html[data-serif='crimson'] .composer .editor, html[data-serif='crimson'] .row-title { font-size: 1.08em; }
 
 /* The ⋯ menu in a header (a Dropdown), set like the right-click menu. Unlayered, so it wins over the Dropdown's utilities. */
 .popover { background: var(--color-gray-100); box-shadow: 0 0 0 1px var(--color-gray-200), var(--shadow-lg); }

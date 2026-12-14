@@ -52,7 +52,7 @@ button[data-ui].link { background: none; color: var(--muted); padding: 0; }
 .log-key.removed { text-decoration: line-through; }
 .log-value { color: var(--muted); }
 /* While recording into an empty chat input, what is heard takes the text box's place, and wraps as text would. */
-.builder-fields.hearing textarea { display: none; }
+.builder-fields.hearing textarea, .builder-fields.hearing .editor { display: none; }
 .builder-fields.hearing .hint.recording { position: static; display: block; white-space: normal; overflow: visible; color: var(--muted); padding: 4px 0; }
 .builder-icon.record.on .icon { color: var(--danger); fill: var(--danger); }
 .slack-messages { display: flex; flex-direction: column; gap: 12px; }
@@ -143,7 +143,7 @@ code { font-family: var(--font-mono); font-size: 12px; }
 .output { white-space: pre-wrap; font-size: 12px; background: var(--bg); padding: 8px 10px; border-radius: 6px; margin: 0; }
 
 .compact { display: flex; flex-direction: column; gap: 6px; width: 100%; }
-.compact input, .compact textarea, .compact select { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; width: 100%; }
+.compact input, .compact textarea, .compact .editor, .compact select { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; width: 100%; }
 .compact textarea { resize: vertical; }
 .compact select { width: auto; }
 .compact .check { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
@@ -172,8 +172,7 @@ button[data-ui].bubble-expand:hover { color: var(--ink); filter: none; }
 .theirs .bubble-stack { align-items: flex-start; }
 .bubble-stack .bubble { max-width: 100%; }
 .bubble { max-width: 75%; padding: 8px 12px; border-radius: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.bubble textarea.bubble-edit { display: block; width: 100%; min-width: min(320px, 60vw); box-sizing: border-box; padding: 0; border: none; border-radius: 0; background: transparent; color: inherit; font: inherit; line-height: inherit; resize: none; }
-.bubble textarea.bubble-edit:focus, .bubble textarea.bubble-edit:focus-visible { outline: none; box-shadow: none; }
+.bubble .bubble-edit { display: block; width: 100%; min-width: min(320px, 60vw); box-sizing: border-box; padding: 0; border: none; border-radius: 0; background: transparent; color: inherit; font: inherit; line-height: inherit; }
 .theirs .bubble { background: var(--color-gray-100); border-bottom-left-radius: 4px; }
 .mine .bubble { background: color-mix(in srgb, var(--accent) 35%, var(--panel)); border-bottom-right-radius: 4px; }
 .bubble-meta { font-size: 11px; color: var(--muted); margin-top: 4px; }
@@ -219,8 +218,8 @@ button[data-ui].avatar.avatar-of:hover { background: none; filter: brightness(1.
 .builder-fields { width: 100%; }
 .compact ::placeholder { color: var(--color-gray-400); opacity: 1; }
 .list { user-select: none; }
-.builder-row input, .builder-row textarea, .builder-row select { display: block; border: none; background: transparent; padding: 4px 0; letter-spacing: inherit; font-feature-settings: inherit; }
-.builder-row textarea.growing { resize: none; line-height: 20px; overflow-y: auto; }
+.builder-row input, .builder-row textarea, .builder-row .editor, .builder-row select { display: block; border: none; background: transparent; padding: 4px 0; letter-spacing: inherit; font-feature-settings: inherit; }
+.builder-row .editor { line-height: 20px; }
 /* The box is the field: no ring around the text inside it. */
 .builder-row :focus, .builder-row :focus-visible { outline: none; box-shadow: none; }
 .hinted { position: relative; }
@@ -454,7 +453,7 @@ button[data-ui].snooze-choice:hover { background: var(--color-gray-100); filter:
 .markdown th { font-weight: 600; }
 /* ---- Appearance (temporary: chosen in the menu, see appearance.ts) ----
  * What the human typed is set in the serif: their messages, the chat input, task titles. */
-.mine .bubble .markdown, .composer textarea, .row-title {
+.mine .bubble .markdown, .composer .editor, .row-title {
   font-family: var(--font-serif); font-weight: var(--serif-weight, 400); letter-spacing: 0; font-optical-sizing: auto;
 }
 .mine .bubble .markdown code, .mine .bubble .markdown pre { font-family: var(--font-mono); }
@@ -608,7 +607,7 @@ button[data-ui].bot-row:hover { background: var(--color-gray-100); filter: none;
 .app.mobile .view-body.fill { padding: 0; }
 .app.mobile .view > .error, .app.mobile .view-note { margin-left: 12px; margin-right: 12px; }
 /* 16px in every input, so a phone does not zoom in on focusing one. */
-.app.mobile input, .app.mobile textarea, .app.mobile select { font-size: 16px; }
+.app.mobile input, .app.mobile textarea, .app.mobile .editor, .app.mobile select { font-size: 16px; }
 
 .items-view.mobile { max-width: none; }
 .items-view.mobile .search { padding-right: 64px; }
@@ -683,7 +682,7 @@ button[data-ui].bot-row:hover { background: var(--color-gray-100); filter: none;
 .file-text > :not(.file-editor) { flex-shrink: 0; }
 .file-edit-bar { display: flex; align-items: center; gap: 6px; }
 .file-edit-bar .icon { width: 14px; height: 14px; vertical-align: -2px; }
-.file-editor { flex: 1; min-height: 300px; resize: none; font-family: var(--font-mono, 'Fira Code Variable', monospace); font-size: 12px; line-height: 1.45; padding: 8px 10px; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; tab-size: 2; }
+.file-editor { flex: 1; min-height: 300px; overflow: auto; font-family: var(--font-mono, 'Fira Code Variable', monospace); font-size: 12px; line-height: 1.45; padding: 8px 10px; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; tab-size: 2; }
 .file-markdown { max-width: 820px; }
 .file-html { flex: 1; min-height: 400px; border: 1px solid var(--line); border-radius: 6px; background: white; }
 .file-csv { overflow: auto; }
@@ -834,3 +833,27 @@ html[data-theme='demo'] .phone-frame .app.mobile .main { height: calc(100% - 12p
 .widget-frame { border: 0; width: 100%; background: transparent; }
 .widget-focus .widget-frame { height: 100%; min-height: 300px; }
 @keyframes widget-spin { to { transform: rotate(360deg); } }
+
+/* ---- The text editor (Editor.tsx): what is typed, drawn as it will look. It takes its font, size and colour from
+ * where it is; `editor-capped` scrolls past its `--editor-max-lines`. */
+.editor { width: 100%; min-width: 0; cursor: text; }
+.editor .cm-editor { background: transparent; color: inherit; }
+.editor .cm-editor.cm-focused { outline: none; }
+.editor .cm-scroller { font-family: inherit; line-height: inherit; overflow: visible; }
+.editor .cm-content { padding: 0; caret-color: currentColor; white-space: pre-wrap; overflow-wrap: anywhere; }
+.editor .cm-line { padding: 0; }
+.editor .cm-placeholder { color: var(--color-gray-400); }
+.editor-capped .cm-scroller { max-height: calc(var(--editor-max-lines) * 1lh); overflow-y: auto; }
+.editor-code .cm-scroller { font-family: var(--font-mono); }
+.cm-md-strong { font-weight: 600; }
+.cm-md-emphasis { font-style: italic; }
+.cm-md-delete { text-decoration: line-through; }
+.cm-md-code { font-family: var(--font-mono); font-size: 0.9em; background: var(--color-gray-100); border-radius: 0.25rem; padding: 0.1em 0; }
+.cm-md-link { color: var(--color-brand-600); text-decoration: underline; text-underline-offset: 2px; }
+.cm-md-marker { color: var(--color-gray-400); }
+.cm-md-h1, .cm-md-h2, .cm-md-h3 { font-weight: 600; letter-spacing: -0.01em; }
+.cm-md-h1 { font-size: 1.3em; }
+.cm-md-h2 { font-size: 1.15em; }
+.cm-md-quote { border-left: 2px solid var(--color-gray-200); padding-left: 0.75em !important; color: var(--color-gray-500); }
+.cm-md-fence { font-family: var(--font-mono); font-size: 0.9em; background: var(--color-gray-100); }
+.cm-md-pill { display: inline; }

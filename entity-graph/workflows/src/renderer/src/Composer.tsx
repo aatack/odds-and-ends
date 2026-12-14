@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { Catalog, Item, PresetInfo } from '../../shared/types'
 import type { Someone } from './people'
 import { TypeIcon } from './icons'
-import { TextInput } from './TextInput'
+import { Editor, type EditorHandle } from './Editor'
 import type { Recent } from './sections'
 import { draftsAtom, withoutEmpty } from './views'
 import type { DefaultAction } from './defaultActions'
@@ -24,7 +24,7 @@ const lastSentences = (text: string): string => {
  * and Enter sends (Ctrl+Enter is the app's Next, App.tsx). What is typed is kept, by
  * `draftKey`, until it is sent. An `@` typed at the start of a word opens the
  * finder, bots first; what is picked (or made, with Tab) takes the `@`'s place
- * as a reference, `[id]()` (TextInput). A bot referred to in a note is handed the task as it
+ * as a reference, `[id]()` (Editor). A bot referred to in a note is handed the task as it
  * is sent, and the human is taken off it. Escape leaves the `@` as typed.
  */
 export function Composer({
@@ -60,7 +60,7 @@ export function Composer({
     const t = setInterval(sweep, 60_000)
     return () => clearInterval(t)
   }, [setDrafts])
-  const box = useRef<HTMLTextAreaElement>(null)
+  const box = useRef<EditorHandle>(null)
   // With nothing typed, the choices are the default actions; else the presets.
   const empty = !text.trim() && defaults.length > 0
   const choices: PresetInfo[] = empty ? defaults : catalog.presets
@@ -72,10 +72,8 @@ export function Composer({
   const shown = mentioned.length && preset.id === 'note' ? { ...preset, name: `Note for @${mentioned.map((b) => b.name).join(', @')}` } : preset
   // Focused as it opens (and as the preset changes), with the cursor after any draft rather than before it.
   useEffect(() => {
-    const el = box.current
-    if (!el || mobile) return
-    el.focus()
-    el.setSelectionRange(el.value.length, el.value.length)
+    if (mobile) return
+    box.current?.focus()
   }, [at])
   const send = async () => {
     if (empty) return void (await defaults[at]?.run())
@@ -92,7 +90,7 @@ export function Composer({
       // Only a press on the row itself: one in a modal opened from it (the tool runner, the finder) bubbles here
       // through React's portal, and taking it would keep the modal's fields from being typed in.
       if (!e.currentTarget.contains(e.target as Node)) return
-      if ((e.target as HTMLElement).closest('textarea, input, select, button, [role=button]')) return
+      if ((e.target as HTMLElement).closest('.editor, textarea, input, select, button, [role=button]')) return
       e.preventDefault()
       box.current?.focus()
     }}>
@@ -104,8 +102,9 @@ export function Composer({
         <TypeIcon type={shown.icon} />
       </span>
       <div className={`builder-fields hinted ${(recorder.on || recorder.error) && !text ? 'hearing' : ''}`}>
-        <TextInput
+        <Editor
           ref={box}
+          maxLines={8}
           value={text}
           mentions={{ ...mention, bots: assignees }}
           aria-label={preset.name}
@@ -115,7 +114,7 @@ export function Composer({
               e.preventDefault()
               setAt((at + (e.shiftKey ? -1 : 1) + choices.length) % choices.length)
             }
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !mobile) {
+            if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !mobile) {
               e.preventDefault()
               void send()
             }

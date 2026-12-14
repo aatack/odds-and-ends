@@ -477,7 +477,7 @@ backwards, pins say where an item is referenced. `ItemInfo.pins` / `pinnedIn` li
 An item's Notes view (a set of notes, made from the right pane's +, opens on it: `display: notes`) is a dense tree (`notes/NotesView.tsx`), worked as
 entity-graph's outliner is, with its pins in the right pane as every view's are. Everything of it is in `src/renderer/src/notes/`
 (the view, its store, its CSS); what it shares it takes from the rest (the picker, the text box, the find
-line, markdown). A note is typed in the app's one text box (`TextInput`, as the chat input is: `@` inserts a reference)
+line, markdown). A note is typed in the app's one text box (`Editor`, as the chat input and every other text is: Markdown drawn as it will look, pills for references, `@` inserts one)
 and drawn by the one `Markdown`. Its structure is only `notes` links: the items in each topic's notes (`subtree` walks
 the root's notes, then topics' notes below it; anything else is a leaf; added there by `addItems` with `notes`). Typing a title in the
 picker of the right pane's + and pressing Tab makes a topic showing its notes (`newNotes`), in no item, pinned there. Every change shows at once and is sent after (`notes/store.ts`: pending ops over what was read, in order, a new note

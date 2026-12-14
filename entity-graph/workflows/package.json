@@ -34,6 +34,9 @@
     "typescript": "^5.5.4"
   },
   "dependencies": {
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.3",
     "@e2b/desktop": "^2.5.0",
     "@floating-ui/react-dom": "^2.1.9",
     "@fontsource-variable/crimson-pro": "^5.3.0",
@@ -54,7 +57,9 @@
     "jotai": "^2.10.3",
     "lucide-react": "^0.468.0",
     "mdast-util-from-markdown": "^2.1.0",
+    "mdast-util-gfm": "^3.1.0",
     "mdast-util-to-string": "^4.0.0",
+    "micromark-extension-gfm": "^3.0.0",
     "pngjs": "^7.0.0",
     "prism-react-renderer": "^2.4.1",
     "quickjs-emscripten": "^0.32.0",

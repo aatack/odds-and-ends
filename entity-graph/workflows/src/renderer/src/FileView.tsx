@@ -10,6 +10,7 @@ import type { ItemInfo } from '../../shared/types'
 import { Dropdown, DropdownItem } from './components/ui/Dropdown'
 import { CodeBlock } from './components/ui/CodeBlock'
 import { Markdown } from './components/ui/Markdown'
+import { Editor } from './Editor'
 import type { Egdb } from 'egdb-client'
 import { asFile, pasteInto } from './paste'
 import { api } from './useWorkflows'
@@ -305,12 +306,12 @@ function TextFile({ itemId, name, text, editable, onSaved }: { itemId: string; n
           </button>
           {error && <span className="error-text">{error}</span>}
         </div>
-        <textarea
+        <Editor
           className="file-editor"
+          format={/\.(md|markdown)$/i.test(name) ? 'markdown' : 'code'}
           value={draft}
-          spellCheck={false}
           autoFocus
-          onChange={(e) => setDraft(e.target.value)}
+          onText={setDraft}
           onKeyDown={(e) => {
             if ((e.ctrlKey || e.metaKey) && e.key === 's') {
               e.preventDefault()

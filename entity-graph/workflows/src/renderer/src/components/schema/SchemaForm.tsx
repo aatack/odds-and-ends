@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { ChevronDown, Pencil01, XClose } from '@untitledui/icons'
 import { Modal } from '../ui/Modal'
-import { TextEditor } from '../ui/TextEditor'
+import { Editor } from '../../Editor'
 import { EditorsProvider, useEditorFor, type Editors } from './editors'
 import { JsonEditor } from './JsonEditor'
 import { AddLine, BARE, BARE_MONO, MUTED, MenuChip, Picker, cx } from './parts'
@@ -352,11 +352,10 @@ function Control({
       if (schema[MULTILINE_KEYWORD] === true) {
         return (
           <div className="w-full px-2.5 py-1.5">
-            <TextEditor
-              multiline
-              eager
+            <Editor
+              format={mono ? 'code' : 'markdown'}
               value={typeof value === 'string' ? value : ''}
-              setValue={onChange}
+              onText={onChange}
               // `block`: an inline textarea keeps room under its last line for
               // descenders, which reads as padding nobody asked for.
               className={cx(

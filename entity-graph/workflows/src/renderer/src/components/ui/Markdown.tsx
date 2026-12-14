@@ -38,6 +38,10 @@ export const GoContext = createContext<((place: string) => void) | null>(null)
 const ITEM_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 /** What may be an item's id: a UUID, a username, a URL (an id with no item is drawn as it was written). */
 const MAYBE_ID = /^(?:[\w.-]+|https?:\/\/\S+)$/
+/** Whether `s` is an item's id (a UUID). */
+export const isItemId = (s: string): boolean => ITEM_ID.test(s)
+/** Whether `s` may be an item's id, as `[s]()` reads it. */
+export const mayBeId = (s: string): boolean => MAYBE_ID.test(s)
 
 /**
  * Links open in the browser: the window's open handler sends http(s) there. One to nowhere whose text may be an item's

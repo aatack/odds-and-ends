@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { cx } from './parts'
-import { TextEditor } from '../ui/TextEditor'
+import { Editor } from '../../Editor'
 import { pretty } from './schema'
 
 /**
@@ -57,11 +57,10 @@ export function JsonEditor({
   return (
     <div className={className}>
       <div className="max-h-[50vh] overflow-auto rounded-md bg-gray-100 shadow-xs">
-        <TextEditor
-          multiline
-          eager
+        <Editor
+          format="code"
           value={text}
-          setValue={onText}
+          onText={onText}
           placeholder={placeholder}
           className={cx('font-mono text-[12.5px] leading-5 text-gray-900', 'px-2.5 py-1.5')}
         />
