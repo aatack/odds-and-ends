@@ -325,7 +325,7 @@ button[data-ui].back:disabled { opacity: 0.3; cursor: default; }
    it (`--margin`), for what `.margin-status` says of each row. A row's thread opens over the page from there (App.tsx
    `Preview`), moving nothing. */
 .app:not(.mobile) .content { --margin: 96px; --col-r: max(var(--gutter), calc(var(--margin) + 16px)); }
-.side-nav { flex: none; width: 220px; display: flex; flex-direction: column; justify-content: space-between; gap: 12px; padding: 12px 8px; border-right: 1px solid var(--line); }
+.side-nav { flex: none; width: var(--nav-width, 300px); display: flex; flex-direction: column; justify-content: space-between; gap: 12px; padding: 12px 8px; border-right: 1px solid var(--line); }
 .side-nav-pages { display: flex; flex-direction: column; gap: 4px; min-height: 0; overflow-y: auto; }
 button[data-ui].side-nav-page { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; padding: 6px 8px; border-radius: 6px; background: none; color: var(--muted); font-size: 13px; text-align: left; }
 button[data-ui].side-nav-page:hover { background: var(--color-gray-100); color: var(--ink); filter: none; }
@@ -368,7 +368,7 @@ button[data-ui].list-section-more:hover { color: var(--ink); background: var(--c
 .side-choices > span { padding: 0 6px; }
 .side-choices .menu-choices button[data-ui] { width: auto; padding: 3px 7px; font-size: 12px; border-radius: 5px; background: none; color: var(--ink); }
 .side-choices .menu-choices button[data-ui].chosen { background: var(--color-gray-300); }
-.side-pane { flex: none; width: 300px; overflow-y: auto; padding: 14px 16px 24px; border-left: 1px solid var(--line); display: flex; flex-direction: column; gap: 22px; }
+.side-pane { flex: none; width: var(--pane-width, 300px); overflow-y: auto; padding: 14px 16px 24px; border-left: 1px solid var(--line); display: flex; flex-direction: column; gap: 22px; }
 .side-section { display: flex; flex-direction: column; gap: 8px; }
 /* Each section of the right pane under a hairline: a menu's surface and the pane's both are gray-100, so not --line. */
 .side-section + .side-section { border-top: 1px solid var(--color-gray-200); padding-top: 18px; }
@@ -857,3 +857,11 @@ html[data-theme='demo'] .phone-frame .app.mobile .main { height: calc(100% - 12p
 .cm-md-quote { border-left: 2px solid var(--color-gray-200); padding-left: 0.75em !important; color: var(--color-gray-500); }
 .cm-md-fence { font-family: var(--font-mono); font-size: 0.9em; background: var(--color-gray-100); }
 .cm-md-pill { display: inline; }
+
+/* The edges between the side panels and the middle (panels.tsx): no width of their own, a strip either side of the
+ * border to drag, marked in the accent while hovered or dragged. */
+.panel-handle { flex: none; width: 0; position: relative; z-index: 5; }
+.panel-handle::before { content: ''; position: absolute; top: 0; bottom: 0; left: -3px; width: 6px; cursor: col-resize; }
+.panel-handle::after { content: ''; position: absolute; top: 0; bottom: 0; left: -1px; width: 2px; background: var(--accent); opacity: 0; transition: opacity 0.12s; pointer-events: none; }
+.panel-handle:hover::after, body.resizing-panel .panel-handle:active::after { opacity: 0.6; }
+body.resizing-panel { cursor: col-resize; user-select: none; }

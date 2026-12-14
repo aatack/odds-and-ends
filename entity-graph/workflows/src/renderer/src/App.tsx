@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { PanelHandle, usePanelWidths } from './panels'
 import { ListSection } from './ListSection'
 import { FocusWidgetContext } from './focusWidget'
 import { SlackMessages } from './SlackView'
@@ -277,6 +278,7 @@ export function App({ mobile, onSignOut, onCloseSource }: { mobile: boolean; onS
     },
     [byId, bots, users, open],
   )
+  const panelWidths = usePanelWidths()
   const focusWidget = useCallback((info: ItemInfo) => <FocusWidget info={info} mobile={mobile} />, [mobile])
   return (
     <ItemsContext.Provider value={items}>
@@ -285,8 +287,9 @@ export function App({ mobile, onSignOut, onCloseSource }: { mobile: boolean; onS
       <ItemRefContext.Provider value={itemRef}>
       <FocusWidgetContext.Provider value={focusWidget}>
         {/* On a desktop: the pages on the left, the view in the middle, the item's people, actions and pins on the right. */}
-        <div className={`app ${mobile ? 'mobile' : ''}`}>
+        <div className={`app ${mobile ? 'mobile' : ''}`} style={panelWidths}>
           {!mobile && <SideNav onSignOut={onSignOut} onCloseSource={onCloseSource} />}
+          {!mobile && <PanelHandle side="nav" />}
           <ItemsMain mobile={mobile} />
           {mobile && <AppMenu mobile={mobile} onSignOut={onSignOut} onCloseSource={onCloseSource} />}
         </div>
@@ -550,6 +553,7 @@ function ItemsMain({ mobile }: { mobile: boolean }) {
           {view}
         </div>
       </main>
+      {!mobile && <PanelHandle side="pane" />}
       {!mobile && (
         <aside className="side-pane" key={viewKey}>
           {side}
