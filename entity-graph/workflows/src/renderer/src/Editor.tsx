@@ -1,4 +1,4 @@
-import { Annotation, Compartment, EditorSelection, EditorState, Prec, RangeSetBuilder, type Extension, type Range } from '@codemirror/state'
+import { Annotation, Compartment, EditorSelection, EditorState, Prec, RangeSetBuilder, StateEffect, StateField, type Extension, type Range } from '@codemirror/state'
 import { Decoration, EditorView, ViewPlugin, WidgetType, keymap, placeholder as placeholderExt, type DecorationSet, type ViewUpdate } from '@codemirror/view'
 import { history, historyKeymap, standardKeymap } from '@codemirror/commands'
 import { forwardRef, useContext, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
@@ -250,6 +250,42 @@ const markdownView = (slots: Slots): Extension => {
   return [plugin, EditorView.atomicRanges.of((view) => view.plugin(plugin)?.atoms ?? Decoration.none)]
 }
 
+// A pill put in whole (picked with `@`, pasted, dropped) gets a space after it, so typing goes on as after a word. The
+// next key alone may take it back: punctuation that follows a word directly. Any other key, a click or a change leaves
+// the space as it is, and stops watching.
+/** Text that is one reference, put in at once: `[…](…)` or a URL. */
+const WHOLE_REF = /^(?:\[[^\]\n]*\]\([^)\s]*\)|https?:\/\/\S+)$/
+/** Keys that follow a word with no space: they take back the space after a pill. */
+const CLOSING = /^[.,;:!?)\]}'’…]$/
+const watchSpace = StateEffect.define<number | null>()
+/** Where the space after a pill just put in is, while the next key may take it back. */
+const spaceAt = StateField.define<number | null>({
+  create: () => null,
+  update: (at, tr) => {
+    for (const e of tr.effects) if (e.is(watchSpace)) return e.value
+    if (at === null || tr.docChanged) return null
+    return tr.selection && tr.selection.main.head !== at + 1 ? null : at
+  },
+})
+const spaceAfterPill: Extension = [
+  spaceAt,
+  EditorState.transactionFilter.of((tr) => {
+    if (!tr.docChanged || tr.annotation(fromOutside)) return tr
+    const changes: { to: number; end: number; text: string }[] = []
+    tr.changes.iterChanges((_fromA, toA, fromB, _toB, text) => changes.push({ to: toA, end: fromB + text.length, text: text.toString() }))
+    const one = changes.length === 1 ? changes[0] : null
+    if (!one || !WHOLE_REF.test(one.text) || /^\s/.test(tr.startState.doc.sliceString(one.to, one.to + 1))) return tr
+    return [tr, { changes: { from: one.end, insert: ' ' }, selection: EditorSelection.cursor(one.end + 1), effects: watchSpace.of(one.end), sequential: true }]
+  }),
+]
+/** As a key goes down: a closing punctuation mark right after a pill's space takes the space back; any key stops watching. */
+const closeUp = (view: EditorView, key: string) => {
+  const at = view.state.field(spaceAt, false)
+  if (at === null || at === undefined) return
+  const take = CLOSING.test(key) && view.state.selection.main.empty && view.state.selection.main.head === at + 1
+  view.dispatch(take ? { changes: { from: at, to: at + 1 }, effects: watchSpace.of(null) } : { effects: watchSpace.of(null) })
+}
+
 /** Marks a change made from the value, not typed: not told back to `onText`. */
 const fromOutside = Annotation.define<boolean>()
 
@@ -291,9 +327,10 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(prop
     const v = view.current
     if (mentionAt === null || !v) return
     const ref = `[${id}]()`
-    v.dispatch({ changes: { from: mentionAt, to: mentionAt + 1, insert: ref } })
+    v.dispatch({ changes: { from: mentionAt, to: mentionAt + 1, insert: ref }, selection: EditorSelection.cursor(mentionAt + ref.length) })
     setMentionAt(null)
-    refocus(mentionAt + ref.length)
+    // Where the change left it: after the space that follows the pill (`spaceAfterPill`).
+    refocus(v.state.selection.main.head)
   }
 
   // What can change without making the editor again: the placeholder, the label, spellchecking.
@@ -308,7 +345,8 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(prop
       history(),
       Prec.highest(
         EditorView.domEventHandlers({
-          keydown: (e) => {
+          keydown: (e, v) => {
+            closeUp(v, e.key)
             latest.current.onKeyDown?.(e)
             return e.defaultPrevented
           },
@@ -330,7 +368,7 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(prop
         latest.current.onText(after)
       }),
     ]
-    if (format === 'markdown') extensions.push(markdownView(slots.current))
+    if (format === 'markdown') extensions.push(markdownView(slots.current), spaceAfterPill)
     const v = new EditorView({ parent: host.current!, state: EditorState.create({ doc: value, extensions }) })
     view.current = v
     if (autoFocus)
