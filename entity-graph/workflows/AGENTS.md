@@ -621,8 +621,11 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
   on what, starting soon, at a usage limit or offline; a script running or due), a dot after the pill's name, and the dot and a
   line in a card. The other assignees of an item show as cards over its chat's input. What the text and the window
   share (`displayOf`, `focusKind`) is in `shared/views.ts`: a type's text goes in step with how it is drawn.
-- **Views.** Every item, whatever its type, has the same views, chosen from its header (pressed anywhere but a button: `viewMenu`) and
-  kept as its `display` value; without one, its type's (`DISPLAY` in `shared/views.ts`): **Focus** (its type's own: a
+- **Views.** Every item, whatever its type, has the same views, chosen from its header (pressed anywhere but a button: `viewMenu`),
+  the item menu's Open, or the keys (`c` Comments, `n` Notes, Shift+C or Shift+N Split, the keys in the chat input or the
+  tree). A view picked so is kept in the window only (`itemLocal.ts`: local storage by item, swept after 30 days unused),
+  not on the item, and gives way once the item's own `display` changes (a bot setting it). Without either, the
+  item's `display` value; without one, its type's (`DISPLAY` in `shared/views.ts`): **Focus** (its type's own: a
   file itself, a bot's settings and runs (`BotView`), anything else's details), **Comments** (its chat: any item can
   be commented in), **Notes** (its tree: any item can have notes), **Inbox** (`assignments`: what is assigned to it, then what
   it owns, and so on: the finder for that item; a person's or bot's home), and **Debug** (pushed, the same
@@ -754,7 +757,7 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
   Its header has no Delete.
 - **Every item has a right-click menu** (`useItemMenu`, `ItemMenu`), the same for every type, in sections; a row with
   a submenu does its own thing when pressed and shows the submenu on hover. **Open** (its focus; hover: Comments,
-  Notes, Assignments, Debug, Edit log; a view picked is kept as its `display`), **Edit** where what was pressed can be
+  Notes, Assignments, Debug, Edit log; a view picked is kept in the window, as the header's is), **Edit** where what was pressed can be
   edited in place (`useItemMenu(id, edit)`: a topic's bubble in a chat becomes a text box, Enter or leaving it saves,
   Escape doesn't; a note in a tree, as `e`), Rename for the topic on screen, and
   **Copy** (its card text; hover: pill, card or focus text, as bots read it (`viewText`), or its id). Then the

@@ -14,6 +14,7 @@ import { api } from './useWorkflows'
 import { itemText } from './itemText'
 import { useEgdb } from 'egdb-client/react'
 import { mnemonics } from './mnemonics'
+import { useSetLocalDisplay } from './itemLocal'
 import { forwardAtom, HISTORY_LIMIT, menuAtom, renameAtom, sameView, viewsAtom, type Shown, type View } from './views'
 
 /**
@@ -54,6 +55,7 @@ const SUGGESTED = 5
  */
 export function ItemMenu({ act, overview, recent }: { overview: Overview; recent: Recent; act: Act }) {
   const egdb = useEgdb()
+  const setLocalDisplay = useSetLocalDisplay()
   const [menu, setMenu] = useAtom(menuAtom)
   const [views, setViews] = useAtom(viewsAtom)
   const setForwards = useSetAtom(forwardAtom)
@@ -124,9 +126,9 @@ export function ItemMenu({ act, overview, recent }: { overview: Overview; recent
     if (!sameView(views[views.length - 1], view)) setViews([...views, view].slice(-HISTORY_LIMIT))
     setForwards([])
   }
-  // A view picked here is kept as its display, as the header's menu keeps it.
+  // A view picked here is kept in this window (itemLocal.ts), as the header's menu keeps it.
   const openAs = (display: Display) => {
-    if (info && display !== info.params.display) void act(() => api().setValue(id, 'display', display))
+    if (info) setLocalDisplay(info, display)
     push({ kind: 'event', id })
   }
   const copy = (text: string | null | Promise<string | null>) =>

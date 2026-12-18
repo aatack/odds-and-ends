@@ -15,7 +15,7 @@ import { appearanceAtom, applyAppearance, MODES, SERIFS, THEMES } from './appear
 import { Chat } from './Chat'
 import { createPortal } from 'react-dom'
 import { autoUpdate, flip, offset, shift, size, useFloating } from '@floating-ui/react-dom'
-import { DialogContext, openModal } from './state/ui'
+import { DialogContext, modalOpen, openModal } from './state/ui'
 import { DebugView } from './DebugView'
 import { Pins } from './Pins'
 import { ItemMenu, useItemMenu } from './ItemMenu'
@@ -61,6 +61,7 @@ import { begin, cameByLink, Start } from './Start'
 import { inBrowser, REFUSED_EVENT, useMobile, usePhoneView } from './phone'
 import { PhonePage } from './PhonePage'
 import { GROUPS } from '../../shared/model'
+import { useLocalDisplay } from './itemLocal'
 
 /** A new topic's title when nothing was typed: when it was started, e.g. "New topic, Thursday 20:39". */
 const newTopicTitle = (at = new Date()) =>
@@ -539,6 +540,29 @@ function ItemsMain({ mobile }: { mobile: boolean }) {
   // What the items view opens takes its place, so Back goes to where you were before it.
   const openFromItems = (id: string) => w.open({ kind: 'event', id })
   const d = w.detail
+  // The view the item is shown in: picked here (kept in this window, by item), else its own (`display`).
+  const [localShown, pickLocal] = useLocalDisplay(d?.info ?? null)
+  // `c` and `n` show its comments or notes, Shift+C and Shift+N both side by side (Split), with the keys in the chat
+  // input (C) or the tree (N). Not while typing, nor under a dialog, nor in the debug view.
+  const onItem = w.view?.kind === 'event'
+  useEffect(() => {
+    if (!d || !onItem) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.altKey || e.metaKey || e.repeat || modalOpen()) return
+      const t = e.target
+      if (t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))) return
+      const k = e.key.toLowerCase()
+      if (k !== 'c' && k !== 'n') return
+      e.preventDefault()
+      pickLocal(e.shiftKey ? 'split' : k === 'c' ? 'comments' : 'notes')
+      requestAnimationFrame(() => {
+        if (k === 'c') document.querySelector<HTMLElement>('.content .composer .cm-content')?.focus()
+        else (document.activeElement as HTMLElement | null)?.blur?.()
+      })
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [d, onItem, pickLocal])
   // On a phone, the right pane, open over the view; anywhere new closes it.
   const [panel, setPanel] = useState(false)
   // The view on screen, as a key (not what it keeps): anywhere new closes the panel, and the column (header and all) is
@@ -606,11 +630,11 @@ function ItemsMain({ mobile }: { mobile: boolean }) {
   const debug = w.view?.kind === 'debug'
   // Nothing open is assigned to the person signed in.
   const inboxEmpty = !w.overview.items.some((i) => i.assignees?.includes(w.overview.me.id))
-  const shown = displayOf(e)
+  const shown = localShown ?? displayOf(e)
   const act = w.act
   // A view picked from the debug view takes its place.
   const pick = (display: Display) => {
-    if (display !== shown) void w.act(() => api().setValue(e.id, 'display', display))
+    if (display !== shown) pickLocal(display)
     if (debug) w.open({ kind: 'event', id: e.id })
   }
   const pins = <Pins id={e.id} pins={d.pins} pinnedIn={d.pinnedIn} items={w.overview.items} recent={w.recent} act={w.act} onOpen={openItem} />
