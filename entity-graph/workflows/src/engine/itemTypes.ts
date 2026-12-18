@@ -15,8 +15,8 @@ export const TOPIC_DOC =
   'its name). It is a task while someone owns it (who is to see it through); its `assignees` are who has it (who is ' +
   'to action it now); dropping it takes both off. `open` only makes it a checkbox in a tree of notes (true unticked, false ticked): open ' +
   'notes mark what still needs working on. ' +
-  'It holds two lists: its comments (its chat: what is said in it, in order) and its notes (a tree of topics); `display` says which its ' +
-  'view shows. What you add in a topic goes in its comments. Pinned items show beside it. Its owner is who it goes back to: given to ' +
+  'It holds two lists: its comments (its chat: what is said in it, in order) and its notes (a tree of topics). ' +
+  'What you add in a topic goes in its comments. Pinned items show beside it. Its owner is who it goes back to: given to ' +
   "someone (as it is made, or later), a topic nobody owned is owned by whoever gave it (a bot's: its owner). To split work off, add a " +
   'topic with its first comments in `comments` and who has it in `assignees`. The old types `task` (title, items) and `note` (text) are taken as topics.'
 
@@ -27,7 +27,6 @@ export const topic: ItemType = {
     text: z.string().optional().describe('What it says; its first line is its name.'),
     open: z.boolean().optional().describe('A checkbox in a tree of notes: true unticked, false ticked; left out, none. Nothing else.'),
     section: z.boolean().optional().describe('A heading, in a tree of notes.'),
-    display: z.string().optional().describe('Which view it opens on: comments (a chat; the default), notes (a tree), split, focus, assignments or pins.'),
     comments: firstItems.optional().describe('Comments to put in it as it is made. Not kept in its values.'),
     notes: firstItems.optional().describe('Notes to put in it as it is made. Not kept in its values.'),
     key: z.string().optional().describe('Identifies it, so that it is added only once.'),

@@ -10,6 +10,7 @@ import { GUIDES, guide } from './paradigm'
 import { objectSchema } from './schema'
 import { TUNABLE } from './settings'
 import type { Engine } from './engine'
+import { notesFirst } from '../shared/views'
 
 const itemId = z.string().describe('The id of the item.')
 const spec = z
@@ -234,7 +235,7 @@ export const itemActions: Action[] = [
       const brief = (ids: string[]) => ids.map((i) => engine.info(i)).filter((i) => !!i).map((i) => ({ id: i!.id, type: i!.type, summary: i!.summary }))
       const pinned = { pins: brief(info.pins), pinnedIn: brief(info.pinnedIn) }
       const notes = info.type === 'topic' && engine.notes(id).length ? { focus: engine.view(id, 'focus') } : {}
-      if (d && info.params.display !== 'notes') return { ...d, values: info.params, ...pinned, ...(engine.notes(id).length ? { notes: engine.notes(id).map((n) => ({ id: n.id, type: n.type, summary: n.summary })) } : {}) }
+      if (d && !notesFirst(engine, info)) return { ...d, values: info.params, ...pinned, ...(engine.notes(id).length ? { notes: engine.notes(id).map((n) => ({ id: n.id, type: n.type, summary: n.summary })) } : {}) }
       return { item: d?.item ?? null, parent: d?.parent ?? null, focus: engine.view(id, 'focus'), values: info.params, ...pinned, ...notes }
     },
   },
@@ -385,7 +386,7 @@ export const itemActions: Action[] = [
       '- assign X to B: `link(X, B, assignees)`; take it off: the same with `sort: "removed"`. Hand it on: both.',
       '- drop X: unlink its owner (`link(owner, X, owns, removed)`) and each assignee. There is no open or closed: an item is only who owns it and who has it (`open` is only a checkbox in notes).',
       '- own: `link(person, X, owns)`. Pin P to X: `link(X, P, pins)`. Put X in Y\'s notes too: `link(Y, X, notes)`; in its chat: `link(Y, X, comments)`. An item may sit in any number of places, so link to what exists elsewhere rather than copying it. Move it: also `link(Z, X, notes, removed)` out of where it was.',
-      '- rename a topic: set its `text` (its first line is its name). Change how it opens: set `display`.',
+      '- rename a topic: set its `text` (its first line is its name).',
       'get_item shows an item\'s owner and assignees, to unlink. Any key may be set, and a link may point at an id no item has.',
     ].join('\n'),
     input: {
@@ -415,7 +416,7 @@ export const itemActions: Action[] = [
     unsafe: false,
     description:
       "Set one value on an item (null clears it): any key, any value (a type's params, in item_types, are only advice), e.g. a " +
-      "topic's text, open (its checkbox in the notes) or display, or a script's state on a topic it holds. Bots are items too: this is how to change a bot's instructions, name or cycle_minutes, keeping its session and topics. " +
+      "topic's text, open (its checkbox in the notes), or a script's state on a topic it holds. Bots are items too: this is how to change a bot's instructions, name or cycle_minutes, keeping its session and topics. " +
       'Any key, `type` included (setting it makes the item; null archives it). ' +
       'Whatever shows it is told at once.',
     input: { item_id: itemId, key: z.string(), value: z.unknown() },

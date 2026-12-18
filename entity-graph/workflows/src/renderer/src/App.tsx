@@ -540,7 +540,7 @@ function ItemsMain({ mobile }: { mobile: boolean }) {
   // What the items view opens takes its place, so Back goes to where you were before it.
   const openFromItems = (id: string) => w.open({ kind: 'event', id })
   const d = w.detail
-  // The view the item is shown in: picked here (kept in this window, by item), else its own (`display`).
+  // The view the item is shown in: picked here (kept in this window, by item), else its default (`displayOf`).
   const [localShown, pickLocal] = useLocalDisplay(d?.info ?? null)
   // `c` and `n` show its comments or notes, Shift+C and Shift+N both side by side (Split), with the keys in the chat
   // input (C) or the tree (N). Not while typing, nor under a dialog, nor in the debug view.
@@ -1058,7 +1058,7 @@ function ItemView(props: { detail: ItemDetail; catalog: Catalog; act: Act; onOpe
 
 /**
  * An item's views, the menu its header opens: its focus, comments, notes or assignments (the same for every type,
- * kept as its `display`), then Debug, and Rename for a topic.
+ * picked here, kept in this window by item), then Debug, and Rename for a topic.
  */
 function viewMenu(shown: Display | 'debug', pick: (d: Display) => void, onDebug: () => void) {
   return (close: () => void, rename?: () => void) => (

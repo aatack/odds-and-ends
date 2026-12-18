@@ -11,8 +11,8 @@ and *item* is the general word for one; *topic* is the `topic` type.
   of notes (true unticked, false ticked, left out none), and says nothing of how
   it stands: unticked notes mark what still needs working on.
 - A topic holds two lists: its **comments** (its chat, its history: `comments`
-  links) and its **notes** (a tree of topics: `notes` links). Its `display` says
-  which its view shows (`comments`, the default, or `notes`). A bot's or script's
+  links) and its **notes** (a tree of topics: `notes` links). Its view shows its
+  comments, or its notes if it has notes and no comments, unless the window has picked another. A bot's or script's
   own chat is its comments too. An item may sit in any number of places (egdb's links
   are a graph): a link adds a place, and taking it off takes off only that one.
 - To wait on something, a topic is assigned to it: a script (to wait on a PR, a
@@ -92,7 +92,7 @@ the chat input should offer it, add a preset in `presets.ts`.
 
 | type | params | data |
 | --- | --- | --- |
-| `topic` | `text` (its first line its title), `open?` (its checkbox in a tree of notes: true unticked, false ticked, absent none), `section?` (a heading, in a tree), `display?` (the view it opens on: `comments`, the default, `notes`, or any other), `comments?` and `notes?` (its first items, added in it), `assignees?` (who has it from the start; links, not kept in its params), `detached?` (sits in no item, wherever it is added), `key?` (so it is added once) | — |
+| `topic` | `text` (its first line its title), `open?` (its checkbox in a tree of notes: true unticked, false ticked, absent none), `section?` (a heading, in a tree), `comments?` and `notes?` (its first items, added in it), `assignees?` (who has it from the start; links, not kept in its params), `detached?` (sits in no item, wherever it is added), `key?` (so it is added once) | — |
 | `script` | `source`, `name?`, `description?`, `cycle_minutes?` (30) | none: it runs while reached along `owns` |
 | `bot` | `name`, `instructions?`, `provider?`, `model?` (opus), `cycle_minutes?` (30), `folder?`; the app sets `session_id` and `handoff` (its run history is kept in memory) | none |
 | `file` | `path` (a file on this machine, read as it is when shown; one that is not there says so then), or `copy: true` with it (a copy kept in `<source>.data/files/<sha256>`, as `hash`; `copy` and `path` not kept); `name?`, `title?`; the app sets `mime` (from the name), and `size` for a copy | — (its card and view read it through the backend: `fileData`, `fileText`) |

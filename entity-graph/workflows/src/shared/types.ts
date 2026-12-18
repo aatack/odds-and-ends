@@ -102,8 +102,6 @@ export interface Item {
   /** Since when it has been as it is: the last child added, or the last assigned. */
   since: number
   createdAt: number
-  /** Its `display` value, if it has one: which view it opens on (shared/views.ts). */
-  display?: string
 }
 
 export interface ItemDetail {
@@ -463,7 +461,7 @@ export interface WorkflowsAPI {
   saveFileText: (itemId: string, text: string) => Promise<void>
   /** Pins items to an item, or (with `on` false) unpins them. */
   pin: (itemId: string, itemIds: string[], on: boolean) => Promise<void>
-  /** Sets one value on an item (null clears it): a topic's text, `section`, `open` (its status) or `display`. */
+  /** Sets one value on an item (null clears it): a topic's text, `section`, or `open` (its status). */
   setValue: (itemId: string, key: string, value: unknown) => Promise<void>
   /** Gives an item to an owner (a username or a bot), or to nobody (null). */
   setOwner: (itemId: string, owner: string | null) => Promise<void>

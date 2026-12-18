@@ -357,7 +357,7 @@ explicit approval.** When you change or remove one, update that list in the same
   moves an item out of one place because it was put in another. Bots link to what exists elsewhere rather than copying
   it. Views work relative to where an item is shown, never to a single "parent". A **topic** is the one type people write (a comment, a task, a note: the old `task` and `note`): `text` (its
   first line its title), `open` (only its checkbox in a tree of notes: true unticked, false ticked, absent none; no
-  status), `section`, and `display` (which view it opens on: see **Views** under UI). Its comments are its history; its notes a tree of topics. A topic is a
+  status), and `section`. Which view it opens on is the window's, not the item's (see **Views** under UI). Its comments are its history; its notes a tree of topics. A topic is a
   **task** while someone owns it (who is to see it through: `isTask` in `shared/views.ts`); whoever has it (its
   assignees) is to action it now. Dropping it takes both off and writes nothing else. Unticked notes mark what still
   needs working on. Speak of owners and assignees only: there are no blockers. To wait, a topic is assigned to a
@@ -474,7 +474,7 @@ backwards, pins say where an item is referenced. `ItemInfo.pins` / `pinnedIn` li
 
 ## Notes
 
-An item's Notes view (a set of notes, made from the right pane's +, opens on it: `display: notes`) is a dense tree (`notes/NotesView.tsx`), worked as
+An item's Notes view (a set of notes, made from the right pane's +, opens on it while it has no comments) is a dense tree (`notes/NotesView.tsx`), worked as
 entity-graph's outliner is, with its pins in the right pane as every view's are. Everything of it is in `src/renderer/src/notes/`
 (the view, its store, its CSS); what it shares it takes from the rest (the picker, the text box, the find
 line, markdown). A note is typed in the app's one text box (`Editor`, as the chat input and every other text is: Markdown drawn as it will look, pills for references, `@` inserts one)
@@ -624,8 +624,8 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
 - **Views.** Every item, whatever its type, has the same views, chosen from its header (pressed anywhere but a button: `viewMenu`),
   the item menu's Open, or the keys (`c` Comments, `n` Notes, Shift+C or Shift+N Split, the keys in the chat input or the
   tree). A view picked so is kept in the window only (`itemLocal.ts`: local storage by item, swept after 30 days unused),
-  not on the item, and gives way once the item's own `display` changes (a bot setting it). Without either, the
-  item's `display` value; without one, its type's (`DISPLAY` in `shared/views.ts`): **Focus** (its type's own: a
+  never on the item: nothing on an item (no `display` value) says how it opens, and bots can't set it. Without one,
+  its type's (`DISPLAY` in `shared/views.ts`), but a topic with notes and no comments opens on Notes (`displayOf`): **Focus** (its type's own: a
   file itself, a bot's settings and runs (`BotView`), anything else's details), **Comments** (its chat: any item can
   be commented in), **Notes** (its tree: any item can have notes), **Inbox** (`assignments`: what is assigned to it, then what
   it owns, and so on: the finder for that item; a person's or bot's home), and **Debug** (pushed, the same
@@ -648,7 +648,7 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
 - **The content pane is a stack of views** (`views.ts`, a Jotai atom kept in
   local storage), with a second for what Back took off (`forwardAtom`), each kept to 250 (`HISTORY_LIMIT`). Opening any
   view (the list, Next, links, Open, Debug) pushes it and clears the second; Back moves the top onto the second;
-  Forward moves it back. Nothing else touches either. A view is `{ kind, id }`: `item` shows an item in the view its `display` says (see Views); `debug`
+  Forward moves it back. Nothing else touches either. A view is `{ kind, id }`: `item` shows an item in the view picked for it here, else its default (see Views); `debug`
   (`DebugView`) shows the item as egdb holds it (`inspectItem`, read from the window's egdb): its id, who made it and when (who set its
   `type`), its values (a comment's are just `type` and `text`), and its links, each with when and by whom. A new kind of view is a new `kind`.
 - **Three columns, the same for every view** (on a desktop; a phone has the middle alone, and its menu at the top

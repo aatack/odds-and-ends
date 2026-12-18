@@ -82,7 +82,7 @@ A topic has three places to read:
 - **Notes**: a tree of topics: what it knows now. A plan, a checklist, a write-up.
 - **Pins**: the items that help you act: a pull request, a link, a file, a split-off topic, where it came from.
 
-Each item opens in one **view**: **Comments**, **Notes**, **Split** (notes and comments side by side), **Focus** (the item itself: a file, a pull request, a Slack thread), **Inbox** (\`assignments\`: a person's or bot's list) or **Pins**. Its \`display\` sets the view; if none, its type does. get_item with \`size: focus\` reads it as its view shows it. set_value \`display\` changes it for everyone.
+Each item opens in one **view**: **Comments**, **Notes**, **Split** (notes and comments side by side), **Focus** (the item itself: a file, a pull request, a Slack thread), **Inbox** (\`assignments\`: a person's or bot's list) or **Pins**. Each person picks the view for themselves; bots can't set it. get_item with \`size: focus\` reads it as it opens by default.
 
 Links, pull requests, files, Slack messages and channels, bots, scripts and people can all be pinned or added. The types guide (paradigm with \`page: types\`) explains each; item_types gives their params.`,
       ),
@@ -104,7 +104,7 @@ More: [Integrations](#integrations).`,
         `Do the work in the app when you can, so the next person sees it.
 
 - **Write in the chat.** add_items on the topic: a comment (text only), a script, or a task (with \`assignees\`).
-- **Change the notes.** add_items with \`via: notes\`, one point to a note; set display to notes, and say what you did in the comments. Shape them as a tree, not a flat list: a heading (\`section: true\`) holds what is under it, a note's first line is a short title, and its detail (problem, fix, options, evidence) goes in notes under it, one point each (a topic's \`notes\` param nests them as it is made; move_item with \`into: notes\` moves a note under another; an item may sit in several places, so link to what exists elsewhere with \`write\` rather than copying it). Keep each note to a line or two: a long one is a parent waiting to be split. Checkboxes mark what still needs working on: when you act on a topic's notes, work on its unticked ones (\`open: true\`), and tick each (set_value \`open\` false) as it is done.
+- **Change the notes.** add_items with \`via: notes\`, one point to a note, and say what you did in the comments. Shape them as a tree, not a flat list: a heading (\`section: true\`) holds what is under it, a note's first line is a short title, and its detail (problem, fix, options, evidence) goes in notes under it, one point each (a topic's \`notes\` param nests them as it is made; move_item with \`into: notes\` moves a note under another; an item may sit in several places, so link to what exists elsewhere with \`write\` rather than copying it). Keep each note to a line or two: a long one is a parent waiting to be split. Checkboxes mark what still needs working on: when you act on a topic's notes, work on its unticked ones (\`open: true\`), and tick each (set_value \`open\` false) as it is done.
 - **Split off work.** Add a topic in the chat with assignees. It is pinned to the topic, and does not block it.
 - **Pin what will help later.** The pin action, or \`pin: true\` in add_items.
 - **Run a type's scripts** from the item's right pane. To make one, set_owner a script to the type's name ("topic", "bot"…).
@@ -290,7 +290,7 @@ Everything in the app is an item, and every item has a type. What is the same fo
 
 ## The types
 
-- **topic**: what people write: something said (a comment), a thing to be done (a task: someone owns it), a note in a tree. It opens on its comments, unless its display says.
+- **topic**: what people write: something said (a comment), a thing to be done (a task: someone owns it), a note in a tree. It opens on its comments (on its notes, if it has notes and no comments).
 - **bot**: a Claude session with a name and instructions, working on what is assigned to it. It opens on its assignments.
 - **script**: a bot without a model: JavaScript, run on what is assigned to it, or on a press. It opens on its comments.
 - **user**: a person who signs in, by username. Things are assigned to people as to bots.

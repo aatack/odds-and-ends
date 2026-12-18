@@ -165,9 +165,8 @@ async function fixture(e: Engine): Promise<Record<string, string>> {
   await e.pin(ME, [notes], true)
   // And pinned to the task, so its right pane lists a pin.
   await e.pin(task, [notes], true)
-  // Some notes in it, opened on them: the `notes` view.
+  // Some notes in it, and no comments: it opens on them (the `notes` view).
   await e.addItems(notes, ['Typecheck passes', 'Screenshots at both widths', 'Tag the release'].map((text) => ({ type: 'topic' as const, params: { text } })), ME, 'human', 'notes')
-  await e.setValue(notes, 'display', 'notes')
   return { task, bot, file, notes }
 }
 

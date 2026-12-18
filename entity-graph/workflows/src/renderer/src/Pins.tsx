@@ -12,6 +12,7 @@ import { api } from './useWorkflows'
 import { useOnScreen } from './ScriptCard'
 import { uuid } from './state/cache'
 import { newNotesOps } from './state/ops'
+import { useSetLocalDisplay } from './itemLocal'
 
 type Act = (fn: () => Promise<unknown>) => Promise<void>
 
@@ -23,6 +24,13 @@ type Act = (fn: () => Promise<unknown>) => Promise<void>
 export function Pins(props: { id: string; pins: ItemInfo[]; pinnedIn: ItemInfo[]; items: Item[]; recent: Recent; act: Act; onOpen: (id: string) => void }) {
   const { id, pins, pinnedIn, act } = props
   const egdb = useEgdb()
+  // A set of notes opens on its notes here (kept in the window, as any view picked is), though it has none yet.
+  const setLocalDisplay = useSetLocalDisplay()
+  const makeNotes = (pin: { pinTo?: string; pinIn?: string }) => (title: string) => {
+    const notes = uuid()
+    setLocalDisplay({ id: notes }, 'notes')
+    void act(() => egdb.write(newNotesOps(notes, title, pin)))
+  }
   return (
     <>
       <PinList
@@ -32,7 +40,7 @@ export function Pins(props: { id: string; pins: ItemInfo[]; pinnedIn: ItemInfo[]
         shown={pins}
         pin={(other) => void act(() => api().pin(id, [other], true))}
         unpin={(other) => void act(() => api().pin(id, [other], false))}
-        make={(title) => void act(() => egdb.write(newNotesOps(uuid(), title, { pinTo: id })))}
+        make={makeNotes({ pinTo: id })}
         run={(script, focus) => void act(() => api().runNow(script, { item: id, focus }))}
       />
       <PinList
@@ -42,7 +50,7 @@ export function Pins(props: { id: string; pins: ItemInfo[]; pinnedIn: ItemInfo[]
         shown={pinnedIn}
         pin={(other) => void act(() => api().pin(other, [id], true))}
         unpin={(other) => void act(() => api().pin(other, [id], false))}
-        make={(title) => void act(() => egdb.write(newNotesOps(uuid(), title, { pinIn: id })))}
+        make={makeNotes({ pinIn: id })}
       />
     </>
   )

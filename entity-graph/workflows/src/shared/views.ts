@@ -7,8 +7,9 @@ import type { ItemKind } from './types'
  * The views every item has, whatever its type (beside Debug, which is the same for everything): its focus (its type's
  * own: a file itself, a bot's settings, anything else's details), its comments (a chat), its notes (a tree), its
  * assignments (what is assigned to it, then what it owns: a person's or a bot's home), or its pins (what is pinned to
- * it, and what it is pinned to: the right pane's lists), or split (its notes on the left, its comments on the right). An item's `display` value says
- * which it opens on; without one, its type does (`DISPLAY`).
+ * it, and what it is pinned to: the right pane's lists), or split (its notes on the left, its comments on the right). Which it opens on is
+ * the window's own choice, kept by item (renderer itemLocal.ts); without one, its type's (`DISPLAY`), and a topic with
+ * notes but no comments opens on its notes. Nothing on the item says.
  */
 export type Display = 'focus' | 'comments' | 'notes' | 'split' | 'assignments' | 'pins'
 export const DISPLAYS: { id: Display; label: string }[] = [
@@ -20,7 +21,7 @@ export const DISPLAYS: { id: Display; label: string }[] = [
   { id: 'pins', label: 'Pins' },
 ]
 
-/** The view each type opens on, unless the item says (`display`). */
+/** The view each type opens on, unless the window has picked another for the item. */
 export const DISPLAY: Record<ItemKind, Display> = {
   topic: 'comments',
   bot: 'assignments',
@@ -35,16 +36,19 @@ export const DISPLAY: Record<ItemKind, Display> = {
   widget: 'focus',
 }
 
-/** The view an item opens on: its `display`, else its type's; a type the app doesn't know opens as a topic does. */
-export const displayOf = (i: { type: ItemKind; params: Record<string, unknown> }): Display =>
-  DISPLAYS.some((d) => d.id === i.params.display) ? (i.params.display as Display) : (DISPLAY[i.type] ?? 'comments')
+/**
+ * The view an item opens on unless the window has picked one: its type's, but a topic with notes and no comments (a
+ * set of notes) opens on its notes. A type the app doesn't know opens as a topic does.
+ */
+export const displayOf = (i: { type: ItemKind; comments?: number; notes?: number }): Display =>
+  i.type === 'topic' && !i.comments && i.notes ? 'notes' : (DISPLAY[i.type] ?? 'comments')
 
-/** How an item reads at its focus as text, for bots: its comments as a chat, its notes as a tree, or its details. */
-export const focusKind = (i: { type: ItemKind; params: Record<string, unknown> }): 'chat' | 'details' | 'notes' => {
-  const d = displayOf(i)
-  // Split reads as its notes: the document; its comments are its chat, as ever.
-  return d === 'comments' ? 'chat' : d === 'notes' || d === 'split' ? 'notes' : 'details'
-}
+/** How an item reads at its focus as text, for bots: its comments as a chat (one with none but notes: its notes), or its details. */
+export const focusKind = (i: { type: ItemKind }): 'chat' | 'details' => (DISPLAY[i.type] ?? 'comments') === 'comments' ? 'chat' : 'details'
+
+/** Whether an item reads as its notes: a topic with notes and no comments (a set of notes). */
+export const notesFirst = (read: { children: (id: string) => unknown[]; notes: (id: string) => unknown[] }, i: { id: string; type: ItemKind }): boolean =>
+  i.type === 'topic' && !read.children(i.id).length && read.notes(i.id).length > 0
 
 /** The value an item's name is kept in, past a topic's text: a script's, bot's, person's or widget's `name`, else its `title`. */
 export const titleKey = (type: string): string => (type === 'script' || type === 'bot' || type === 'user' || type === 'widget' ? 'name' : 'title')

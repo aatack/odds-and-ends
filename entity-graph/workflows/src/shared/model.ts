@@ -105,7 +105,6 @@ export function itemOf(view: EntityView, id: string, viewer: string, info: InfoR
     bot,
     since: touched,
     createdAt: it.createdAt,
-    ...(typeof it.params.display === 'string' ? { display: it.params.display } : {}),
   }
 }
 

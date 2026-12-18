@@ -25,7 +25,7 @@ import { assignedTo, byTouched, changesTo, findIds, LISTED, ofType, runnableScri
 import { genericKind } from '../shared/kinds'
 import { detailOf, inferredInfoOf, infoOf, itemOf, key, others } from '../shared/model'
 import { agentOf, agentParams, cycleMinutesOf, DEFAULT_MODEL } from '../shared/overview'
-import { focusKind, titleKey } from '../shared/views'
+import { focusKind, notesFirst, titleKey } from '../shared/views'
 import { inferPasted, inferType, inferUrl, urlsIn } from '../shared/infer'
 
 /** What the app keeps on items for itself: never set by `setValue`. */
@@ -542,7 +542,7 @@ export class Engine extends EventEmitter {
   }
 
   /**
-   * Sets one value on an item (null clears it): any key, any value (a topic's text, status or display, a bot's
+   * Sets one value on an item (null clears it): any key, any value (a topic's text or status, a bot's
    * instructions, a script's state on a topic it holds); a type's params are advice. Not how it stands (`type`, `state` and the like: those
    * have their own ways), nor what the app keeps for itself on a bot. egdb keeps every value it had. Whatever shows it
    * is told at once (every change is).
@@ -855,7 +855,7 @@ export class Engine extends EventEmitter {
           .filter((p) => first || p.at >= mark.at)
           .flatMap((p) => {
             const info = this.info(p.id)
-            return info ? [{ info, text: this.view(p.id, focusKind(info) === 'chat' ? 'pill' : 'focus')! }] : []
+            return info ? [{ info, text: this.view(p.id, focusKind(info) === 'chat' && !notesFirst(this, info) ? 'pill' : 'focus')! }] : []
           })
     const resume = this.agentParams(agentId).session_id != null
     // A fresh session hears the handoff its last one left, once.
@@ -1517,12 +1517,12 @@ export class Engine extends EventEmitter {
   }
 
   /**
-   * A set of notes: a topic titled `title` that shows its notes, in no item, pinned to `pinTo` (if given). Its notes are
+   * A set of notes: a topic titled `title` (it opens on its notes while it has no comments), in no item, pinned to `pinTo` (if given). Its notes are
    * the topics in its notes (`notes` links), however deep: the notes view draws them as a tree. Answers its id.
    */
   newNotes(title: string, pinTo: string | null, actor = this.me()): string {
     return this.db.batch(() => {
-      const [id] = this.addNow(null, [{ type: 'topic', params: { text: title, display: 'notes' } }], actor)
+      const [id] = this.addNow(null, [{ type: 'topic', params: { text: title } }], actor)
       if (pinTo) this.putPin(pinTo, id, true, actor)
       this.emit('change')
       return id

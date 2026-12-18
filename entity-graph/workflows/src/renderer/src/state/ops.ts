@@ -165,11 +165,10 @@ const pullIn = (text: string, view: EntityView | null): Op[] =>
       ])
     : []
 
-/** A set of notes (engine `newNotes`): a topic titled `title` that shows its notes, pinned to `pinTo` and pinning `pinIn`. */
+/** A set of notes (engine `newNotes`): a topic titled `title` (it opens on its notes while it has no comments), pinned to `pinTo` and pinning `pinIn`. */
 export const newNotesOps = (id: string, title: string, pin: { pinTo?: string | null; pinIn?: string | null } = {}): Op[] => [
   op.set(id, 'type', 'topic'),
   op.set(id, 'text', title),
-  op.set(id, 'display', 'notes'),
   ...(pin.pinTo ? [op.link(pin.pinTo, id, 'pins')] : []),
   ...(pin.pinIn ? [op.link(id, pin.pinIn, 'pins')] : []),
 ]
