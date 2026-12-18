@@ -79,11 +79,15 @@ async function main(): Promise<void> {
     width: 1200,
     height: 800,
     title: 'YAWN',
+    // On Linux, no title bar (minimise, maximise, close): the window manager's keys move and close it.
+    ...(process.platform === 'linux' ? { frame: false } : {}),
     // A link's focus is a webview: the page in a tab of its own, not a frame in the app's page. Framed, a page is a
     // third party (its cookies refused, its own checks against being framed tripped), and Google's and GitHub's sign-in
     // fail there; in a webview it is top-level, as in a browser. Every guest is locked down below.
     webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: false, webviewTag: true },
   })
+  // No File/Edit/View bar, but its menu is kept: its keys (reload, copy and paste, dev tools) still work.
+  win.setMenuBarVisibility(false)
   // The links' pages share one session, kept on disk (signing in once lasts), apart from the app's own. It says it is
   // Chrome, without Electron or the app in its user agent: Google refuses to sign in a browser it takes for embedded.
   const links = session.fromPartition(LINKS)
