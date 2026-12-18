@@ -357,7 +357,9 @@ html[data-theme='demo'][data-mode='dark'] .composer .builder-row,
 html[data-theme='demo'][data-mode='dark'] .items-view .search,
 html[data-theme='demo'][data-mode='dark'] .find-line { box-shadow: 0 0 0 1px rgb(255 255 255 / 0.1); }
 /* Pills are Flow's entity pills: a grey chip, a step darker under the mouse, no outline. */
-html[data-theme='demo'] button[data-ui].link.item-ref { border: none; border-radius: 4px; background: var(--color-gray-100); padding: 0 6px; }
+/* Outlined, not filled: a fill of gray-100 is the bubbles' own, so a pill in a message looked like plain text. */
+html[data-theme='demo'] button[data-ui].link.item-ref { border: 1px solid var(--color-gray-300); border-radius: 4px; background: transparent; padding: 0 6px; }
+html[data-theme='demo'][data-mode='dark'] button[data-ui].link.item-ref { border-color: var(--color-gray-400); }
 html[data-theme='demo'] button[data-ui].link.item-ref:hover { background: var(--color-gray-200); }
 html[data-theme='demo'] .list h3 { font-weight: 500; color: var(--color-gray-500); }
 
