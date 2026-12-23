@@ -209,6 +209,9 @@ window: there `window.workflows` is the preload's, as always.
   So a change made here shows at once (egdb's pending write), and anyone else's as the change feed brings it. Outside
   React (copy as text) the same is `loadDetail` (`src/shared/reads.ts`). Only what the backend keeps in memory (the
   bot running on an item, a script's runs: `Overview.running`, `Overview.scriptRuns`) comes from the overview.
+  **Exception** (approved in topic 42f1c387, listed in `docs/special-rules.md`): to the rule of drawing at once
+  whatever the cache has, loaded or not, the main view (`useWorkflows`) keeps the last item drawn while the one opened
+  loads, as it flickered otherwise. Nothing else waits so.
 - **The bots, people and scripts are read from the window's egdb** (`useOverview` in `state/items.ts`): egdb's `find`
   for each, read by the shared model (`agentOf`, `userOf`, `scriptOwnerOf`, `recentAssigneesIn` in
   `src/shared/overview.ts`, which the engine uses too), with what the backend's memory holds laid over them

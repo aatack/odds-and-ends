@@ -52,8 +52,9 @@ export function useWorkflows() {
   // Read from the window's egdb as it renders (state/detail.ts): changes made here show at once.
   const egdb = useEgdb()
   const { detail: loaded, loading } = useItemDetail(selected ?? null, overview.me.id || egdb.author, shown.overview)
-  // While the next item loads, the last one stays drawn: blanking to "Loading…" for a few frames, then drawing the
-  // item, flickered on going back and forth. `loading` still says so.
+  // EXCEPTION to drawing at once whatever the cache has, loaded or not (approved by aatack in topic 42f1c387; listed in
+  // docs/special-rules.md): while the next item loads, the last one stays drawn. Blanking to "Loading…" for a few
+  // frames, then drawing the item, flickered on going back and forth. `loading` still says so. Don't copy this elsewhere.
   const last = useRef<typeof loaded>(null)
   if (loaded) last.current = loaded
   if (!selected) last.current = null
