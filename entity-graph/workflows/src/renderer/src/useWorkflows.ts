@@ -1,7 +1,7 @@
 import { groupKey, type LinkPair } from 'egdb-client'
 import { useEgdb, useEntity } from 'egdb-client/react'
 import { useAtom, useAtomValue } from 'jotai'
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { Catalog, WorkflowsAPI } from '../../shared/types'
 import { browserApi, inBrowser } from './phone'
 import { Cache, withOptimism } from './state/cache'
@@ -51,7 +51,13 @@ export function useWorkflows() {
   const selected = view && 'id' in view ? view.id : overview.me.id || null
   // Read from the window's egdb as it renders (state/detail.ts): changes made here show at once.
   const egdb = useEgdb()
-  const { detail, loading } = useItemDetail(selected ?? null, overview.me.id || egdb.author, shown.overview)
+  const { detail: loaded, loading } = useItemDetail(selected ?? null, overview.me.id || egdb.author, shown.overview)
+  // While the next item loads, the last one stays drawn: blanking to "Loading…" for a few frames, then drawing the
+  // item, flickered on going back and forth. `loading` still says so.
+  const last = useRef<typeof loaded>(null)
+  if (loaded) last.current = loaded
+  if (!selected) last.current = null
+  const detail = loaded ?? (loading ? last.current : null)
   const [error, setError] = useState<string | null>(null)
   const [empty, setEmpty] = useState(false)
   // The catalog (types and presets) hardly changes: on the phone the kept one is drawn with at once.
