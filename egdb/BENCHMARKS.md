@@ -1310,3 +1310,35 @@ The run was repeated three times, interleaved with `origin/master` (which has no
 | this branch, 3 identity middleware | 1.098 | 1.073 | 1.081 |
 
 There is no measurable difference. The noise between rounds is about ±10%, larger than any gap between the builds. The fast path (no middleware) builds no context and does not touch the ops, so it matches `origin/master`; one or three identity middleware add no visible cost.
+
+## History entry points (`examples/bench_search.rs`)
+
+Find rebuilt on value and link history: candidates are history reads with `latest`, sorted and checked in memory on every page; the planner (estimates, dense probes, sorted SQL candidates, the value-order merge scan) was removed. `bench_search run` on a 100k file (`build 100000`), warm, `--repeats 3 --full-repeats 1`, before (7d23147b) and after, same file and machine. CPU ms.
+
+| branch | query | first page before | first page after | all pages before | all pages after |
+| --- | --- | ---: | ---: | ---: | ---: |
+| base | t1 type = "task" | 4.7 | 42.5 | 240.2 | 2170.7 |
+| base | t2 type = "project" | 6.0 | 11.9 | 58.3 | 118.5 |
+| base | t3 type = "invoice" | 0.2 | 0.2 | 0.2 | 0.2 |
+| base | c1 name contains "Zeppelin" | 7.3 | 77.5 | 7.3 | 77.4 |
+| base | c4 name contains "e" | 4.0 | 130.4 | 373.1 | 11855.4 |
+| base | i2 name contains-ignore-case "budget" | 11.2 | 81.7 | 32.6 | 243.9 |
+| base | p2 name prefix "Weekly" | 2.6 | 3.7 | 4.5 | 6.9 |
+| base | p3 name prefix "R" | 7.9 | 25.4 | 139.8 | 454.9 |
+| base | f1p name fuzzy "managment" <= 1, pre-filter pieces ["mana", "gment"] | 20.3 | 159.7 | 38.7 | 318.5 |
+| base | f3t name fuzzy "zepelin" <= 1, pre-filter any of 5 trigrams | 91.0 | 404.3 | 91.5 | 404.7 |
+| top_frozen | t1 type = "task" | 10.1 | 45.4 | 497.8 | 2255.7 |
+| top_frozen | t2 type = "project" | 10.9 | 14.3 | 102.0 | 142.8 |
+| top_frozen | t3 type = "invoice" | 0.6 | 0.6 | 0.6 | 0.7 |
+| top_frozen | c1 name contains "Zeppelin" | 12.8 | 106.1 | 12.7 | 106.4 |
+| top_frozen | c4 name contains "e" | 11.4 | 164.6 | 1044.3 | 14946.4 |
+| top_frozen | i2 name contains-ignore-case "budget" | 19.1 | 113.0 | 56.1 | 339.2 |
+| top_frozen | p2 name prefix "Weekly" | 5.7 | 7.8 | 9.5 | 13.7 |
+| top_frozen | p3 name prefix "R" | 47.8 | 34.8 | 828.0 | 624.4 |
+| top_frozen | f1p name fuzzy "managment" <= 1, pre-filter pieces ["mana", "gment"] | 33.9 | 220.7 | 64.5 | 438.3 |
+| top_frozen | f3t name fuzzy "zepelin" <= 1, pre-filter any of 5 trigrams | 209.2 | 561.1 | 209.5 | 560.2 |
+
+- Geometric mean over all 25 queries: first page and all pages are 4.3× slower on `base`, 3.3× on `top_open`, 2.9× on `top_frozen`.
+- The worst cases are common terms read in full: every page reads and sorts every candidate again, so a full read is quadratic in pages. `contains "e"` (90% of names): all pages 0.37 → 11.9 s. A rare `contains` costs one scan of every `name` (~77 ms at 100k) on the first page, where the old probe stopped early.
+- Rare `Eq` and `Prefix` (`invoice`, `Zep`) are unchanged. Custom scans (`f1`, `f2`, `f3`) are unchanged.
+

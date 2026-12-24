@@ -113,7 +113,7 @@ store.add_middleware(|ctx: &WriteContext, _ops: &mut Vec<Op>| {
 
 ## REST API
 
-An optional HTTP wrapper, behind the `server` cargo feature, exposes a minimal subset of the store API (15 JSON endpoints), not one per store operation. Library-only operations that remain (`value`, `exists`, `pull`, …) are reached over HTTP by composing those endpoints; see the "Replaced endpoints" section of [`API.md`](API.md). The library has no web dependencies without the feature.
+An optional HTTP wrapper, behind the `server` cargo feature, exposes a minimal subset of the store API (17 JSON endpoints), not one per store operation. Library-only operations that remain (`value`, `exists`, `pull`, …) are reached over HTTP by composing those endpoints; see the "Replaced endpoints" section of [`API.md`](API.md). The library has no web dependencies without the feature.
 
 ```sh
 cargo run --release --features server --bin egdb-server -- notes.db --addr 127.0.0.1:7878

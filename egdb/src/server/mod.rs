@@ -1,5 +1,5 @@
 //! A thin HTTP wrapper over a minimal subset of the public API: JSON in,
-//! JSON out, 15 endpoints, no business logic. Behind the `server` cargo feature.
+//! JSON out, 17 endpoints, no business logic. Behind the `server` cargo feature.
 //!
 //! An embedder opens a [`Store`], registers any write middleware, then builds
 //! a router with [`router`] or serves it with [`serve`]. The store is not
@@ -26,13 +26,16 @@ use tokio::net::TcpListener;
 use crate::error::Result;
 use crate::store::Store;
 use crate::types::{BranchId, Direction, ParentRef, Seq, WriteBatch};
-use crate::{Change, Filter, FindOptions, Follow, LogFilter, LogKind, ProveOptions, WalkOptions};
+use crate::{
+    Change, Filter, FindOptions, Follow, HistoryCursor, LinkHistoryFilter, LogFilter, LogKind, ProveOptions,
+    ValueHistoryFilter, WalkOptions,
+};
 use dto::query::{
     node_predicate, FilterDto, FindDto, FindOptionsDto, FollowDto, ProveDto, ProveOptionsDto,
     WalkDto, WalkOptionsDto,
 };
 use dto::{
-    link_groups_to_dto, parse_branch, value_map_to_json, value_to_json, BranchInfoDto,
+    link_groups_to_dto, parse_branch, value_from_json, value_map_to_json, value_to_json, BranchInfoDto,
     DirectionDto, EventRefDto, LinkGroupDto, ParentRefDto, UndoOutcomeDto, WriteBatchDto,
     WriteResultDto,
 };
@@ -81,6 +84,8 @@ pub fn router_with(store: SharedStore, config: Config) -> Router {
         .route("/undo", post(undo))
         .route("/values", post(values))
         .route("/log", post(log))
+        .route("/value_history", post(value_history))
+        .route("/link_history", post(link_history))
         .route("/links", post(links))
         .route("/find", post(find))
         .route("/walk", post(walk))
@@ -277,6 +282,95 @@ async fn log(State(state): State<AppState>, ApiJson(body): ApiJson<LogReq>) -> A
         })
         .collect();
     Ok(Json(json!({ "events": events, "head": log.head, "reset": log.reset })))
+}
+
+// --- history: the two entry points ----------------------------------------
+
+/// `{entry, seq}`: where a page of history starts.
+#[derive(Clone, Copy, Deserialize, serde::Serialize)]
+struct CursorDto {
+    entry: usize,
+    seq: Seq,
+}
+
+fn cursor_json(c: Option<HistoryCursor>) -> serde_json::Value {
+    json!(c.map(|c| CursorDto { entry: c.entry, seq: c.seq }))
+}
+
+fn history_entries(entries: Vec<ParentRefDto>) -> std::result::Result<Vec<ParentRef>, ApiError> {
+    Ok(entries.into_iter().map(ParentRef::try_from).collect::<Result<_>>()?)
+}
+
+#[derive(Deserialize)]
+struct ValueHistoryReq {
+    entries: Vec<ParentRefDto>,
+    entities: Option<Vec<String>>,
+    keys: Option<Vec<String>>,
+    values: Option<Vec<serde_json::Value>>,
+    authors: Option<Vec<String>>,
+    #[serde(default)]
+    latest: bool,
+    limit: usize,
+    after: Option<CursorDto>,
+}
+
+async fn value_history(
+    State(state): State<AppState>,
+    ApiJson(body): ApiJson<ValueHistoryReq>,
+) -> ApiResult<serde_json::Value> {
+    let entries = history_entries(body.entries)?;
+    let filter = ValueHistoryFilter {
+        entities: body.entities,
+        keys: body.keys,
+        values: body.values.map(|vs| vs.into_iter().map(value_from_json).collect()),
+        authors: body.authors,
+        latest: body.latest,
+    };
+    let after = body.after.map(|c| HistoryCursor { entry: c.entry, seq: c.seq });
+    let limit = body.limit;
+    let page = on_store(&state, move |s| s.value_history(&entries, &filter, limit, after)).await?;
+    let events: Vec<serde_json::Value> = page
+        .events
+        .into_iter()
+        .map(|c| json!({ "kind": "value", "entity": c.entity, "key": c.key, "value": value_to_json(&c.value), "event": EventRefDto::from(c.event) }))
+        .collect();
+    Ok(Json(json!({ "events": events, "next": cursor_json(page.next) })))
+}
+
+#[derive(Deserialize)]
+struct LinkHistoryReq {
+    entries: Vec<ParentRefDto>,
+    sources: Option<Vec<String>>,
+    destinations: Option<Vec<String>>,
+    link_types: Option<Vec<String>>,
+    authors: Option<Vec<String>>,
+    #[serde(default)]
+    latest: bool,
+    limit: usize,
+    after: Option<CursorDto>,
+}
+
+async fn link_history(
+    State(state): State<AppState>,
+    ApiJson(body): ApiJson<LinkHistoryReq>,
+) -> ApiResult<serde_json::Value> {
+    let entries = history_entries(body.entries)?;
+    let filter = LinkHistoryFilter {
+        sources: body.sources,
+        destinations: body.destinations,
+        link_types: body.link_types,
+        authors: body.authors,
+        latest: body.latest,
+    };
+    let after = body.after.map(|c| HistoryCursor { entry: c.entry, seq: c.seq });
+    let limit = body.limit;
+    let page = on_store(&state, move |s| s.link_history(&entries, &filter, limit, after)).await?;
+    let events: Vec<serde_json::Value> = page
+        .events
+        .into_iter()
+        .map(|c| json!({ "kind": "link", "source": c.source, "destination": c.destination, "link_type": c.link_type, "sort": c.sort, "event": EventRefDto::from(c.event) }))
+        .collect();
+    Ok(Json(json!({ "events": events, "next": cursor_json(page.next) })))
 }
 
 // --- value and link reads -------------------------------------------------

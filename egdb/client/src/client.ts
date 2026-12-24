@@ -10,6 +10,11 @@ import type {
   Filter,
   FindOptions,
   FindPage,
+  History,
+  LinkChange,
+  LinkHistoryQuery,
+  ValueChange,
+  ValueHistoryQuery,
   LinkGroup,
   LinkPair,
   Log,
@@ -109,6 +114,16 @@ export class EgdbClient {
    */
   log(branch: BranchId, filter: LogFilter = {}): Promise<Log> {
     return this.call('POST', '/log', { branch, ...filter })
+  }
+
+  /** Value history, the first of the two entry points: the value events of each entry, a page at a time. */
+  valueHistory(query: ValueHistoryQuery): Promise<History<ValueChange>> {
+    return this.call('POST', '/value_history', query)
+  }
+
+  /** Link history, the second entry point: the link events of each entry, a page at a time. */
+  linkHistory(query: LinkHistoryQuery): Promise<History<LinkChange>> {
+    return this.call('POST', '/link_history', query)
   }
 
   links(

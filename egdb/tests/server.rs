@@ -892,3 +892,32 @@ async fn log_after_waits_for_a_write() {
     let reset = post_ok(&s.base, "/log", json!({ "branch": b, "after": head + 1000 })).await;
     assert_eq!(reset["reset"], true);
 }
+
+#[tokio::test]
+async fn value_and_link_history() {
+    let s = plain().await;
+    let b = make_branch(&s.base).await;
+    post_ok(&s.base, "/write", json!({ "branch": b, "author": "u", "ops": [
+        { "set": { "entity": "n", "key": "k", "value": 1 } },
+        { "link": { "source": "n", "destination": "m", "link_type": "t" } },
+    ]}))
+    .await;
+    post_ok(&s.base, "/write", json!({ "branch": b, "author": "u", "ops": [
+        { "set": { "entity": "n", "key": "k", "value": 2 } },
+    ]}))
+    .await;
+    let entries = json!([{ "branch": b, "range": { "start": 1, "end": null } }]);
+    let page = post_ok(&s.base, "/value_history", json!({ "entries": entries, "limit": 1 })).await;
+    assert_eq!(page["events"][0]["value"], 1);
+    assert_eq!(page["next"], json!({ "entry": 0, "seq": 1 }));
+    let page = post_ok(&s.base, "/value_history", json!({ "entries": entries, "limit": 5, "after": page["next"] })).await;
+    assert_eq!(page["events"][0]["value"], 2);
+    assert_eq!(page["next"], Value::Null);
+    let latest = post_ok(&s.base, "/value_history", json!({ "entries": entries, "limit": 5, "latest": true, "values": [2] })).await;
+    assert_eq!(latest["events"].as_array().unwrap().len(), 1);
+    let links = post_ok(&s.base, "/link_history", json!({ "entries": entries, "limit": 5, "destinations": ["m"] })).await;
+    assert_eq!(links["events"][0]["source"], "n");
+    assert_eq!(links["events"][0]["event"]["seq"], 2);
+    let bad = post(&s.base, "/value_history", json!({ "entries": [], "limit": 5 })).await;
+    assert_eq!(bad.status(), 400);
+}

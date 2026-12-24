@@ -157,19 +157,23 @@ The rules:
 - History tables have the same lookups as the current tables, with the sequence ID added.
   - Why: a read of an old range must be as direct as a read of the head.
 
-## 10. One read path
+## 10. Two entry points: value history and link history
 
 ```mermaid
 flowchart LR
-    A[1. Flatten the view] --> B[2. Load events per layer]
+    A[1. Flatten the view into entries] --> B[2. value history / link history]
     B --> C[3. Roll up]
-    B -. open range .-> CT[(current)]
-    B -. bounded range .-> CH[(current + history)]
+    B -. latest, open range .-> CT[(current)]
+    B -. otherwise .-> CH[(current + history)]
 ```
 
-- Every read can roll up old events. Most reads point at the current table only, so they roll up few events.
-- A read that is not at the head of a branch (a frozen range) also loads history. It uses the same roll-up.
-- Why: one logic for all reads. There is no special case for frozen ranges. The source of the events is the only difference.
+- **Every read of events goes through two functions: value history and link history** (`history.rs`). Each takes a list of entries (a branch and a range of its sequence IDs), filters (entities or link ends, keys or link types, values, authors) and a `latest` flag, and gives the events of each entry in turn.
+- Everything else is written on top: `values`, `links`, `exists`, `find`, `walk`, `prove` and the log turn a branch into its entries (the flattened view, one entry per interval), read history, and roll up. Only writes, undo and branch bookkeeping use SQL directly.
+- Why: one place knows the tables and indexes. A new read is a composition, not a new query.
+- **`latest`** keeps only the newest event per target in each entry's range. On an open range that is the current table alone; a bounded (frozen) range adds the history rows still newest at its end. Why: most reads only need the winner of each layer, and the current table is small.
+- Without `latest`, an entry gives every event in its range: the log and the change feed.
+- The history functions choose the index from the filters given (entities or link ends first, then keys). The tests check the query plans.
+- The same two functions are public (`Store::value_history`, `Store::link_history`) and HTTP endpoints, with a page cursor `{entry, seq}`.
 - The flat view of each branch is kept in memory until a parent list changes.
 
 ## 11. Batch reads
@@ -207,12 +211,12 @@ The walk reads `root, a, a1, a2, b, c`, one node at a time.
 
 - **Find gives a flat list of entities that match a filter on their values.** Why: lists ("all open tasks", "titles with this word") do not follow links.
 - **The answer is defined by the roll-up.** The result is what the filter gives on the final values of every entity in the view. Indexes only find candidates; each candidate is rolled up and checked again. Why: an index row can be an overridden or cleared value. Only the roll-up knows the winner.
-- **Exact matches are the fast path.** An `Eq` filter is one index seek for each layer. Why: "type is X" and "id field is Y" are the most common queries.
+- **Candidates come from history.** Each indexed term (`Eq`, `In`, ranges, `Prefix`, `Contains`, `NotNull`, `HasLink`) is one value or link history read with `latest`; `And` intersects, `Or` unites. A filter with no indexed term reads the entity dictionary. Why: find needs no SQL of its own.
 - **Typed comparisons.** Numbers compare with numbers, text with text. Why: `"10" > 9` has no useful meaning.
 - **Keyset pages, sorted by id.** The cursor is the last id returned. Why: no state between pages, like the walk. A page has a bounded cost.
-- **Optional order by a value.** The cursor is then the last value and id. The value index already holds the rows in value order, so a large result is a merge of index ranges, not a sort. Why: "top tasks by score" is a common list.
+- **Optional order by a value.** The cursor is then the last value and id. Candidates are rolled up and sorted in memory.
 - **No new indexes.** Find uses the value indexes that already exist (two gained a column, schema V2 and V3, so checks read the index alone). Why: a full text index costs build time, space and work on each write, and the scan is fast enough at this size (BENCHMARKS.md).
-- **Plan choices use estimates; results never do.** Why: a wrong estimate must only cost time.
+- **No planner.** Candidates are all read, sorted in memory and checked in chunks after the cursor, on every page. Why: simple and correct. The cost grows with the number of candidates, not the page (BENCHMARKS.md, "History entry points").
 
 ## 12b. Prove
 
@@ -242,7 +246,7 @@ The walk reads `root, a, a1, a2, b, c`, one node at a time.
 
 ## 14a. HTTP API
 
-- An optional HTTP API wraps the store. It is a minimal subset of the store API (15 JSON endpoints), not one per store operation, with no logic of its own. Operations without an endpoint that remain as library helpers (`value`, `exists`, `pull`, …) are composed from the endpoints that remain (see `API.md`). `value_events`, `children` and `parents` were also removed from the library.
+- An optional HTTP API wraps the store. It is a minimal subset of the store API (17 JSON endpoints, including the two history entry points), not one per store operation, with no logic of its own. Operations without an endpoint that remain as library helpers (`value`, `exists`, `pull`, …) are composed from the endpoints that remain (see `API.md`). `value_events`, `children` and `parents` were also removed from the library.
 - Why a separate cargo feature: the library gains no web dependencies when it is not used. The store itself still needs no server.
 - Why thin: the HTTP layer only maps JSON to store calls, so the store stays the one place with the rules.
 - The embedder registers write middleware on the store before it serves it, so the HTTP writes go through the same hook.

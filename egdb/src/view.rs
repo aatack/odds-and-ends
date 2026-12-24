@@ -2,7 +2,7 @@
 //!
 //! Every read starts here. Step 1 flattens the branch's parent graph into one
 //! ordered list with one entry per branch ([`dedupe`]). Step 2 loads the
-//! events of each entry from its event source. Step 3 rolls them up with
+//! events of each entry from value or link history (`history.rs`). Step 3 rolls them up with
 //! [`roll_up`]. Later entries win; within an entry, the higher sequence ID
 //! wins. The branch's own uncovered events are on top.
 //!
@@ -103,7 +103,7 @@ impl<T> Cand<T> {
 }
 
 /// Step 3: the one roll-up for every read. Keep the newest event per key,
-/// by [`Order`]. The events can come from any event source.
+/// by [`Order`].
 pub(crate) fn roll_up<K: Eq + Hash, T>(
     events: impl IntoIterator<Item = (K, Cand<T>)>,
 ) -> HashMap<K, Cand<T>> {
@@ -114,27 +114,6 @@ pub(crate) fn roll_up<K: Eq + Hash, T>(
     best.into_iter()
         .filter_map(|(k, c)| c.map(|c| (k, c)))
         .collect()
-}
-
-/// Where a layer's interval loads its events from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum EventSource {
-    /// An open interval: the current table holds the newest event of each
-    /// target, and that event is inside the interval if any event is.
-    Current,
-    /// A bounded (frozen or "as of") interval: current UNION ALL history,
-    /// filtered to the interval.
-    CurrentAndHistory,
-}
-
-impl EventSource {
-    pub fn of(interval: (Seq, Seq)) -> Self {
-        if interval.1 == OPEN {
-            Self::Current
-        } else {
-            Self::CurrentAndHistory
-        }
-    }
 }
 
 pub(crate) fn branch_uuid(bytes: &[u8]) -> Result<BranchId> {

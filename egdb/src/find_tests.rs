@@ -417,9 +417,7 @@ fn contains_function_agrees_with_instr_lower_on_non_ascii_text() {
 
 #[test]
 fn contains_ignore_case_folds_ascii_only_on_every_path() {
-    // Current values, a frozen fork that reads them from history, and both
-    // SQL forms (`NO_CONTAINS_FN`); probe and sorted plans.
-    use crate::find::knobs::{NO_CONTAINS_FN, PROBE};
+    // Current values, and a frozen fork that reads them from history.
     let (mut s, b) = store();
     let mut ops = Vec::new();
     for (i, n) in FOLD_NAMES.iter().enumerate() {
@@ -442,16 +440,7 @@ fn contains_ignore_case_folds_ascii_only_on_every_path() {
             .map(|(i, _)| format!("x{i:02}"))
             .collect();
         let f = Filter::ContainsIgnoreCase(k("name"), k(n));
-        for fn_knob in [0, 1] {
-            for probe in [1, 2] {
-                NO_CONTAINS_FN.store(fn_knob, Ordering::Relaxed);
-                PROBE.store(probe, Ordering::Relaxed);
-                let got = ids(&s, fork, &f);
-                PROBE.store(0, Ordering::Relaxed);
-                NO_CONTAINS_FN.store(0, Ordering::Relaxed);
-                assert_eq!(got, want, "fork {n:?} fn_knob {fn_knob} probe {probe}");
-            }
-        }
+        assert_eq!(ids(&s, fork, &f), want, "fork {n:?}");
         assert!(
             ids(&s, b, &f).is_empty() || fold_reference("renamed", n),
             "{n:?}"
@@ -503,10 +492,9 @@ fn all_pages(
 }
 
 #[test]
-fn sparse_overfetch_pages_are_the_same_as_one_chunk_pages() {
+fn pages_are_complete_when_most_candidates_are_overridden() {
     // A stack where most candidates of the parent layer are overridden by
     // the child (rejected after the roll-up), so pages need several chunks.
-    use crate::find::knobs::{NO_OVERFETCH, PROBE};
     let (mut s, base) = store();
     let mut ops = Vec::new();
     for i in 0..3000u32 {
@@ -543,36 +531,21 @@ fn sparse_overfetch_pages_are_the_same_as_one_chunk_pages() {
                 (50, 70),
                 (1000, 3),
             ] {
-                for knob in [0, 1] {
-                    PROBE.store(2, Ordering::Relaxed);
-                    NO_OVERFETCH.store(knob, Ordering::Relaxed);
-                    let mut got = all_pages(&s, top, &f, limit, scan_limit, &order);
-                    NO_OVERFETCH.store(0, Ordering::Relaxed);
-                    PROBE.store(0, Ordering::Relaxed);
-                    let n = got.len();
-                    got.sort();
-                    got.dedup();
-                    assert_eq!(
-                        got.len(),
-                        n,
-                        "duplicates: {f:?} {order:?} {limit} {scan_limit} {knob}"
-                    );
-                    assert_eq!(
-                        got, want,
-                        "{f:?} {order:?} limit {limit} scan {scan_limit} knob {knob}"
-                    );
-                }
+                let mut got = all_pages(&s, top, &f, limit, scan_limit, &order);
+                let n = got.len();
+                got.sort();
+                got.dedup();
+                assert_eq!(got.len(), n, "duplicates: {f:?} {order:?} {limit} {scan_limit}");
+                assert_eq!(got, want, "{f:?} {order:?} limit {limit} scan {scan_limit}");
             }
         }
     }
 }
 
 #[test]
-fn lone_eq_gives_the_same_pages_at_every_dense_cap() {
+fn lone_eq_pages_across_a_stack_with_retypes() {
     // About 8% `doc` on a 3-branch stack with history (frozen fork, open
-    // pull) and retypes in every layer, so the count falls between the
-    // general cap and the `Eq` cap for small and large pages.
-    use crate::find::knobs::{EQ_CAP, PROBE};
+    // pull) and retypes in every layer.
     let (mut s, base) = store();
     let id = |i: u32| format!("{:08x}", i.wrapping_mul(2_654_435_761));
     let ty = |i: u32| match i % 25 {
@@ -625,18 +598,12 @@ fn lone_eq_gives_the_same_pages_at_every_dense_cap() {
         assert!(want.len() > 100, "{}", want.len());
         for order in [FindOrder::EntityId, FindOrder::Insertion] {
             for limit in [1, 5, 50, 1000] {
-                for (cap, probe) in [(0, 0), (1, 0), (50, 0), (0, 1), (0, 2)] {
-                    EQ_CAP.store(cap, Ordering::Relaxed);
-                    PROBE.store(probe, Ordering::Relaxed);
-                    let mut got = all_pages(&s, b, &f, limit, usize::MAX, &order);
-                    EQ_CAP.store(0, Ordering::Relaxed);
-                    PROBE.store(0, Ordering::Relaxed);
-                    let n = got.len();
-                    got.sort();
-                    got.dedup();
-                    assert_eq!(got.len(), n, "duplicates {order:?} {limit} {cap} {probe}");
-                    assert_eq!(got, want, "{order:?} limit {limit} cap {cap} probe {probe}");
-                }
+                let mut got = all_pages(&s, b, &f, limit, usize::MAX, &order);
+                let n = got.len();
+                got.sort();
+                got.dedup();
+                assert_eq!(got.len(), n, "duplicates {order:?} {limit}");
+                assert_eq!(got, want, "{order:?} limit {limit}");
             }
         }
     }
@@ -705,9 +672,8 @@ fn has_link_matches_live_links_in_either_direction() {
     assert!(ids(&s, b, &Filter::has_link("owns", Direction::Outbound)).is_empty());
     w(&mut s, b, vec![Op::set("x", TYPE_KEY, "topic")]);
     assert_eq!(ids(&s, b, &out), ["a", "c", "d"]);
-    // Every plan gives the same rows.
-    for probe in 0..3 {
-        crate::find::knobs::PROBE.store(probe, Ordering::Relaxed);
+    // Every order pages to the same rows.
+    {
         for order in [
             FindOrder::EntityId,
             FindOrder::Insertion,
@@ -741,7 +707,6 @@ fn has_link_matches_live_links_in_either_direction() {
             assert_eq!(got, ["a", "c", "d"]);
         }
     }
-    crate::find::knobs::PROBE.store(0, Ordering::Relaxed);
 }
 
 #[test]
@@ -774,14 +739,10 @@ fn has_link_reads_a_child_branch_and_its_frozen_parent() {
     );
     w(&mut s, child, vec![unlink("c", "u", "assignees")]);
     let f = Filter::has_link("assignees", Direction::Outbound);
-    for probe in 0..3 {
-        crate::find::knobs::PROBE.store(probe, Ordering::Relaxed);
-        assert_eq!(ids(&s, main, &f), ["b", "c"], "probe {probe}");
-        assert_eq!(ids(&s, child, &f), ["a"], "probe {probe}");
-        let inb = Filter::has_link("assignees", Direction::Inbound);
-        assert_eq!(ids(&s, child, &inb), ["u"], "probe {probe}");
-    }
-    crate::find::knobs::PROBE.store(0, Ordering::Relaxed);
+    assert_eq!(ids(&s, main, &f), ["b", "c"]);
+    assert_eq!(ids(&s, child, &f), ["a"]);
+    let inb = Filter::has_link("assignees", Direction::Inbound);
+    assert_eq!(ids(&s, child, &inb), ["u"]);
 }
 
 #[test]

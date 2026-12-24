@@ -13,6 +13,7 @@
 mod codec;
 mod error;
 mod find;
+mod history;
 mod log;
 mod middleware;
 mod prove;
@@ -28,10 +29,8 @@ mod walk;
 mod write;
 
 pub use error::{Error, Result};
-/// Planner switches for benchmarks and tests. Not part of the API.
-#[doc(hidden)]
-pub use find::knobs as find_knobs;
 pub use find::{Filter, Find, FindOptions, FindOrder, FindRow, Predicate};
+pub use history::{History, HistoryCursor, LinkHistoryFilter, ValueHistoryFilter};
 pub use log::{Change, LinkChange, Log, LogFilter, LogKind, ValueChange};
 pub use middleware::{WriteContext, WriteMiddleware};
 pub use prove::{Proof, Prove, ProveOptions, ProveOutcome, ProveStats};

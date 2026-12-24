@@ -90,6 +90,42 @@ export interface Log {
   reset: boolean
 }
 
+/** Where a page of history starts: after `seq` of the entry at `entry`. */
+export interface HistoryCursor {
+  entry: number
+  seq: number
+}
+
+/** Shared by both history reads: the entries (branches and ranges, read in order) and the page. */
+export interface HistoryPage {
+  entries: ParentRef[]
+  /** At least 1. */
+  limit: number
+  after?: HistoryCursor | null
+  /** Only the newest event per (entity, key), or per link, in each entry's range. */
+  latest?: boolean
+  authors?: string[]
+}
+
+export interface ValueHistoryQuery extends HistoryPage {
+  entities?: EntityId[]
+  keys?: string[]
+  /** Exact matches. */
+  values?: Value[]
+}
+
+export interface LinkHistoryQuery extends HistoryPage {
+  sources?: EntityId[]
+  destinations?: EntityId[]
+  link_types?: string[]
+}
+
+/** A page of history, in entry order then by seq; `next` is null when nothing is left. */
+export interface History<T> {
+  events: T[]
+  next: HistoryCursor | null
+}
+
 export interface Link {
   source: EntityId
   destination: EntityId

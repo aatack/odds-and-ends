@@ -6,7 +6,7 @@
 //! ```text
 //! cargo run --release --example bench_search -- build N DIR
 //! cargo run --release --example bench_search -- run FILE [--branches base,top_open,top_frozen] \
-//!     [--queries t1,c2,...] [--repeats 7] [--full-repeats 3] [--limit 1000] [--cold] [--knob probe=1]...
+//!     [--queries t1,c2,...] [--repeats 7] [--full-repeats 3] [--limit 1000] [--cold]
 //! ```
 //!
 //! Data (`build`, file `DIR/search-N.db`, hashed 16-hex entity IDs, batches
@@ -552,23 +552,6 @@ fn run(path: &str, args: &[String]) {
         .map(str::to_owned)
         .collect();
     let only: Option<Vec<String>> = value("--queries").map(|q| q.split(',').map(str::to_owned).collect());
-    // `--knob name=value`, repeatable: planner switches (`egdb::find_knobs`).
-    for (i, a) in args.iter().enumerate() {
-        if a == "--knob" {
-            let (k, v) = args[i + 1].split_once('=').expect("name=value");
-            let knob = match k {
-                "probe" => &egdb::find_knobs::PROBE,
-                "no_intersect" => &egdb::find_knobs::NO_INTERSECT,
-                "dense" => &egdb::find_knobs::DENSE,
-                "exact_count" => &egdb::find_knobs::EXACT_COUNT,
-                "no_contains_fn" => &egdb::find_knobs::NO_CONTAINS_FN,
-                "no_overfetch" => &egdb::find_knobs::NO_OVERFETCH,
-                "eq_cap" => &egdb::find_knobs::EQ_CAP,
-                _ => panic!("unknown knob {k}"),
-            };
-            knob.store(v.parse().unwrap(), std::sync::atomic::Ordering::Relaxed);
-        }
-    }
     let mut store = open(path);
     println!("file {path} ({:.1} MB), {}", file_mb(Path::new(path)), if cold { "cold" } else { "warm" });
     println!();

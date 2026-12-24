@@ -890,20 +890,6 @@ fn reads_of_own_and_open_ranges_do_not_use_history() {
 
 // --- Flattened views (MRO) and the shared roll-up --------------------------
 
-fn plan(f: &Fixture, sql: &str) -> String {
-    let mut stmt = f
-        .store
-        .conn
-        .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
-        .unwrap();
-    let rows = stmt
-        .query_map(rusqlite::params![1, 1, "k", 1, 2], |r| {
-            r.get::<_, String>(3)
-        })
-        .unwrap();
-    rows.map(|r| r.unwrap()).collect::<Vec<_>>().join(" | ")
-}
-
 fn snapshot(f: &Fixture, b: BranchId) -> impl PartialEq + std::fmt::Debug {
     (
         f.values(b, "n"),
@@ -1056,47 +1042,44 @@ fn a_cached_view_sees_parent_changes_from_another_connection() {
 }
 
 #[test]
-fn roll_up_queries_use_indexes() {
-    use crate::read::{links_sql, with_source, VALUES_SQL};
-    use crate::view::EventSource;
+fn history_queries_use_indexes() {
+    use crate::history::{link_sql, value_sql, Entry, LinkQuery, ValueQuery};
     let f = Fixture::new();
-    let head = plan(
-        &f,
-        &with_source(VALUES_SQL, EventSource::Current, "value_history_target"),
-    );
+    let explain = |(sql, params): (String, crate::history::Sql)| -> String {
+        let mut stmt = f.store.conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+        let rows = stmt
+            .query_map(rusqlite::params_from_iter(params.params.iter()), |r| r.get::<_, String>(3))
+            .unwrap();
+        rows.map(|r| r.unwrap()).collect::<Vec<_>>().join(" | ")
+    };
+    let open = Entry { layer: 0, bid: 1, id: f.main, lo: 1, hi: crate::view::OPEN };
+    let frozen = Entry { hi: 5, ..open.clone() };
+    // The newest values of a head: the current table alone, on its key.
+    let q = ValueQuery { entities: Some(vec![1]), latest: true, ..Default::default() };
+    let head = explain(value_sql(&open, &q, None, None));
     assert!(!head.contains("history"), "{head}");
     assert!(head.contains("PRIMARY KEY (bid=? AND eid=?"), "{head}");
-    let frozen = plan(
-        &f,
-        &with_source(
-            VALUES_SQL,
-            EventSource::CurrentAndHistory,
-            "value_history_target",
-        ),
-    );
-    assert!(
-        frozen.contains("value_history_target (bid=? AND eid=?"),
-        "{frozen}"
-    );
-    for (direction, current, history) in [
+    let past = explain(value_sql(&frozen, &q, None, None));
+    assert!(past.contains("value_history_target (bid=? AND eid=?"), "{past}");
+    let q = ValueQuery { keys: Some(vec!["k".into()]), value: None, latest: true, ..Default::default() };
+    let by_key = explain(value_sql(&frozen, &q, None, None));
+    assert!(by_key.contains("value_current_value (bid=? AND key=?"), "{by_key}");
+    assert!(by_key.contains("value_history_value (bid=? AND key=?"), "{by_key}");
+    for (q, current, history) in [
         (
-            Direction::Outbound,
+            LinkQuery { sources: Some(vec![1]), link_types: Some(vec!["t".into()]), latest: true, ..Default::default() },
             "PRIMARY KEY (bid=? AND source=? AND link_type=?)",
             "link_history_target (bid=? AND source=? AND link_type=?)",
         ),
         (
-            Direction::Inbound,
+            LinkQuery { destinations: Some(vec![1]), link_types: Some(vec!["t".into()]), latest: true, ..Default::default() },
             "link_current_in (bid=? AND destination=? AND link_type=?)",
             "link_history_in (bid=? AND destination=? AND link_type=?",
         ),
     ] {
-        let (sql, index) = links_sql(direction);
-        let frozen = plan(
-            &f,
-            &with_source(&sql, EventSource::CurrentAndHistory, index),
-        );
-        assert!(frozen.contains(current), "{frozen}");
-        assert!(frozen.contains(history), "{frozen}");
+        let plan = explain(link_sql(&frozen, &q, None, None));
+        assert!(plan.contains(current), "{plan}");
+        assert!(plan.contains(history), "{plan}");
     }
 }
 
@@ -2205,4 +2188,47 @@ fn walk_include_ancestors_pages_and_walks_backward_like_one_long_walk() {
     let mut expected = rows_matched(&long);
     expected.reverse();
     assert_eq!(rows_matched(&back), expected);
+}
+
+#[test]
+fn value_and_link_history_page_through_entries() {
+    use crate::{LinkHistoryFilter, ValueHistoryFilter};
+    let mut f = Fixture::new();
+    let main = f.main;
+    f.write(main, "ann", vec![Op::set("a", "k", 1), Op::set("b", "k", 2), Op::link("a", "b", "t", SortOrder::Timestamp)]);
+    f.write(main, "bob", vec![Op::set("a", "k", 3), Op::set("a", "j", "x")]);
+    f.write(main, "ann", vec![Op::link("a", "b", "t", SortOrder::Removed)]);
+    let all = [ParentRef::new(main, SeqRange::ALL)];
+    let past = [ParentRef::new(main, SeqRange::up_to(3))];
+    let vals = |entries: &[ParentRef], filter: ValueHistoryFilter, limit| {
+        let mut out = Vec::new();
+        let mut after = None;
+        loop {
+            let page = f.store.value_history(entries, &filter, limit, after).unwrap();
+            out.extend(page.events.into_iter().map(|c| (c.entity, c.key, c.value, c.event.seq)));
+            after = page.next;
+            if after.is_none() {
+                return out;
+            }
+        }
+    };
+    let every = vals(&all, ValueHistoryFilter::default(), 2);
+    assert_eq!(every.iter().map(|e| e.3).collect::<Vec<_>>(), [1, 2, 4, 5]);
+    // Newest per (entity, key) at each range.
+    let latest = ValueHistoryFilter { entities: Some(vec!["a".into()]), keys: Some(vec!["k".into()]), latest: true, ..Default::default() };
+    assert_eq!(vals(&all, latest.clone(), 10), [("a".into(), "k".into(), Value::from(3), 4)]);
+    assert_eq!(vals(&past, latest.clone(), 10), [("a".into(), "k".into(), Value::from(1), 1)]);
+    // Two entries: each is read in turn.
+    assert_eq!(vals(&[past[0], all[0]], latest, 1).iter().map(|e| e.3).collect::<Vec<_>>(), [1, 4]);
+    let by = ValueHistoryFilter { authors: Some(vec!["bob".into()]), values: Some(vec![Value::from("x")]), ..Default::default() };
+    assert_eq!(vals(&all, by, 10), [("a".into(), "j".into(), Value::from("x"), 5)]);
+    let links = |filter: LinkHistoryFilter| {
+        f.store.link_history(&all, &filter, 10, None).unwrap().events.into_iter().map(|c| (c.source, c.destination, c.sort.is_some(), c.event.seq)).collect::<Vec<_>>()
+    };
+    let into_b = LinkHistoryFilter { destinations: Some(vec!["b".into()]), ..Default::default() };
+    assert_eq!(links(into_b.clone()), [("a".into(), "b".into(), true, 3), ("a".into(), "b".into(), false, 6)]);
+    assert_eq!(links(LinkHistoryFilter { latest: true, ..into_b }), [("a".into(), "b".into(), false, 6)]);
+    assert!(links(LinkHistoryFilter { sources: Some(vec!["nobody".into()]), ..Default::default() }).is_empty());
+    assert!(f.store.value_history(&[], &ValueHistoryFilter::default(), 1, None).is_err());
+    assert!(f.store.value_history(&all, &ValueHistoryFilter::default(), 0, None).is_err());
 }

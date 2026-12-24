@@ -1,7 +1,7 @@
 # egdb HTTP API
 
 A thin REST wrapper over the `egdb` store. JSON goes in and JSON comes out.
-The HTTP surface is a minimal subset of the store API: 15 endpoints. Many store
+The HTTP surface is a minimal subset of the store API: 17 endpoints. Many store
 operations have no endpoint of their own and are reached by composing these (see
 [Replaced endpoints](#replaced-endpoints)). The API is behind the `server` cargo
 feature, so the library has no web dependencies by default.
@@ -209,6 +209,33 @@ head: it came from another store, so a client must read what it holds again.
     { "kind": "link", "source": "a", "destination": "b", "link_type": "child", "sort": null, "event": { "branch": "...", "seq": 4, "timestamp": 1700000000001, "author": "u" } }
   ],
   "head": 4, "reset": false }
+```
+
+### POST /value_history and /link_history
+
+The two entry points that every other read is built on. Each reads the events
+of a list of entries, `{branch, range: {start, end}}` (the shape of a parent
+entry; `end: null` is open, and a branch may appear more than once), in entry
+order and then by seq, a page at a time.
+
+`/value_history` request:
+`{entries, entities?, keys?, values?, authors?, latest?, limit, after?}`.
+`/link_history` request:
+`{entries, sources?, destinations?, link_types?, authors?, latest?, limit, after?}`.
+Each filter left out keeps everything; `values` are exact matches. With
+`latest: true`, each entry gives only the newest event per `(entity, key)` (or
+per link) in its range: on an open range, that is the current row.
+
+Response: `{events, next}`. The events have the shapes of the log's. `next`
+(`{entry, seq}`, or `null` when nothing is left) goes back as `after` for the
+next page; a full page may be followed by an empty one. `limit` must be at
+least 1 and `entries` not empty (else 400).
+
+```json
+{ "events": [
+    { "kind": "value", "entity": "a", "key": "title", "value": "alpha", "event": { "branch": "...", "seq": 3, "timestamp": 1700000000000, "author": "u" } }
+  ],
+  "next": { "entry": 0, "seq": 3 } }
 ```
 
 ### POST /links

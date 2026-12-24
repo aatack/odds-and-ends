@@ -171,6 +171,21 @@ describe.skipIf(!haveServer)('against egdb-server', () => {
     expect(after.head).toBe(log.head)
   })
 
+  it('pages value and link history, the two entry points', async () => {
+    await server.client.write({ branch, author: 'historian', ops: [op.set('hist', 'n', 1), op.link('hist', 'hist2', 'ref')] })
+    await server.client.write({ branch, author: 'historian', ops: [op.set('hist', 'n', 2)] })
+    const entries = [{ branch, range: { start: 1, end: null } }]
+    const first = await server.client.valueHistory({ entries, entities: ['hist'], limit: 1 })
+    expect(first.events.map((e) => e.value)).toEqual([1])
+    const rest = await server.client.valueHistory({ entries, entities: ['hist'], limit: 5, after: first.next })
+    expect(rest.events.map((e) => e.value)).toEqual([2])
+    expect(rest.next).toBeNull()
+    const latest = await server.client.valueHistory({ entries, entities: ['hist'], latest: true, limit: 5 })
+    expect(latest.events.map((e) => e.value)).toEqual([2])
+    const links = await server.client.linkHistory({ entries, sources: ['hist'], limit: 5 })
+    expect(links.events.map((e) => [e.destination, e.link_type])).toEqual([['hist2', 'ref']])
+  })
+
   it('follows the feed: writes from elsewhere land on what is loaded, with no reads', async () => {
     await server.client.write({ branch, author: 'test', ops: [op.set('followed', 'text', 'before'), op.set('kid', 'type', 'task'), op.set('kid2', 'type', 'task'), op.link('followed', 'kid', 'child')] })
     const egdb = new Egdb({ client: server.client, branch, author: 'test' })
