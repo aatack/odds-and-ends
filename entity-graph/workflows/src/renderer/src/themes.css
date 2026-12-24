@@ -434,5 +434,96 @@ html[data-theme='demo'] .avatar { background: var(--color-gray-100); }
 }
 @keyframes demo-pulse { from { opacity: 1; } to { opacity: 0.35; } }
 
+/* ---- Blueprint: a drafting board. Dark is a cyanotype (white linework on blueprint blue), light a whiteprint (navy
+ * ink on drafting vellum). A faint grid under the whole sheet, a ruled frame inside the window's edge, thin 1px lines,
+ * square corners, and lettering's capitals for headings. Text sits on solid panels, never on the grid alone. ---- */
+html[data-theme='blueprint'] {
+  --font-sans: 'Geist Variable', 'Helvetica Neue', Arial, sans-serif;
+  --line: var(--color-gray-200);
+  --bp-label: 'Fira Code Variable', ui-monospace, monospace;
+}
+html[data-theme='blueprint'][data-mode='dark'] {
+  --color-white: #11426f;
+  --color-gray-25: #0a3058;
+  --color-gray-50: #0e3a66;
+  --color-gray-100: #18507f;
+  --color-gray-200: #2b6597;
+  --color-gray-300: #4b80b0;
+  --color-gray-400: #7aa2c8;
+  --color-gray-500: #a5c2dd;
+  --color-gray-600: #c3d7ea;
+  --color-gray-700: #dae7f3;
+  --color-gray-800: #ecf3fa;
+  --color-gray-900: #f7fbff;
+  --color-gray-950: #ffffff;
+  --color-brand-50: #15507f;
+  --color-brand-500: #a4dcff;
+  --color-brand-600: #8fd3ff;
+  --color-brand-700: #c4eaff;
+  --accent-ink: #0b2f55;
+  --bp-grid-minor: rgb(255 255 255 / 0.045);
+  --bp-grid-major: rgb(255 255 255 / 0.09);
+  --bp-rule: rgb(220 236 255 / 0.55);
+}
+html[data-theme='blueprint'][data-mode='light'] {
+  color-scheme: light;
+  --color-white: #fbfcfa;
+  --color-gray-25: #f7f8f4;
+  --color-gray-50: #f1f3ee;
+  --color-gray-100: #e4eaee;
+  --color-gray-200: #ccd8e3;
+  --color-gray-300: #a5b8cb;
+  --color-gray-400: #7690aa;
+  --color-gray-500: #4f6780;
+  --color-gray-600: #3a4f67;
+  --color-gray-700: #263a52;
+  --color-gray-800: #172a41;
+  --color-gray-900: #0d1d32;
+  --color-gray-950: #06111f;
+  --color-brand-50: #e2eaf5;
+  --color-brand-500: #2e64aa;
+  --color-brand-600: #1f4f8f;
+  --color-brand-700: #173d70;
+  --bp-grid-minor: rgb(46 100 170 / 0.06);
+  --bp-grid-major: rgb(46 100 170 / 0.12);
+  --bp-rule: rgb(31 79 143 / 0.55);
+}
+/* The sheet: a 20px grid with a heavier line every 100px, under all three columns, which let it through. */
+html[data-theme='blueprint'] .app {
+  background-color: var(--color-gray-50);
+  background-image:
+    linear-gradient(var(--bp-grid-major) 1px, transparent 1px),
+    linear-gradient(90deg, var(--bp-grid-major) 1px, transparent 1px),
+    linear-gradient(var(--bp-grid-minor) 1px, transparent 1px),
+    linear-gradient(90deg, var(--bp-grid-minor) 1px, transparent 1px);
+  background-size: 100px 100px, 100px 100px, 20px 20px, 20px 20px;
+  /* The drawing's border: a ruled frame 5px in from the window's edge. */
+  box-shadow: inset 0 0 0 5px var(--color-gray-50), inset 0 0 0 6px var(--bp-rule);
+}
+html[data-theme='blueprint'] .app.mobile { box-shadow: none; }
+html[data-theme='blueprint'] .main { background: transparent; }
+html[data-theme='blueprint'] .side-nav, html[data-theme='blueprint'] .side-pane { border-color: var(--bp-rule); }
+/* Headings lettered as on a drawing: small capitals, spaced, in the mono. The header ruled off like a title block. */
+html[data-theme='blueprint'] .view-header { border-bottom: 3px double var(--bp-rule); }
+html[data-theme='blueprint'] .view-title { font-family: var(--bp-label); font-size: 13px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.08em; }
+html[data-theme='blueprint'] :is(.list h3, .side-heading, .list-section-head) { font-family: var(--bp-label); font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.08em; }
+/* Square corners and fine outlines in place of fills and shadows. */
+html[data-theme='blueprint'] :is(.row, .card, .bubble, .list-section-row, .menu, .popover, .tooltip, .modal-card) { border-radius: 2px; }
+html[data-theme='blueprint'] button[data-ui] { border-radius: 2px; }
+html[data-theme='blueprint'] button[data-ui].primary { background: var(--accent); color: var(--accent-ink); }
+html[data-theme='blueprint'] .bubble { box-shadow: inset 0 0 0 1px var(--color-gray-200); }
+html[data-theme='blueprint'] .theirs .bubble { background: var(--panel); }
+html[data-theme='blueprint'] .mine .bubble { background: color-mix(in srgb, var(--color-brand-500) 14%, var(--panel)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-brand-500) 45%, transparent); }
+html[data-theme='blueprint'] .row.selected { background: var(--panel); box-shadow: inset 0 0 0 1px var(--bp-rule); }
+html[data-theme='blueprint'] :is(button[data-ui].side-nav-page.chosen, .list-section-row.chosen) { background: var(--panel); box-shadow: inset 0 0 0 1px var(--color-gray-300); }
+html[data-theme='blueprint'] .composer .builder-row, html[data-theme='blueprint'] .items-view .search, html[data-theme='blueprint'] .find-line {
+  border-radius: 2px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--color-gray-300);
+}
+html[data-theme='blueprint'] :is(.menu, .popover) { background: var(--panel); box-shadow: 0 0 0 1px var(--bp-rule), var(--shadow-lg); }
+html[data-theme='blueprint'] button[data-ui].link.item-ref { border-radius: 2px; border: 1px solid var(--color-gray-300); background: var(--panel); padding: 0 5px; }
+html[data-theme='blueprint'] button[data-ui].link.item-ref:hover { background: var(--color-gray-100); }
+html[data-theme='blueprint'] button[data-ui].side-action { background: var(--panel); box-shadow: inset 0 0 0 1px var(--color-gray-200); }
+html[data-theme='blueprint'] button[data-ui].side-action:hover { background: var(--color-gray-100); filter: none; }
+
 /* A pin in the right pane is a card the pane's width, in every theme (after the themes' pills, so it wins). */
 

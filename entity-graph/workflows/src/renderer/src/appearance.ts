@@ -12,6 +12,7 @@ export const THEMES = [
   { id: 'discord', name: 'Discord' },
   { id: 'classic', name: 'Classic Mac' },
   { id: 'demo', name: 'Demo' },
+  { id: 'blueprint', name: 'Blueprint' },
 ] as const
 
 export const SERIFS = [

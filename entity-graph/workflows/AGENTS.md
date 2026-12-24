@@ -647,7 +647,7 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
 - **Styles on trial.** For now the left pane's menu switches between three themes (Linear, the default, dark; Notebook, light
   and warm; Terminal, dark and in Fira Code) and five serifs (or none: the UI's own font) for what the human typed (their messages, the chat
   input, topic titles). each in a light or a dark mode. `appearance.ts` keeps the choice and sets `data-theme`/`data-serif`/`data-mode` (and `.dark`) on `<html>`;
-  `themes.css` holds the overrides. Code is Fira Code everywhere; weights lean light.
+  `themes.css` holds the overrides (Blueprint, asked for in topic 580460c1, is a drafting board: a cyanotype dark, a whiteprint light, a grid under the sheet). Code is Fira Code everywhere; weights lean light.
 - **The content pane is a stack of views** (`views.ts`, a Jotai atom kept in
   local storage), with a second for what Back took off (`forwardAtom`), each kept to 250 (`HISTORY_LIMIT`). Opening any
   view (the list, Next, links, Open, Debug) pushes it and clears the second; Back moves the top onto the second;
