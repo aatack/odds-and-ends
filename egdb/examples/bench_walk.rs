@@ -288,11 +288,7 @@ fn follow(cross: bool) -> Follow {
     }
     let pairs: Vec<FollowRule> = links
         .iter()
-        .flat_map(|l| {
-            TYPES
-                .iter()
-                .map(|t| FollowRule::new(*l, Direction::Outbound, *t))
-        })
+        .map(|l| FollowRule::new(*l, Direction::Outbound))
         .collect();
     TYPES
         .iter()

@@ -244,7 +244,7 @@ async fn write_and_reads() {
     assert!(!a_log["events"].as_array().unwrap().is_empty());
     let zzz_log = post_ok(&s.base, "/log", json!({ "branch": b, "entities": ["zzz"] })).await;
     assert!(zzz_log["events"].as_array().unwrap().is_empty());
-    // is_archived via /log on key `type`: a's newest type event is non-null -> live
+    // a's newest type event
     let a_type =
         post_ok(&s.base, "/log", json!({ "branch": b, "entities": ["a"], "keys": ["type"] })).await;
     assert_eq!(a_type["events"][0]["value"], "task");
@@ -272,7 +272,7 @@ async fn write_and_reads() {
         .collect();
     assert_eq!(dests, vec!["d"]);
 
-    // archive d (write type null); links hides it, include_archived shows it.
+    // Clearing d's type is a plain value write: d is still linked.
     post_ok(
         &s.base,
         "/write",
@@ -286,59 +286,8 @@ async fn write_and_reads() {
         json!({ "branch": b, "entities": ["a"], "groups": [["child", "outbound"]] }),
     )
     .await;
-    assert_eq!(shown["a"][0]["links"].as_array().unwrap().len(), 0);
-    let all = post_ok(
-        &s.base,
-        "/links",
-        json!({ "branch": b, "entities": ["a"], "groups": [["child", "outbound"]], "include_archived": true }),
-    )
-    .await;
-    assert_eq!(all["a"][0]["links"].as_array().unwrap().len(), 1);
-    // d's newest `type` event is null, so it is archived.
-    let d_type =
-        post_ok(&s.base, "/log", json!({ "branch": b, "entities": ["d"], "keys": ["type"] })).await;
-    assert_eq!(d_type["events"][0]["value"], Value::Null);
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn archive_and_restore_are_plain_writes_of_type() {
-    let s = plain().await;
-    let b = make_branch(&s.base).await;
-    post_ok(
-        &s.base,
-        "/write",
-        json!({ "branch": b, "author": "u", "ops": [
-        { "set": { "entity": "e", "key": "type", "value": "task" } } ] }),
-    )
-    .await;
-    // archive: write type null
-    post_ok(
-        &s.base,
-        "/write",
-        json!({ "branch": b, "author": "u", "ops": [
-        { "set": { "entity": "e", "key": "type", "value": null } } ] }),
-    )
-    .await;
-    // archived: the entity has no live type value
-    assert_eq!(value(&s.base, &b, "e", "type").await, Value::Null);
-    // and the newest type event is null
-    let e_type =
-        post_ok(&s.base, "/log", json!({ "branch": b, "entities": ["e"], "keys": ["type"] })).await;
-    assert_eq!(e_type["events"][0]["value"], Value::Null);
-    // restore: write the type again
-    post_ok(
-        &s.base,
-        "/write",
-        json!({ "branch": b, "author": "u", "ops": [
-        { "set": { "entity": "e", "key": "type", "value": "note" } } ] }),
-    )
-    .await;
-    assert_eq!(value(&s.base, &b, "e", "type").await, json!("note"));
-    // The old routes are gone.
-    for path in ["/archive_entity", "/restore_entity"] {
-        let r = post(&s.base, path, json!({ "branch": b, "author": "u", "entity": "e" })).await;
-        assert_eq!(r.status(), 404, "{path}");
-    }
+    assert_eq!(shown["a"][0]["links"].as_array().unwrap().len(), 1);
+    assert_eq!(value(&s.base, &b, "d", "type").await, Value::Null);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -459,8 +408,8 @@ async fn walk_follow_predicates_and_paging() {
     ] }),
     )
     .await;
-    // Children of type note are not followed.
-    let follow = json!({ "list": [["child", "outbound", "task"]] });
+    // Every child is followed, the note too; `include` filters by type.
+    let follow = json!({ "list": [["child", "outbound"]] });
 
     // include only tasks: root is visited but not emitted.
     let w = post_ok(
@@ -473,7 +422,7 @@ async fn walk_follow_predicates_and_paging() {
     )
     .await;
     assert_eq!(w["paths"], json!([["root", "a"], ["root", "b"]]));
-    assert_eq!(w["steps"], 3);
+    assert_eq!(w["steps"], 4);
     assert_eq!(w["next"], Value::Null);
     // The cache holds the entities on the paths, root included.
     let mut cached: Vec<&str> = w["cache"]["nodes"]
@@ -552,7 +501,7 @@ async fn prove_proved_and_no_path() {
     )
     .await;
     // A wildcard child type (null) follows children of any type.
-    let follow = json!({ "list": [["child", "outbound", null]] });
+    let follow = json!({ "list": [["child", "outbound"]] });
 
     let proved = post_ok(
         &s.base,

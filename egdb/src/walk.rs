@@ -16,15 +16,19 @@ use crate::view::View;
 
 /// Which links to follow out of an entity, keyed by that entity's `type`
 /// value (the parent type). See [`Store::walk`] for the order of children. An
-/// entity whose type has no entry (or that has no type) is visited, but
-/// nothing is followed.
+/// entity whose type has no entry, and no [`WILDCARD`] rules apply, is
+/// visited, but nothing is followed.
 ///
-/// The key [`WILDCARD`] (`"*"`) holds rules for every typed entity: they
-/// apply after the rules of the entity's own type (an entity of type `"*"`
-/// gets them once).
+/// The key [`WILDCARD`] (`"*"`) holds rules for every entity, typed or not:
+/// they apply after the rules of the entity's own type (an entity of type
+/// `"*"` gets them once).
 ///
-/// For example, "from a system, follow outbound `contains` links to
-/// requirements, then outbound `verified by` links to tests":
+/// A rule names a link type and a direction only: every entity it links to
+/// is a child, whatever its type. Filtering children by type is the caller's
+/// (`descend`, `include`).
+///
+/// For example, "from a system, follow outbound `contains` links, then
+/// outbound `verified by` links":
 ///
 /// ```
 /// # use std::collections::HashMap;
@@ -32,88 +36,62 @@ use crate::view::View;
 /// let follow: Follow = HashMap::from([(
 ///     "system".to_owned(),
 ///     vec![
-///         FollowRule::new("contains", Direction::Outbound, "requirement"),
-///         FollowRule::new("verified by", Direction::Outbound, "test"),
+///         FollowRule::new("contains", Direction::Outbound),
+///         FollowRule::new("verified by", Direction::Outbound),
 ///     ],
 /// )]);
 /// ```
 pub type Follow = HashMap<String, Vec<FollowRule>>;
 
 /// One relationship that a walk follows out of an entity: links of
-/// `link_type` in `direction`, to entities whose `type` value is
-/// `child_type`. Linked entities of any other type are not reached by it.
-/// A `child_type` of `None` is the wildcard: a child of any type.
+/// `link_type` in `direction`, to entities of any type.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct FollowRule {
     pub link_type: String,
     pub direction: Direction,
-    pub child_type: Option<String>,
 }
 
 impl FollowRule {
-    /// Follow links of `link_type` in `direction` to entities of `child_type`.
-    pub fn new(
-        link_type: impl Into<String>,
-        direction: Direction,
-        child_type: impl Into<String>,
-    ) -> Self {
+    /// Follow links of `link_type` in `direction`.
+    pub fn new(link_type: impl Into<String>, direction: Direction) -> Self {
         Self {
             link_type: link_type.into(),
             direction,
-            child_type: Some(child_type.into()),
-        }
-    }
-
-    /// Follow links of `link_type` in `direction` to entities of any type.
-    pub fn any(link_type: impl Into<String>, direction: Direction) -> Self {
-        Self {
-            link_type: link_type.into(),
-            direction,
-            child_type: None,
-        }
-    }
-
-    /// Whether the rule accepts a child whose `type` text is `child`.
-    pub fn accepts(&self, child: Option<&str>) -> bool {
-        match &self.child_type {
-            None => true,
-            Some(c) => child == Some(c.as_str()),
         }
     }
 }
 
-/// The rules of a [`Walker`]: per parent type, `(link type, direction, child
-/// type)`, where `None` accepts a child of any type.
-pub(crate) type Rules = HashMap<String, Vec<(String, Direction, Option<String>)>>;
+/// The rules of a [`Walker`]: per parent type, `(link type, direction)`.
+pub(crate) type Rules = HashMap<String, Vec<(String, Direction)>>;
 
-/// The follow key whose rules apply to every typed entity, after the rules
-/// of its own type.
+/// The follow key whose rules apply to every entity, after the rules of its
+/// own type.
 pub const WILDCARD: &str = "*";
 
 /// The rules that an entity follows, by its `type` value: its own type's,
-/// then the [`WILDCARD`] ones. `None` (an untyped entity) follows nothing; a
-/// non-text type follows only the wildcard rules.
+/// then the [`WILDCARD`] ones. An entity with no text type follows only the
+/// wildcard rules.
 pub(crate) fn follow_rules<'a>(
     follow: &'a Follow,
     ty: Option<&Value>,
 ) -> impl Iterator<Item = &'a FollowRule> {
-    let (own, wild) = match ty {
-        None | Some(Value::Null) => (None, None),
-        Some(Value::Text(t)) if t == WILDCARD => (None, follow.get(WILDCARD)),
-        Some(Value::Text(t)) => (follow.get(t.as_str()), follow.get(WILDCARD)),
-        Some(_) => (None, follow.get(WILDCARD)),
+    let own = match ty {
+        Some(Value::Text(t)) if t != WILDCARD => follow.get(t.as_str()),
+        _ => None,
     };
-    own.into_iter().flatten().chain(wild.into_iter().flatten())
+    own.into_iter()
+        .flatten()
+        .chain(follow.get(WILDCARD).into_iter().flatten())
 }
 
 /// A follow map as [`Walker`] rules, with the [`WILDCARD`] rules appended
 /// to every type's own (and kept under [`WILDCARD`] for types with no
 /// entry).
 fn rules_of_follow(follow: &Follow) -> Rules {
-    let convert = |rules: &[FollowRule]| -> Vec<(String, Direction, Option<String>)> {
+    let convert = |rules: &[FollowRule]| -> Vec<(String, Direction)> {
         rules
             .iter()
-            .map(|r| (r.link_type.clone(), r.direction, r.child_type.clone()))
+            .map(|r| (r.link_type.clone(), r.direction))
             .collect()
     };
     let wild = follow.get(WILDCARD).map(|w| convert(w)).unwrap_or_default();
@@ -241,8 +219,7 @@ impl Default for ReadAhead {
 }
 
 /// The loading engine of a walk, shared with [`Store::prove`]'s forward
-/// phase: the per-call cache of values and followed links, the child-type
-/// checks, and the batched read-ahead ([`Walker::ensure`]/`load`). `prove`
+/// phase: the per-call cache of values and followed links, and the batched read-ahead ([`Walker::ensure`]/`load`). `prove`
 /// reads [`Walker::nodes`], [`Walker::links`] and [`Walker::targets_of`]
 /// after an [`Walker::ensure`], and runs its own traversal.
 pub(crate) struct Walker<'a, D, I> {
@@ -262,9 +239,6 @@ pub(crate) struct Walker<'a, D, I> {
     visited: Option<HashSet<String>>,
     /// Followed link targets per entity, in order, before path filtering.
     targets: HashMap<String, Vec<String>>,
-    /// The `type` text of link targets that are not loaded, read to check a
-    /// rule's child type (`None`: no text type).
-    types: HashMap<String, Option<String>>,
     /// Children of each prefix of the current path, so that each predicate
     /// runs once per path. A stack, not a map: memory stays O(depth).
     stack_ids: Vec<String>,
@@ -360,7 +334,7 @@ where
             let values = values.remove(*id).unwrap_or_default();
             if let Some(rules) = self.rules_of(&values) {
                 let mut pairs: Vec<(String, Direction)> = Vec::new();
-                for (t, d, _) in rules {
+                for (t, d) in rules {
                     if !pairs.iter().any(|(pt, pd)| pt == t && pd == d) {
                         pairs.push((t.clone(), *d));
                     }
@@ -390,7 +364,6 @@ where
                 &members,
                 &mine,
                 &groups,
-                true,
                 Some(&mut self.eid_of),
             )?;
             for id in members {
@@ -398,7 +371,6 @@ where
                 read.push(id);
             }
         }
-        self.read_child_types(&read)?;
         for id in read {
             let targets = self.followed(id);
             self.targets.insert(id.to_owned(), targets);
@@ -407,88 +379,16 @@ where
     }
 
     /// The rules that an entity with these values follows, by its type.
-    fn rules_of(
-        &self,
-        values: &BTreeMap<String, Value>,
-    ) -> Option<&Vec<(String, Direction, Option<String>)>> {
+    fn rules_of(&self, values: &BTreeMap<String, Value>) -> Option<&Vec<(String, Direction)>> {
         match values.get(TYPE_KEY) {
-            None | Some(Value::Null) => None,
             Some(Value::Text(t)) => self.follow.get(t).or_else(|| self.follow.get(WILDCARD)),
-            Some(_) => self.follow.get(WILDCARD),
+            _ => self.follow.get(WILDCARD),
         }
-    }
-
-    /// The `type` text of an entity, from its loaded values or from
-    /// [`Walker::read_child_types`].
-    fn type_of(&self, id: &str) -> Option<&str> {
-        match self.nodes.get(id) {
-            Some(node) => match node.values.get(TYPE_KEY) {
-                Some(Value::Text(t)) => Some(t),
-                _ => None,
-            },
-            None => self.types.get(id).and_then(|t| t.as_deref()),
-        }
-    }
-
-    /// Read, in one batch, the types of the link targets of `ids` that a rule
-    /// with a child type needs and that are not known yet.
-    fn read_child_types(&mut self, ids: &[&str]) -> Result<()> {
-        let mut unknown: Vec<String> = Vec::new();
-        for id in ids {
-            let Some(rules) = self.rules_of(&self.nodes[*id].values) else {
-                continue;
-            };
-            let groups = &self.links[*id];
-            for (t, d, child) in rules {
-                if child.is_none() {
-                    continue;
-                }
-                for link in &groups[&(t.clone(), *d)] {
-                    let other = other_end(link, *d);
-                    if !self.nodes.contains_key(other) && !self.types.contains_key(other) {
-                        unknown.push(other.clone());
-                    }
-                }
-            }
-        }
-        if unknown.is_empty() {
-            return Ok(());
-        }
-        unknown.sort();
-        unknown.dedup();
-        let mut eids: HashMap<i64, String> = HashMap::new();
-        let mut lookup: Vec<&str> = Vec::new();
-        for id in &unknown {
-            match self.eid_of.get(id) {
-                Some(eid) => {
-                    eids.insert(*eid, id.clone());
-                }
-                None => lookup.push(id),
-            }
-        }
-        if !lookup.is_empty() {
-            for (eid, ext) in self.store.lookup(&lookup)? {
-                self.eid_of.insert(ext.clone(), eid);
-                eids.insert(eid, ext);
-            }
-        }
-        let keys: Vec<i64> = eids.keys().copied().collect();
-        let found = self.store.resolve_types(&self.view, &keys)?;
-        for id in unknown {
-            self.types.insert(id, None);
-        }
-        for (eid, value) in found {
-            if let Value::Text(t) = value {
-                self.types.insert(eids[&eid].clone(), Some(t));
-            }
-        }
-        Ok(())
     }
 
     /// The targets of `id`'s rules: link group by link group, in the order
     /// that the rules first name each `(link type, direction)`, and in link
-    /// order within a group. A link is followed when some rule of its group
-    /// accepts the child's type. A target reached twice is kept once, at its
+    /// order within a group. A target reached twice is kept once, at its
     /// first place.
     fn followed(&self, id: &str) -> Vec<String> {
         let mut out = Vec::new();
@@ -497,22 +397,10 @@ where
             return out;
         };
         let groups = &self.links[id];
-        let mut done: Vec<(&String, Direction)> = Vec::new();
-        for (t, d, _) in rules {
-            if done.contains(&(t, *d)) {
-                continue;
-            }
-            done.push((t, *d));
+        for (t, d) in rules {
             for link in &groups[&(t.clone(), *d)] {
                 let other = other_end(link, *d);
-                let accepted = rules.iter().any(|(rt, rd, child)| {
-                    rt == t
-                        && rd == d
-                        && child
-                            .as_deref()
-                            .is_none_or(|c| self.type_of(other) == Some(c))
-                });
-                if accepted && seen.insert(other.clone()) {
+                if seen.insert(other.clone()) {
                     out.push(other.clone());
                 }
             }
@@ -671,14 +559,13 @@ impl Store {
     ///   middle of the tree; the walk then goes on to the later siblings of
     ///   the start and of its ancestors, but never above `start[0]`.
     /// - `follow` maps the visited entity's `type` value to the rules to
-    ///   follow: each is a link type, a direction and the child type. A rule
-    ///   reaches only the linked entities whose `type` value is its child
-    ///   type. Children come link group by link group, in the order that the
-    ///   rules first name each `(link type, direction)`, and keep the group's
-    ///   sort order: two rules on one group with different child types give
-    ///   one list of children, in link order. A child reached twice is kept
-    ///   once, at its first place. The rules under [`WILDCARD`] (`"*"`) apply
-    ///   to every typed entity, after those of its own type.
+    ///   follow: each is a link type and a direction. A rule reaches every
+    ///   linked entity, whatever its type. Children come link group by link
+    ///   group, in the order that the rules first name each `(link type,
+    ///   direction)`, and keep the group's sort order. A child reached twice
+    ///   is kept once, at its first place. The rules under [`WILDCARD`]
+    ///   (`"*"`) apply to every entity, typed or not, after those of its own
+    ///   type.
     /// - Each visited node is a step, the start node too. `include` decides if
     ///   the node is emitted; a node that is not emitted still costs a step.
     ///   `descend` decides if the walk goes below the node. Both get the path
@@ -692,8 +579,6 @@ impl Store {
     ///   its steps, and the predicates may run more than once for a path.
     ///   Each path is still emitted at most once; a resumed walk does not emit
     ///   the start's ancestors.
-    /// - Links follow the archived filter of [`Store::links`]: entities with a
-    ///   null type, or no type, are not reached through links.
     /// - An entity already on the current path is not visited again (cycles).
     ///   With [`WalkOptions::visited`], an entity visited before (on any path,
     ///   on this page or an earlier one) is skipped: it is not visited, not a
@@ -738,7 +623,6 @@ impl Store {
             links: HashMap::new(),
             visited: options.visited,
             targets: HashMap::new(),
-            types: HashMap::new(),
             stack_ids: Vec::new(),
             stack_kids: Vec::new(),
             loads: 0,
@@ -833,7 +717,6 @@ impl Store {
             links: HashMap::new(),
             visited: None,
             targets: HashMap::new(),
-            types: HashMap::new(),
             stack_ids: Vec::new(),
             stack_kids: Vec::new(),
             loads: 0,

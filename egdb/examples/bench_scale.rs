@@ -120,10 +120,7 @@ fn file_bytes(path: &Path) -> u64 {
 }
 
 fn follow() -> Follow {
-    let pairs: Vec<FollowRule> = TYPES
-        .iter()
-        .map(|t| FollowRule::new("child", Direction::Outbound, *t))
-        .collect();
+    let pairs = vec![FollowRule::new("child", Direction::Outbound)];
     TYPES
         .iter()
         .map(|t| ((*t).to_owned(), pairs.clone()))

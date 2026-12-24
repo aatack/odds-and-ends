@@ -297,7 +297,6 @@ describe.skipIf(!haveServer)('Egdb against egdb-server', () => {
     expect(fresh2.findLoaded(f.eq('type', 'list'))).toEqual([])
     void egdb.write(op.set('fl.1', 'type', 'odd'))
     expect(egdb.findLoaded(f.eq('type', 'odd'))).toEqual(['fl.1'])
-    expect(egdb.findLoaded(f.eq('type', 'odd'), { include_archived: true })).toEqual(['fl.1'])
   })
 
   it('batch shows its writes at once and sends them as one write, undone whole', async () => {

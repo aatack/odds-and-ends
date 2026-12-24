@@ -236,9 +236,9 @@ export class Egdb {
         options: { steps: query.include ? this.preloadSteps * 10 : this.preloadSteps, direction },
       })
       this.merge(loadedFromWalk(page.cache), since)
-      // The linked entities that the walk did not reach (a child type that no
-      // rule follows, or past the end of the page) are not loaded: load their
-      // values, so that the browser can tell which ones to follow.
+      // The linked entities that the walk did not reach (past the end of the
+      // page, or below a node it did not descend) are not loaded: load their
+      // values, so that the browser can show them and follow their links.
       const view = this.view()
       const unknown = new Set<EntityId>()
       for (const groups of Object.values(page.cache.links)) {
@@ -312,7 +312,7 @@ export class Egdb {
   async loadAll(
     filter: Filter,
     groups: readonly LinkPair[] = [],
-    options: { order?: FindOrder; include_archived?: boolean; pageSize?: number; batch?: number } = {},
+    options: { order?: FindOrder; pageSize?: number; batch?: number } = {},
   ): Promise<EntityId[]> {
     const since = this.writes
     const ids: EntityId[] = []
@@ -322,7 +322,6 @@ export class Egdb {
       do {
         const page = await this.client.find(this.branch, filter, {
           order: options.order ?? 'insertion',
-          include_archived: options.include_archived,
           limit: options.pageSize ?? 2000,
           cursor,
           values: true,
@@ -401,15 +400,14 @@ export class Egdb {
 
   /**
    * The loaded entities that `filter` matches, as the server's `find` would
-   * give them from what the cache holds (pending writes included): only
-   * typed ones, unless `include_archived`. Orders: by id (the default, and
+   * give them from what the cache holds (pending writes included). Orders: by id (the default, and
    * for `insertion`, which the cache does not know), or by a key's value
    * (numbers, with booleans as 0 and 1, before text; only entities with the
    * key; ties by id). No request is made: what is not loaded is not found.
    * A `has_link` reads the loaded link groups; an entity whose group isn't
    * loaded is not found unless the rest of the filter decides.
    */
-  findLoaded(filter: Filter, options: { order?: FindOrder; include_archived?: boolean } = {}): EntityId[] {
+  findLoaded(filter: Filter, options: { order?: FindOrder } = {}): EntityId[] {
     const state = this.store.get(this.cacheAtom)
     const view = this.view()
     // Candidates: from an index of `base` when the filter pins a key's value, else all of `base`; plus
@@ -423,9 +421,8 @@ export class Egdb {
       const record = view.get(id)
       const values = record?.values
       if (!record || !values) continue
-      if (!options.include_archived && (values.type === undefined || values.type === null)) continue
       if (key !== null && (values[key] === undefined || values[key] === null)) continue
-      if (matches(filter, id, values, linkTestOf(view, record))) rows.push({ id, values })
+      if (matches(filter, id, values, linkTestOf(record))) rows.push({ id, values })
     }
     const byId = (a: { id: EntityId }, b: { id: EntityId }) => compareText(a.id, b.id)
     if (key === null) rows.sort(byId)
@@ -925,7 +922,6 @@ export class Egdb {
 
 export interface FindQueryOptions {
   order?: FindOrder
-  include_archived?: boolean
   /** Rows per request to the server. Default 200. */
   pageSize?: number
   scan_limit?: FindOptions['scan_limit']

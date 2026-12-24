@@ -137,8 +137,6 @@ pub(crate) struct FindOptionsDto {
     #[serde(default)]
     pub values: Option<bool>,
     #[serde(default)]
-    pub include_archived: Option<bool>,
-    #[serde(default)]
     pub scan_limit: Option<usize>,
 }
 
@@ -150,7 +148,6 @@ impl From<FindOptionsDto> for FindOptions {
             cursor: d.cursor,
             order: d.order.map(Into::into).unwrap_or(def.order),
             values: d.values.unwrap_or(def.values),
-            include_archived: d.include_archived.unwrap_or(def.include_archived),
             scan_limit: d.scan_limit.unwrap_or(def.scan_limit),
         }
     }
@@ -190,10 +187,9 @@ impl From<Find> for FindDto {
 
 // --- walk -----------------------------------------------------------------
 
-/// A walk's follow map: `{ parent_type: [[link_type, direction, child_type], ...] }`.
-/// A `null` child type is the wildcard: a child of any type.
+/// A walk's follow map: `{ parent_type: [[link_type, direction], ...] }`.
 #[derive(Clone, Debug, Default, Deserialize)]
-pub(crate) struct FollowDto(pub HashMap<String, Vec<(String, DirectionDto, Option<String>)>>);
+pub(crate) struct FollowDto(pub HashMap<String, Vec<(String, DirectionDto)>>);
 
 impl From<FollowDto> for Follow {
     fn from(f: FollowDto) -> Self {
@@ -201,11 +197,7 @@ impl From<FollowDto> for Follow {
             .map(|(ty, rules)| {
                 let rules: Vec<FollowRule> = rules
                     .into_iter()
-                    .map(|(t, d, c)| FollowRule {
-                        link_type: t,
-                        direction: d.into(),
-                        child_type: c,
-                    })
+                    .map(|(t, d)| FollowRule::new(t, d.into()))
                     .collect();
                 (ty, rules)
             })

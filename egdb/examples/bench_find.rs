@@ -13,9 +13,8 @@
 //! For each query and branch it reports the first page (limit 1000: median of
 //! 5 runs, candidates checked) and a full read (all pages of 1000: rows, time,
 //! rows/s, candidates checked). With `--baseline` it also runs the same
-//! predicate as a `Filter::Custom`, which no index can serve: the scan of every
-//! typed entity of the view (`baseline`), and with `include_archived` the scan
-//! of the whole entity dictionary (`naive`).
+//! predicate as a `Filter::Custom`, which no index can serve: the scan of the
+//! whole entity dictionary (`naive`).
 
 use std::collections::BTreeMap;
 use std::time::Instant;
@@ -303,23 +302,14 @@ fn main() {
                 variants = vec![(
                     "naive",
                     Filter::custom(move |_, v| v.contains_key(TYPE_KEY) && check(v)),
-                    FindOptions {
-                        include_archived: true,
-                        ..opts.clone()
-                    },
+                    opts.clone(),
                 )];
             } else if flag("--baseline") {
                 let check = std::sync::Arc::new(check);
-                let c1 = check.clone();
-                variants.push(("baseline", Filter::custom(move |_, v| c1(v)), opts.clone()));
-                let c2 = check.clone();
                 variants.push((
                     "naive",
-                    Filter::custom(move |_, v| v.contains_key(TYPE_KEY) && c2(v)),
-                    FindOptions {
-                        include_archived: true,
-                        ..opts.clone()
-                    },
+                    Filter::custom(move |_, v| v.contains_key(TYPE_KEY) && check(v)),
+                    opts.clone(),
                 ));
             }
             for (label, filter, o) in variants {

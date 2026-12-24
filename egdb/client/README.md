@@ -42,7 +42,7 @@ root.render(<EgdbProvider egdb={egdb}><App /></EgdbProvider>)
 function Outline() {
   const { rows } = useWalk({
     root: ['root'],
-    follow: { list: [['child', 'outbound', 'list'], ['child', 'outbound', 'task']] },
+    follow: { list: [['child', 'outbound']] },
     include: f.containsIgnoreCase('text', 'plan'),
   })
   const { write } = useWrite()
@@ -74,8 +74,8 @@ egdb.findLoaded(f.eq('type', 'bot'))                 // find, over the cache onl
 | Hook | Arguments | Returns |
 | --- | --- | --- |
 | `useWalk` | `{ root: Path; follow: Follow; include?: Filter; includeAncestors?: boolean; descend?: Filter; collapsed?: Path[]; limit?: number }`, plus for a virtualized table `{ range?: { start; end }; overscan?; chunk?; buffer?; reanchorAfter?; maxShift?; initialAnchor?: { path; index }; onShift?(shift); lookahead? }` | `{ rows: TreeRow[]; first; rowAt(index): TreeRow \| undefined; count; atEnd; loading; anchor; anchorIndex; reanchor(path, index) }` |
-| `useFind` | `{ filter: Filter; order?: FindOrder; include_archived?; offset?; limit?; pageSize? }` | `{ rows: FindRowView[]; total; done; loading; error?; refresh() }` |
-| `useWrite` | none | `{ write(ops), set(entity, key, value), link(source, destination, type, sort?), unlink(...), archive(entity), undo(), redo() }`, each a `Promise` |
+| `useFind` | `{ filter: Filter; order?: FindOrder; offset?; limit?; pageSize? }` | `{ rows: FindRowView[]; total; done; loading; error?; refresh() }` |
+| `useWrite` | none | `{ write(ops), set(entity, key, value), link(source, destination, type, sort?), unlink(...), undo(), redo() }`, each a `Promise` |
 | `useUndo` | none | `{ undo: number; redo: number }`: how many of this client's batches can be undone and redone |
 | `useLog` | `LogFilter`: `{ entities?; authors?; keys?; since?; until?; limit?; kind?: 'values' \| 'links'; removed? }` | `{ events: Change[]; loading; error? }`: the log, newest first, read again as the feed moves |
 | `useEntity` | `(id, groups?: LinkPair[])` | `EntityRecord & { status }` |
@@ -88,9 +88,9 @@ The main types:
 type Path = readonly string[]
 
 // Which links to follow out of an entity, by its type: each rule follows the
-// links of one type and direction to children of one type (null: any type).
-// The rules under '*' apply to every typed entity, after those of its own type.
-type Follow = Record<string, readonly [linkType: string, direction: 'outbound' | 'inbound', childType: string | null][]>
+// links of one type and direction, to children of any type.
+// The rules under '*' apply to every entity, typed or not, after those of its own type.
+type Follow = Record<string, readonly [linkType: string, direction: 'outbound' | 'inbound'][]>
 
 interface TreeRow {
   key: string                   // the path as one string
@@ -114,7 +114,7 @@ interface FindRowView {
 
 ## Without React
 
-`Egdb` is plain TypeScript over a Jotai store (`egdb.store`): read `egdb.viewAtom`, subscribe with `egdb.store.sub`, and call `computeWindow(egdb.view(), request)` and `egdb.preloadWalk(...)` yourself. `EgdbClient` alone is a stateless client for the HTTP API, plus a helper (`linksIncludingArchived`) (`log(branch, filter)` reads the log, and with `after` and `wait` is the change feed).
+`Egdb` is plain TypeScript over a Jotai store (`egdb.store`): read `egdb.viewAtom`, subscribe with `egdb.store.sub`, and call `computeWindow(egdb.view(), request)` and `egdb.preloadWalk(...)` yourself. `EgdbClient` alone is a stateless client for the HTTP API (`log(branch, filter)` reads the log, and with `after` and `wait` is the change feed).
 
 ## Develop
 

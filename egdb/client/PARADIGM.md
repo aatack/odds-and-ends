@@ -30,10 +30,9 @@ Thus each change on the screen is a calculation in memory. Only data that is not
 `computeWindow` (in `walk.ts`) uses the same rules as the server's `walk`:
 
 1. The walk is depth-first. Children are in link order.
-2. The entity's `type` selects the links to follow (the `follow` map). Each rule names a link type, a direction and a child type: a linked entity of another type is not followed.
+2. The entity's `type` selects the links to follow (the `follow` map). Each rule names a link type and a direction; every entity it links to is a child, whatever its type. The rules under `*` apply to every entity, typed or not.
 3. `descend` and `collapsed` stop the walk below a node. `include` removes a node from the rows, but the walk continues below it. With `includeAncestors`, a node that `include` removes still shows when a node below it matches, so a search shows each match with the path to it; `TreeRow.matched` is `false` for those rows.
 4. The walk never goes through an entity that is already on the path (no cycles).
-5. The walk does not show an entity that has no type (an archived entity).
 
 The browser can step **forward** (to the next row) and **backward** (to the previous row). The backward step is the forward step in reverse: the last descendant of the previous sibling, or else the parent.
 
@@ -51,7 +50,7 @@ When the calculation finds that it needs data that is not in the cache:
 2. It records the path of the first missing row, forward and backward from the anchor (`WalkWindow.missing`).
 3. The hook sends one `walk` request to the server from that path. The request has the same `follow`, `descend` and `collapsed` values as the calculation. It asks for about 200 steps (`preloadSteps`), in the same direction, with no `include`: the server returns the values and links of the entities on the paths it emits, so it emits them all. With an `include` filter it asks for 10 times as many steps, because the browser steps over many nodes for each row that it shows.
 4. The server walk loads the nodes that the browser needs next, and about two layers of links below them, in batches.
-5. The browser puts the server's cache into its cache. Linked entities that the server walk did not reach (a child type that no rule follows, or past the end of the page) are not in it, so the browser loads their values in one more request: it needs their types to know which ones to follow. The rows are calculated again and the loading rows fill in.
+5. The browser puts the server's cache into its cache. Linked entities that the server walk did not reach (past the end of the page, or below a node it did not descend) are not in it, so the browser loads their values in one more request: it needs their types to know which links to follow out of them. The rows are calculated again and the loading rows fill in.
 
 One request thus fills about the next 200 rows. The calculation also looks 50 rows past each end of the window (`lookahead`), so the preload starts before the user sees a loading row.
 
@@ -93,7 +92,7 @@ A write to an entity that the cache does not know makes a new local entity. Its 
 
 **Who wrote what.** Each cached link keeps its event (`event`: branch, seq, timestamp, author), and each record keeps the event that set each value, where it is known (`set`: per key). A pending write's links and values carry its author and the local time, with `seq` 0; once it lands without a read back (`readBack: false`), the server's seq for each op and the server's time. The feed brings the events of writes from elsewhere. A plain load brings values without their events (links have theirs), so `set` lacks those keys until `loadSetBy({ keys, entities })` reads them from the branch's log. An older event never replaces a newer one, and a clear drops the key's event.
 
-**Finding in the cache.** `findLoaded(filter, { order, include_archived })` answers as `find` would, from what is loaded (pending writes included), with no request: typed entities only by default; ordered by id, or by a key's value (numbers before text, ties by id). The cache does not know insertion order, so `insertion` orders by id. With `loadAll` and the feed, the cache holds the whole set, and this is the whole answer.
+**Finding in the cache.** `findLoaded(filter, { order })` answers as `find` would, from what is loaded (pending writes included), with no request; ordered by id, or by a key's value (numbers before text, ties by id). The cache does not know insertion order, so `insertion` orders by id. With `loadAll` and the feed, the cache holds the whole set, and this is the whole answer.
 
 **Writes from elsewhere: the feed.** `follow()` keeps the cache up to date with writes that other clients, bots or the server make.
 
@@ -198,7 +197,7 @@ virtualizer.current = useVirtualizer({
 // A row that is not calculated yet is undefined: draw a placeholder.
 ```
 
-`demo/src/App.tsx` is a full example: fold, filter, edit, add, archive, undo and redo.
+`demo/src/App.tsx` is a full example: fold, filter, edit, add, remove, undo and redo.
 
 ## 8. Find
 

@@ -1,4 +1,4 @@
-//! Unit tests of `find`: filter semantics, views, archiving, paging.
+//! Unit tests of `find`: filter semantics, views, untyped entities, paging.
 
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Arc;
@@ -211,7 +211,7 @@ fn a_frozen_fork_finds_values_that_are_now_in_history() {
 }
 
 #[test]
-fn archived_and_untyped_entities_are_hidden_unless_asked_for() {
+fn untyped_entities_are_found_like_any_other() {
     let (mut s, b) = store();
     w(
         &mut s,
@@ -227,22 +227,7 @@ fn archived_and_untyped_entities_are_hidden_unless_asked_for() {
     );
     s.write(WriteBatch::new(b, "t", vec![Op::clear("gone", TYPE_KEY)]))
         .unwrap();
-    assert_eq!(ids(&s, b, &Filter::eq("p", 1)), ["a"]);
-    let all = |f: &Filter| -> Vec<String> {
-        s.find(
-            b,
-            f,
-            FindOptions {
-                include_archived: true,
-                ..Default::default()
-            },
-        )
-        .unwrap()
-        .rows
-        .into_iter()
-        .map(|r| r.id)
-        .collect()
-    };
+    let all = |f: &Filter| ids(&s, b, f);
     assert_eq!(all(&Filter::eq("p", 1)), ["a", "gone", "raw"]);
     // An entity that exists only through a link has no values at all.
     assert_eq!(all(&Filter::IsNull(k("p"))), ["linked"]);
@@ -685,7 +670,7 @@ fn lists_query() -> Filter {
 }
 
 #[test]
-fn has_link_matches_live_links_to_typed_entities_in_either_direction() {
+fn has_link_matches_live_links_in_either_direction() {
     let (mut s, b) = store();
     let mut ops: Vec<Op> = ["p", "a", "b", "c", "d", "x"]
         .iter()
@@ -697,7 +682,7 @@ fn has_link_matches_live_links_to_typed_entities_in_either_direction() {
         lk("a", "b", "assignees"),
         lk("b", "p", "assignees"),
         lk("c", "x", "assignees"),
-        lk("d", "ghost", "assignees"), // never typed
+        lk("d", "ghost", "assignees"), // to an entity with no values
     ]);
     w(&mut s, b, ops);
     w(
@@ -710,16 +695,16 @@ fn has_link_matches_live_links_to_typed_entities_in_either_direction() {
     );
     let out = Filter::has_link("assignees", Direction::Outbound);
     let inb = Filter::has_link("assignees", Direction::Inbound);
-    assert_eq!(ids(&s, b, &out), ["a"]);
-    assert_eq!(ids(&s, b, &inb), ["b", "p"]);
+    // The other end's type does not matter: x has none now, ghost never had one.
+    assert_eq!(ids(&s, b, &out), ["a", "c", "d"]);
+    assert_eq!(ids(&s, b, &inb), ["b", "ghost", "p", "x"]);
     assert_eq!(
         ids(&s, b, &Filter::Not(Box::new(out.clone()))),
-        ["b", "c", "d", "p"]
+        ["b", "ghost", "p", "x"]
     );
     assert!(ids(&s, b, &Filter::has_link("owns", Direction::Outbound)).is_empty());
-    // A link to an entity that gets its type back counts again.
     w(&mut s, b, vec![Op::set("x", TYPE_KEY, "topic")]);
-    assert_eq!(ids(&s, b, &out), ["a", "c"]);
+    assert_eq!(ids(&s, b, &out), ["a", "c", "d"]);
     // Every plan gives the same rows.
     for probe in 0..3 {
         crate::find::knobs::PROBE.store(probe, Ordering::Relaxed);
@@ -753,7 +738,7 @@ fn has_link_matches_live_links_to_typed_entities_in_either_direction() {
                 }
             }
             got.sort();
-            assert_eq!(got, ["a", "c"]);
+            assert_eq!(got, ["a", "c", "d"]);
         }
     }
     crate::find::knobs::PROBE.store(0, Ordering::Relaxed);

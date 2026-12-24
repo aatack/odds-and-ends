@@ -2,8 +2,7 @@
 //! match a filter.
 //!
 //! The result is defined as: roll up every entity of the view, apply the
-//! filter to its final values, keep the entities with a non-null `type`
-//! (unless `include_archived`), sort, and cut a page. The code gets there
+//! filter to its final values, sort, and cut a page. The code gets there
 //! faster in two steps:
 //!
 //! 1. **Candidates.** One SQL query per chunk returns the next entities, in
@@ -30,7 +29,7 @@ use crate::error::{Error, Result};
 use crate::read::resolve_links;
 use crate::read::{any_event, resolve_values, resolve_values_of};
 use crate::store::Store;
-use crate::types::{BranchId, Direction, Value, TYPE_KEY};
+use crate::types::{BranchId, Direction, Value};
 use crate::view::{View, OPEN};
 
 /// A Rust predicate on an entity's final values: `(entity ID, values)`.
@@ -55,8 +54,7 @@ pub type Predicate = Arc<dyn Fn(&str, &BTreeMap<String, Value>) -> bool + Send +
 /// - `IsNull(k)`: the key is absent. `NotNull(k)`: it has a value.
 /// - `And([])` is true, `Or([])` is false.
 /// - `HasLink(t, d)`: the entity has at least one live link of type `t` in
-///   direction `d` to an entity with a type: a link that [`Store::links`]
-///   returns. Only `find` reads links; `walk` and `prove` take filters on
+///   direction `d`: a link that [`Store::links`] returns. Only `find` reads links; `walk` and `prove` take filters on
 ///   values only.
 /// - `Custom(f)`: `f(entity ID, final values)`.
 #[derive(Clone)]
@@ -152,8 +150,6 @@ pub struct FindOptions {
     pub order: FindOrder,
     /// Return the values of each row (default true). Off: IDs only.
     pub values: bool,
-    /// Also return entities with no type (archived, or never typed).
-    pub include_archived: bool,
     /// Stop after checking this many candidates, even with fewer than
     /// `limit` rows, and return a cursor (like the step limit of `walk`).
     pub scan_limit: usize,
@@ -166,7 +162,6 @@ impl Default for FindOptions {
             cursor: None,
             order: FindOrder::EntityId,
             values: true,
-            include_archived: false,
             scan_limit: usize::MAX,
         }
     }
@@ -245,7 +240,7 @@ pub(crate) fn matches(f: &Filter, id: &str, vals: &BTreeMap<String, Value>) -> b
 }
 
 /// Whether entity `id` matches, given its final values and whether it has a
-/// live link of each `(link type, direction)` (to an entity with a type).
+/// live link of each `(link type, direction)`.
 pub(crate) fn matches_linked(
     f: &Filter,
     id: &str,
@@ -299,8 +294,8 @@ pub(crate) fn link_pairs(f: &Filter, out: &mut BTreeSet<(String, Direction)>) {
     }
 }
 
-/// Which entities of a batch have a live link of each pair, to an entity
-/// with a type: `(entity, link type, direction)`.
+/// Which entities of a batch have a live link of each pair:
+/// `(entity, link type, direction)`.
 pub(crate) type LinkFacts = HashSet<(i64, String, Direction)>;
 
 fn link_facts(
@@ -322,7 +317,7 @@ fn link_facts(
         if types.is_empty() {
             continue;
         }
-        for ((eid, ty, _), c) in resolve_links(conn, view, eids, dir, &types, true)? {
+        for ((eid, ty, _), c) in resolve_links(conn, view, eids, dir, &types)? {
             if c.data.1.is_some() {
                 out.insert((eid, ty, dir));
             }
@@ -825,7 +820,6 @@ const AND_COUNT_CAP: i64 = 2048;
 impl Store {
     /// A page of the entities of `branch` whose final values match `filter`.
     /// See [`Filter`] for the semantics and [`FindOptions`] for paging.
-    /// Hides entities whose type is null or absent, unless `include_archived`.
     pub fn find(&self, branch: BranchId, filter: &Filter, options: FindOptions) -> Result<Find> {
         validate(filter)?;
         if options.limit == 0 {
@@ -843,17 +837,7 @@ impl Store {
             }
             _ => {}
         }
-        let mut plan = plan_of(filter);
-        if plan.is_none() && !options.include_archived {
-            plan = Some(Plan::Term(TYPE_KEY.into(), Cond::NotNull));
-        }
-        let plan = match plan {
-            // The implicit type term matches almost every entity: reading
-            // the dictionary in page order and checking the type after the
-            // roll-up is cheaper than probing the type of every layer.
-            Some(Plan::Term(k, Cond::NotNull)) if k == TYPE_KEY && plan_of(filter).is_none() => {
-                Plan::Everything
-            }
+        let plan = match plan_of(filter) {
             Some(p) => self.refine(&view, p)?,
             None => Plan::Everything,
         };
@@ -863,9 +847,6 @@ impl Store {
         link_pairs(filter, &mut pairs);
         let mut keys = BTreeSet::new();
         let all_keys = options.values || !keys_of(filter, &mut keys);
-        if !options.include_archived {
-            keys.insert(TYPE_KEY.to_owned());
-        }
         let key = (!all_keys && keys.len() == 1)
             .then(|| keys.iter().next().cloned())
             .flatten();
@@ -978,7 +959,7 @@ impl Store {
             // With the whole dictionary as candidates, an entity must exist in
             // the view; an entity with values in the view does.
             let exists: HashSet<i64> =
-                if matches!(plan, Plan::Everything) && options.include_archived {
+                if matches!(plan, Plan::Everything) {
                     let missing: Vec<i64> = eids
                         .iter()
                         .copied()
@@ -993,15 +974,7 @@ impl Store {
             let facts = if pairs.is_empty() {
                 LinkFacts::new()
             } else {
-                let typed: Vec<i64> = eids
-                    .iter()
-                    .copied()
-                    .filter(|e| {
-                        options.include_archived
-                            || vals.get(e).is_some_and(|v| v.contains_key(TYPE_KEY))
-                    })
-                    .collect();
-                link_facts(&self.conn, &view, &typed, &pairs)?
+                link_facts(&self.conn, &view, &eids, &pairs)?
             };
             let empty = BTreeMap::new();
             for (eid, id) in &cands {
@@ -1009,9 +982,6 @@ impl Store {
                     continue;
                 }
                 let v = vals.get(eid).unwrap_or(&empty);
-                if !options.include_archived && !v.contains_key(TYPE_KEY) {
-                    continue;
-                }
                 let linked = |t: &str, d: Direction| facts.contains(&(*eid, t.to_owned(), d));
                 if !matches_linked(filter, id, v, &linked) {
                     continue;
@@ -1419,9 +1389,6 @@ impl Store {
         link_pairs(filter, &mut pairs);
         let mut keys = BTreeSet::new();
         let all_keys = options.values || !keys_of(&full, &mut keys);
-        if !options.include_archived {
-            keys.insert(TYPE_KEY.to_owned());
-        }
         let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
         let mut after: Option<(SqlValue, i64)> = match &options.cursor {
             None => None,
@@ -1474,8 +1441,7 @@ impl Store {
         };
         let keep = |eid: i64, id: &str, v: &BTreeMap<String, Value>, facts: &LinkFacts| {
             let linked = |t: &str, d: Direction| facts.contains(&(eid, t.to_owned(), d));
-            (options.include_archived || v.contains_key(TYPE_KEY))
-                && matches_linked(&full, id, v, &linked)
+            matches_linked(&full, id, v, &linked)
         };
         let row = |id: &str, v: BTreeMap<String, Value>| FindRow {
             id: id.to_owned(),

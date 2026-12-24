@@ -220,48 +220,20 @@ impl Winners {
             .collect()
     }
 
-    fn typed(&self, ent: &str) -> bool {
-        self.vals
-            .get(&(ent.to_owned(), TYPE_KEY.to_owned()))
-            .is_some_and(
-                |(_, _, _, ev)| matches!(&ev.kind, Kind::Val { val, .. } if !val.is_null()),
-            )
-    }
-
-    /// The non-null `type` text of an entity, the key `Store::prove` uses.
-    fn type_of(&self, ent: &str) -> Option<String> {
-        match self.vals.get(&(ent.to_owned(), TYPE_KEY.to_owned())) {
-            Some((_, _, _, ev)) => match &ev.kind {
-                Kind::Val {
-                    val: Value::Text(t),
-                    ..
-                } => Some(t.clone()),
-                _ => None,
-            },
-            None => None,
-        }
-    }
-
     fn exists(&self, ent: &str) -> bool {
         self.vals.keys().any(|(e, _)| e == ent)
             || self.lnks.keys().any(|(s, _, d)| s == ent || d == ent)
     }
 
-    fn archived(&self, ent: &str) -> bool {
-        self.vals
-            .get(&(ent.to_owned(), TYPE_KEY.to_owned()))
-            .is_some_and(|(_, _, _, ev)| matches!(&ev.kind, Kind::Val { val, .. } if val.is_null()))
-    }
-
-    fn links(&self, m: &Model, ent: &str, ty: &str, dir: Direction, typed_only: bool) -> Vec<Link> {
+    fn links(&self, m: &Model, ent: &str, ty: &str, dir: Direction) -> Vec<Link> {
         let mut out: Vec<Link> = Vec::new();
         for ((s, t, d), (_, seq, br, ev)) in &self.lnks {
             if t != ty {
                 continue;
             }
-            let (me, other) = match dir {
-                Direction::Outbound => (s, d),
-                Direction::Inbound => (d, s),
+            let me = match dir {
+                Direction::Outbound => s,
+                Direction::Inbound => d,
             };
             let Kind::Lnk {
                 sort: Some(sort), ..
@@ -269,7 +241,7 @@ impl Winners {
             else {
                 continue;
             };
-            if me != ent || (typed_only && !self.typed(other)) {
+            if me != ent {
                 continue;
             }
             out.push(Link {
@@ -713,7 +685,7 @@ fn step(rig: &mut Rig, r: &mut Rng, seed: u64, i: usize) {
         14 => {
             let e = ent(r.below(ENTS));
             if tr {
-                eprintln!("{ctx}: archive (type = null) b{b} {e}");
+                eprintln!("{ctx}: clear type b{b} {e}");
             }
             let want = rig
                 .m
@@ -723,7 +695,7 @@ fn step(rig: &mut Rig, r: &mut Rng, seed: u64, i: usize) {
                 "a",
                 vec![Op::clear(&e, TYPE_KEY)],
             ));
-            assert_eq!(want.is_some(), got.is_ok(), "{ctx}: archive");
+            assert_eq!(want.is_some(), got.is_ok(), "{ctx}: clear type");
         }
         15..=16 => {
             let author = if r.chance(1, 2) { "a" } else { "b" };
@@ -805,33 +777,24 @@ fn rename_burst(rig: &mut Rig, r: &mut Rng, b: usize, ctx: &str, tr: bool) {
 
 // --- comparing reads ----------------------------------------------------------------
 
-/// Some rules share a link group with others but want another child type,
-/// and some child types are never followed, so the child-type check matters.
+/// Some types share link groups, some follow none, and the wildcard rules
+/// apply to every entity, typed or not, after its own type's.
 fn follow_map() -> Follow {
-    let rule = |t: &str, d: Direction, c: &str| FollowRule::new(t, d, c);
+    let rule = |t: &str, d: Direction| FollowRule::new(t, d);
     HashMap::from([
         (
             "task".to_owned(),
-            vec![
-                rule("child", Direction::Outbound, "note"),
-                rule("child", Direction::Outbound, "task"),
-            ],
+            vec![rule("child", Direction::Outbound)],
         ),
         (
             "list".to_owned(),
-            vec![
-                rule("child", Direction::Outbound, "task"),
-                rule("ref", Direction::Outbound, "list"),
-                rule("child", Direction::Outbound, "list"),
-            ],
+            vec![rule("ref", Direction::Outbound), rule("child", Direction::Outbound)],
         ),
         (
             "note".to_owned(),
-            vec![
-                rule("child", Direction::Inbound, "list"),
-                FollowRule::any("ref", Direction::Outbound),
-            ],
+            vec![rule("child", Direction::Inbound), rule("ref", Direction::Outbound)],
         ),
+        (WILDCARD.to_owned(), vec![rule("ref", Direction::Inbound)]),
     ])
 }
 
@@ -876,10 +839,11 @@ fn model_walk(
         if !descend(&path, &node) {
             return;
         }
-        let rules = match node.values.get(TYPE_KEY) {
-            Some(Value::Text(t)) => follow.get(t).cloned().unwrap_or_default(),
+        let mut rules = match node.values.get(TYPE_KEY) {
+            Some(Value::Text(t)) if t != WILDCARD => follow.get(t).cloned().unwrap_or_default(),
             _ => vec![],
         };
+        rules.extend(follow.get(WILDCARD).cloned().unwrap_or_default());
         // Group by group, in the order the rules first name each group; in
         // link order within a group.
         let mut groups: Vec<(String, Direction)> = Vec::new();
@@ -891,17 +855,13 @@ fn model_walk(
         }
         let mut kids: Vec<String> = Vec::new();
         for (ty, dir) in &groups {
-            for l in w.links(m, &id, ty, *dir, true) {
+            for l in w.links(m, &id, ty, *dir) {
                 let other = if *dir == Direction::Outbound {
                     l.destination
                 } else {
                     l.source
                 };
-                let child = w.type_of(&other);
-                let accepted = rules.iter().any(|r| {
-                    &r.link_type == ty && r.direction == *dir && r.accepts(child.as_deref())
-                });
-                if accepted && !kids.contains(&other) {
+                if !kids.contains(&other) {
                     kids.push(other);
                 }
             }
@@ -951,33 +911,23 @@ fn compare_reads(rig: &Rig, ctx: &str) {
             );
         }
         let ex = rig.store.exists(*id, &refs).unwrap();
-        let ar = rig.store.is_archived(*id, &refs).unwrap();
         for e in &refs {
             assert_eq!(ex[*e], w.exists(e), "{ctx}: exists {e} on {b}");
-            assert_eq!(ar[*e], w.archived(e), "{ctx}: archived {e} on {b}");
         }
-        for typed in [true, false] {
-            let groups = [
-                ("child", Direction::Outbound),
-                ("child", Direction::Inbound),
-                ("ref", Direction::Outbound),
-                ("ref", Direction::Inbound),
-            ];
-            let got = if typed {
-                rig.store.links(*id, &refs, &groups).unwrap()
-            } else {
-                rig.store
-                    .links_including_archived(*id, &refs, &groups)
-                    .unwrap()
-            };
-            for e in &refs {
-                for (ty, dir) in groups {
-                    assert_eq!(
-                        got[*e][&(ty.to_owned(), dir)],
-                        w.links(&rig.m, e, ty, dir, typed),
-                        "{ctx}: links {e} {ty} {dir:?} typed={typed} on {b}"
-                    );
-                }
+        let groups = [
+            ("child", Direction::Outbound),
+            ("child", Direction::Inbound),
+            ("ref", Direction::Outbound),
+            ("ref", Direction::Inbound),
+        ];
+        let got = rig.store.links(*id, &refs, &groups).unwrap();
+        for e in &refs {
+            for (ty, dir) in groups {
+                assert_eq!(
+                    got[*e][&(ty.to_owned(), dir)],
+                    w.links(&rig.m, e, ty, dir),
+                    "{ctx}: links {e} {ty} {dir:?} on {b}"
+                );
             }
         }
     }
@@ -1281,12 +1231,11 @@ fn compare_finds(rig: &Rig, r: &mut Rng, ctx: &str) {
             crate::find::knobs::NO_CONTAINS_FN.store(r.below(2) as u8, Ordering::Relaxed);
             crate::find::knobs::NO_OVERFETCH.store(r.below(2) as u8, Ordering::Relaxed);
             crate::find::knobs::EQ_CAP.store([0, 1, 50][r.below(3)], Ordering::Relaxed);
-            let include_archived = r.chance(1, 3);
             let mut want: Vec<String> = names
                 .iter()
-                .filter(|e| w.exists(e) && (include_archived || w.typed(e)))
+                .filter(|e| w.exists(e))
                 .filter(|e| {
-                    let linked = |t: &str, d: Direction| !w.links(&rig.m, e, t, d, true).is_empty();
+                    let linked = |t: &str, d: Direction| !w.links(&rig.m, e, t, d).is_empty();
                     crate::find::matches_linked(&filter, e, &w.values(e), &linked)
                 })
                 .cloned()
@@ -1330,7 +1279,6 @@ fn compare_finds(rig: &Rig, r: &mut Rng, ctx: &str) {
                             cursor,
                             order: order.clone(),
                             values,
-                            include_archived,
                             scan_limit,
                         },
                     )
@@ -1376,7 +1324,7 @@ fn compare_finds(rig: &Rig, r: &mut Rng, ctx: &str) {
             }
             assert_eq!(
                 got, want,
-                "{ctx}: find {filter:?} on {b} (archived {include_archived}, {order:?}, limit {limit}, scan {scan_limit})"
+                "{ctx}: find {filter:?} on {b} ({order:?}, limit {limit}, scan {scan_limit})"
             );
         }
     }

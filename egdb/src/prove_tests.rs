@@ -34,8 +34,8 @@ impl Fix {
         self.write(branch, vec![Op::set(entity, TYPE_KEY, ty)]);
     }
 
-    /// Archive an entity (clear its type).
-    fn archive(&mut self, branch: BranchId, entity: &str) {
+    /// Clear an entity's type.
+    fn untype(&mut self, branch: BranchId, entity: &str) {
         self.write(branch, vec![Op::clear(entity, TYPE_KEY)]);
     }
 
@@ -53,16 +53,13 @@ impl Fix {
     }
 }
 
-/// A follow map from `(parent type, link type, direction, child type)`;
-/// a child type of `None` is the wildcard.
-fn fol(rules: &[(&str, &str, Direction, Option<&str>)]) -> Follow {
+/// A follow map from `(parent type, link type, direction)`.
+fn fol(rules: &[(&str, &str, Direction)]) -> Follow {
     let mut m: Follow = HashMap::new();
-    for (p, lt, d, c) in rules {
-        m.entry((*p).to_owned()).or_default().push(FollowRule {
-            link_type: (*lt).to_owned(),
-            direction: *d,
-            child_type: c.map(str::to_owned),
-        });
+    for (p, lt, d) in rules {
+        m.entry((*p).to_owned())
+            .or_default()
+            .push(FollowRule::new(*lt, *d));
     }
     m
 }
@@ -204,8 +201,8 @@ fn chain(f: &mut Fix) -> Follow {
     f.link(b, "R", "M", "child");
     f.link(b, "M", "I", "child");
     fol(&[
-        ("org", "child", Outbound, Some("folder")),
-        ("folder", "child", Outbound, Some("doc")),
+        ("org", "child", Outbound),
+        ("folder", "child", Outbound),
     ])
 }
 
@@ -228,32 +225,20 @@ fn direct_child_and_multi_hop_chain() {
 }
 
 #[test]
-fn the_child_type_must_match_unless_it_is_the_wildcard() {
+fn a_rule_reaches_children_of_any_type() {
     let mut f = Fix::new();
     let b = f.main;
     f.typ(b, "S", "system");
     f.typ(b, "Q", "requirement");
     f.typ(b, "T", "test");
     f.link(b, "S", "Q", "contains");
-    f.link(b, "S", "T", "contains");
     f.link(b, "S", "T", "verified by");
-    let r = fol(&[
-        ("system", "contains", Outbound, Some("requirement")),
-        ("system", "verified by", Outbound, Some("test")),
-    ]);
+    f.link(b, "S", "U", "contains"); // U has no type
+    let r = fol(&[("system", "contains", Outbound)]);
     assert_eq!(path_of(&prove(&f, b, &["S"], "Q", &r)), ["S", "Q"]);
-    // T is reached by `verified by`, not by `contains` (wrong child type).
-    let ProveOutcome::Proved(p) = prove(&f, b, &["S"], "T", &r) else {
-        panic!("T is verified by S")
-    };
-    assert_eq!(p.links[0].link_type, "verified by");
-    let only_contains = fol(&[("system", "contains", Outbound, Some("requirement"))]);
-    assert_eq!(
-        prove(&f, b, &["S"], "T", &only_contains),
-        ProveOutcome::NoPath
-    );
-    let any = fol(&[("system", "contains", Outbound, None)]);
-    assert_eq!(path_of(&prove(&f, b, &["S"], "T", &any)), ["S", "T"]);
+    assert_eq!(path_of(&prove(&f, b, &["S"], "U", &r)), ["S", "U"]);
+    // Only the link type decides: `verified by` is not followed.
+    assert_eq!(prove(&f, b, &["S"], "T", &r), ProveOutcome::NoPath);
 }
 
 #[test]
@@ -272,7 +257,7 @@ fn inbound_rules_step_against_the_link() {
     f.typ(b, "G", "group");
     f.typ(b, "U", "user");
     f.link(b, "U", "G", "member"); // U -> G
-    let r = fol(&[("group", "member", Inbound, Some("user"))]);
+    let r = fol(&[("group", "member", Inbound)]);
     assert_eq!(path_of(&prove(&f, b, &["G"], "U", &r)), ["G", "U"]);
 }
 
@@ -382,7 +367,7 @@ fn cycles_do_not_trap_the_search() {
     f.link(b, "B", "C", "child");
     f.link(b, "C", "A", "child");
     f.link(b, "C", "D", "child");
-    let r = fol(&[("folder", "child", Outbound, None)]);
+    let r = fol(&[("folder", "child", Outbound)]);
     assert_eq!(
         path_of(&prove(&f, b, &["A"], "D", &r)),
         ["A", "B", "C", "D"]
@@ -414,10 +399,6 @@ fn max_depth_cuts_long_paths() {
     f.typ(b, "L", "folder");
     f.link(b, "R", "L", "child");
     f.link(b, "L", "M", "child");
-    let mut r = r;
-    r.get_mut("folder")
-        .unwrap()
-        .push(FollowRule::new("child", Outbound, "folder"));
     let long_only = |p: &[String], _: &WalkNode| p.len() == 4;
     let o = prove_vs_walk(&f, b, &["R"], "I", &r, |_, _| true, long_only);
     assert_eq!(path_of(&o), ["R", "L", "M", "I"]);
@@ -442,7 +423,7 @@ fn max_nodes_budget_gives_unknown() {
     }
     f.typ(b, "D", "doc");
     f.link(b, "F19", "D", "child");
-    let r = fol(&[("folder", "child", Outbound, None)]);
+    let r = fol(&[("folder", "child", Outbound)]);
     let budget = |n| ProveOptions {
         max_nodes: Some(n),
         ..Default::default()
@@ -490,26 +471,21 @@ fn stats_are_populated() {
     assert_eq!(s.depth_reached, 2);
 }
 
-// --- archive, undo, merge, views --------------------------------------------
+// --- untyped entities, undo, merge, views ----------------------------------
 
 #[test]
-fn archived_entities_block_then_restore() {
+fn untyped_entities_are_reached_and_follow_only_wildcard_rules() {
     let mut f = Fix::new();
-    let r = chain(&mut f);
+    let mut r = chain(&mut f);
     let b = f.main;
-    f.archive(b, "M");
+    f.untype(b, "I");
+    assert_eq!(path_of(&prove(&f, b, &["R"], "I", &r)), ["R", "M", "I"]);
+    // An untyped entity follows no type's rules...
+    f.untype(b, "M");
     assert_eq!(prove(&f, b, &["R"], "I", &r), ProveOutcome::NoPath);
-    f.typ(b, "M", "folder");
-    assert!(matches!(
-        prove(&f, b, &["R"], "I", &r),
-        ProveOutcome::Proved(_)
-    ));
-    f.archive(b, "I");
-    assert_eq!(prove(&f, b, &["R"], "I", &r), ProveOutcome::NoPath);
-    f.typ(b, "I", "doc");
-    // An archived start is visited, but its type follows nothing.
-    f.archive(b, "R");
-    assert_eq!(prove(&f, b, &["R"], "I", &r), ProveOutcome::NoPath);
+    // ...but the wildcard rules apply to it.
+    r.insert(WILDCARD.to_owned(), vec![FollowRule::new("child", Outbound)]);
+    assert_eq!(path_of(&prove(&f, b, &["R"], "I", &r)), ["R", "M", "I"]);
 }
 
 #[test]
@@ -519,7 +495,7 @@ fn undo_of_link_batch_removes_proof() {
     f.typ(b, "R", "org");
     f.typ(b, "I", "doc");
     f.link(b, "R", "I", "child");
-    let r = fol(&[("org", "child", Outbound, Some("doc"))]);
+    let r = fol(&[("org", "child", Outbound)]);
     assert!(matches!(
         prove(&f, b, &["R"], "I", &r),
         ProveOutcome::Proved(_)
@@ -536,8 +512,8 @@ fn merge_brings_in_the_link() {
     f.typ(main, "M", "folder");
     f.link(main, "R", "M", "child");
     let r = fol(&[
-        ("org", "child", Outbound, None),
-        ("folder", "child", Outbound, None),
+        ("org", "child", Outbound),
+        ("folder", "child", Outbound),
     ]);
     let agent = f.store.fork(main, BranchId::generate()).unwrap();
     f.typ(agent, "I", "doc");
@@ -561,7 +537,7 @@ fn past_link_absent_at_head_present_on_frozen_view_and_fork() {
         .create_branch(BranchId::generate(), &[ParentRef::new(b, SeqRange::up_to(with_link))])
         .unwrap();
     f.write(b, vec![Op::unlink("O", "D", "child")]);
-    let r = fol(&[("org", "child", Outbound, Some("doc"))]);
+    let r = fol(&[("org", "child", Outbound)]);
     assert_eq!(prove(&f, b, &["O"], "D", &r), ProveOutcome::NoPath);
     assert_eq!(path_of(&prove(&f, snap, &["O"], "D", &r)), ["O", "D"]);
     assert_eq!(path_of(&prove(&f, frozen, &["O"], "D", &r)), ["O", "D"]);
@@ -588,9 +564,9 @@ fn three_branch_stack_links_from_different_layers() {
     f.typ(b2, "D", "doc");
     f.link(b2, "C", "D", "child");
     let r = fol(&[
-        ("org", "child", Outbound, Some("folder")),
-        ("folder", "child", Outbound, Some("folder")),
-        ("folder", "child", Outbound, Some("doc")),
+        ("org", "child", Outbound),
+        ("folder", "child", Outbound),
+        ("folder", "child", Outbound),
     ]);
     assert_eq!(
         path_of(&prove(&f, b2, &["A"], "D", &r)),
@@ -636,14 +612,10 @@ fn prove_agrees_with_walk_on_random_graphs() {
         }
         f.write(b, ops);
         let mut rules = Vec::new();
-        for p in types {
+        for p in types.iter().chain([&WILDCARD]) {
             for _ in 0..next(3) {
-                let child = match next(4) {
-                    0 => None,
-                    k => Some(types[(k - 1) as usize]),
-                };
                 let d = if next(3) == 0 { Inbound } else { Outbound };
-                rules.push((p, links[next(2) as usize], d, child));
+                rules.push((*p, links[next(2) as usize], d));
             }
         }
         let follow = fol(&rules);

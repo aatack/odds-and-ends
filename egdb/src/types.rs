@@ -11,8 +11,8 @@ pub type Seq = i64;
 /// Unix time in milliseconds.
 pub type Timestamp = i64;
 
-/// The value key that names an entity's type. Archiving an entity writes null
-/// here (there are no delete events), so a search by type skips archived ones.
+/// The value key that names an entity's type: the key a walk's follow map is
+/// keyed by. It is a normal value, and may be null or absent.
 pub const TYPE_KEY: &str = "type";
 
 /// How long after a batch its author may still undo it.

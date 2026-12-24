@@ -3,7 +3,7 @@
 // values no longer match goes, and a written entity that now matches comes in
 // at its place in the order. So a find, too, answers a write at once.
 
-import { isTyped, linkTestOf, type EntityView } from './cache.js'
+import { linkTestOf, type EntityView } from './cache.js'
 import { compareText, decide } from './filter.js'
 import type { EntityId, Filter, FindOrder, Value } from './types.js'
 
@@ -19,7 +19,6 @@ export interface LocalizeInput {
   done: boolean
   filter: Filter
   order?: FindOrder
-  includeArchived?: boolean
   /** Entities written locally since the query was asked. */
   written: ReadonlySet<EntityId>
   /**
@@ -33,7 +32,7 @@ export interface LocalizeInput {
 }
 
 export function localize(view: EntityView, input: LocalizeInput): EntityId[] {
-  const { ids, done, filter, order = 'entity_id', includeArchived = false, written, loaded = [] } = input
+  const { ids, done, filter, order = 'entity_id', written, loaded = [] } = input
   // `undefined`: the cache can't tell (values, or a link group that a
   // `has_link` reads, not loaded), so the server's answer stands: a listed
   // row stays and an unlisted one stays out.
@@ -41,8 +40,7 @@ export function localize(view: EntityView, input: LocalizeInput): EntityId[] {
     const record = view.get(id)
     const values = record?.values
     if (!record || !values) return undefined
-    if (!includeArchived && !isTyped(values)) return false
-    return decide(filter, id, values, linkTestOf(view, record))
+    return decide(filter, id, values, linkTestOf(record))
   }
   const out = ids.filter((id) => !written.has(id) || ok(id) !== false)
   if (written.size === 0 && loaded.length === 0) return out

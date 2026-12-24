@@ -7,7 +7,7 @@ import type { Item, ItemInfo, ItemInfoDetail } from './types'
 import { detailNeeds, detailOf, GROUPS, inferredDetailOf, infoOf, itemNeeds, itemOf, key, others } from './model'
 
 /** The walk down a tree of notes: `notes` links out of any item. */
-export const NOTES_FOLLOW = { [WILDCARD]: [['notes', 'outbound', null]] } as const
+export const NOTES_FOLLOW = { [WILDCARD]: [['notes', 'outbound']] } as const
 
 /**
  * A tree's notes as a reader for its text (shared/text.ts), read with egdb's walk: the walk is loaded into the cache
@@ -40,7 +40,7 @@ export async function loadNotes(egdb: Egdb, root: string): Promise<{ notes: (id:
  * script nobody owns is never reached.
  */
 export function runnableScripts(view: EntityView, me: string): Set<string> {
-  const query: WalkQuery = { follow: { [WILDCARD]: [['owns', 'outbound', null]] }, descend: { in: { key: 'type', values: ['user', 'bot'] } } }
+  const query: WalkQuery = { follow: { [WILDCARD]: [['owns', 'outbound']] }, descend: { in: { key: 'type', values: ['user', 'bot'] } } }
   const { rows } = computeWindow(view, { root: [me], query, offset: 0, limit: 100_000, lookahead: 0, maxSteps: 1_000_000 })
   const live = (id: string) => !!view.get(id)?.values?.type
   return new Set(rows.filter((r) => r.values?.type === 'script' && r.path.every(live)).map((r) => r.id))

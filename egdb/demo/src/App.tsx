@@ -4,7 +4,7 @@ import { useFind, useUndo, useWalk, useWrite } from 'egdb-client/react'
 import { useRef, useState } from 'react'
 
 const ROW = 26
-const FOLLOW: Follow = { list: [['child', 'outbound', 'list'], ['child', 'outbound', 'task']] }
+const FOLLOW: Follow = { list: [['child', 'outbound']] }
 const ROOT: Path = ['root']
 
 export function App() {
@@ -129,7 +129,7 @@ function Row({ row, onToggle, expand }: { row: TreeRow | undefined; onToggle: (p
       {row.status === 'ready' && (
         <span style={{ marginLeft: 'auto', marginRight: 8, color: '#aaa', fontSize: 12 }}>
           <span onClick={addChild} title="Add a child">＋</span>{' '}
-          {row.depth > 0 && <span onClick={() => void writer.archive(row.id)} title="Archive">×</span>}
+          {row.depth > 0 && <span onClick={() => void writer.unlink(row.path[row.path.length - 2]!, row.id, 'child')} title="Remove from its parent">×</span>}
         </span>
       )}
     </div>

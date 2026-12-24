@@ -6,7 +6,7 @@ import type { Path } from '../src/types.js'
 import { computeWindow, countBefore, type WalkQuery } from '../src/walk.js'
 
 const child = groupKey('child', 'outbound')
-const query: WalkQuery = { follow: { list: [['child', 'outbound', 'list'], ['child', 'outbound', 'task']] } }
+const query: WalkQuery = { follow: { list: [['child', 'outbound']] } }
 
 /** A cache from `{ id: [type, ...children] }`; every entity fully loaded. */
 function cache(tree: Record<string, [string, ...string[]]>, skip: string[] = []): CacheState {
@@ -131,7 +131,7 @@ describe('computeWindow', () => {
         op.set('new', 'type', 'task'),
         op.link('root', 'new', 'child', { explicit: 0.5 }),
         op.set('b', 'text', 'edited'),
-        op.archive('c2'),
+        op.unlink('c1', 'c2', 'child'),
         op.unlink('a', 'a1', 'child'),
       ],
     }
@@ -141,27 +141,19 @@ describe('computeWindow', () => {
     expect(w.rows.find((r) => r.id === 'c1')?.hasChildren).toBe(false)
   })
 
-  it('follows a link only to the child types of its rules, in link order per group', () => {
+  it('follows every child of a followed link type, whatever its type, in link order', () => {
     const typed = { ...tree, root: ['list', 'a', 'n', 'b', 'c'] as [string, ...string[]], n: ['note'] as [string, ...string[]] }
     const view = viewOf(cache(typed))
-    const lists: WalkQuery = { follow: { list: [['child', 'outbound', 'list']] } }
-    expect(paths(computeWindow(view, { root: ['root'], query: lists, offset: 0, limit: 100 }))).toEqual([
-      'root',
-      'root/a',
-      'root/c',
-      'root/c/c1',
-    ])
-    // Two child types on one group keep the link order; the note is not followed.
-    const both: WalkQuery = { follow: { list: [['child', 'outbound', 'task'], ['child', 'outbound', 'list']] } }
-    expect(paths(computeWindow(view, { root: ['root'], query: both, offset: 0, limit: 100 }))).toEqual(order)
-    // The wildcard child type follows every typed child.
-    const any: WalkQuery = { follow: { list: [['child', 'outbound', null]] } }
-    expect(paths(computeWindow(view, { root: ['root'], query: any, offset: 0, limit: 100 }))).toContain('root/n')
-    // A child that is not loaded may be of a followed type: it shows, and loads.
+    const w = paths(computeWindow(view, { root: ['root'], query, offset: 0, limit: 100 }))
+    expect(w.slice(0, 5)).toEqual(['root', 'root/a', 'root/a/a1', 'root/a/a2', 'root/n'])
+    // Filtering by type is `include`'s: the note is walked, then left out.
+    const notes: WalkQuery = { ...query, include: f.not(f.eq('type', 'note')) }
+    expect(paths(computeWindow(view, { root: ['root'], query: notes, offset: 0, limit: 100 }))).not.toContain('root/n')
+    // A child that is not loaded shows, and loads.
     const partial = viewOf(cache(typed, ['n']))
-    const w = computeWindow(partial, { root: ['root'], query: both, offset: 0, limit: 100 })
-    expect(paths(w)).toContain('root/n')
-    expect(w.missing.forward).toEqual(['root', 'n'])
+    const p = computeWindow(partial, { root: ['root'], query, offset: 0, limit: 100 })
+    expect(paths(p)).toContain('root/n')
+    expect(p.missing.forward).toEqual(['root', 'n'])
   })
 
   it('never walks through an entity already on the path', () => {
@@ -179,7 +171,7 @@ describe('computeWindow', () => {
   })
 
   it('follows the wildcard rules from every typed entity, after its own', () => {
-    const wild: WalkQuery = { follow: { '*': [['child', 'outbound', null]] } }
+    const wild: WalkQuery = { follow: { '*': [['child', 'outbound']] } }
     const view = viewOf(cache({ ...tree, b: ['task', 'x'], x: ['widget'] }))
     const all = computeWindow(view, { root: ['root'], query: wild, offset: 0, limit: 100 })
     expect(paths(all)).toEqual([...order.slice(0, 5), 'root/b/x', ...order.slice(5)])

@@ -8,7 +8,7 @@ import type { Inspection, LogEntry, LogQuery } from './types'
 /** Every link type the app writes. */
 export const LINK_TYPES = ['comments', 'notes', 'pins', 'assignees', 'owns'] as const
 
-type Reader = { client: Pick<EgdbClient, 'log' | 'values' | 'linksIncludingArchived'>; branch: string }
+type Reader = { client: Pick<EgdbClient, 'log' | 'values' | 'links'>; branch: string }
 
 /** One event of egdb's log, as the edit log shows it. */
 export const logEntryOf = (c: Change): LogEntry =>
@@ -41,13 +41,13 @@ export async function setBy({ client, branch }: Reader, keys: string[] | null, e
   return out
 }
 
-/** An item as egdb holds it: its values (with who set each, and when), its links (removed ones too), who made it and when. */
+/** An item as egdb holds it: its values (with who set each, and when), its links, who made it and when. */
 export async function inspectItem(reader: Reader, id: string): Promise<Inspection> {
   const { client, branch } = reader
   const values = (await client.values(branch, [id]))[id] ?? {}
   const set = (await setBy(reader, null, [id])).get(id) ?? {}
   const groups = LINK_TYPES.flatMap((t) => [[t, 'outbound'], [t, 'inbound']] as const)
-  const got = (await client.linksIncludingArchived(branch, [id], groups))[id] ?? []
+  const got = (await client.links(branch, [id], groups))[id] ?? []
   const links = got.flatMap((g) =>
     g.links.map((l) => ({
       type: g.link_type,

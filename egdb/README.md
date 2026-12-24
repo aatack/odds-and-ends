@@ -15,7 +15,7 @@ The design is in [`DESIGN.md`](DESIGN.md).
     - `Explicit(f64)`: stored as is.
     - `Removed`: stored as NULL.
   - The tables keep one nullable `sort REAL` column. Reads sort live links by it.
-- **Entities.** There are no create or delete events. An entity exists when it has events. To delete (archive) an entity, write null to its `type` with a plain write. To restore it, write the type again. An index on `(key, value)` serves "entities of type X". `links` shows only entities whose `type` is not null. Entities that never had a type are hidden too. `links_including_archived` skips this filter.
+- **Entities.** There are no create or delete events. An entity exists when it has events. There is no delete or restore: no read hides an entity, whatever its `type`. An index on `(key, value)` serves "entities of type X".
 - **Sequence IDs.** Every event has a per-branch sequence ID, and `(branch, seq)` is unique.
 - **Current and history tables.**
   - `value_current` and `link_current` hold only the last event per target.
@@ -28,7 +28,7 @@ The design is in [`DESIGN.md`](DESIGN.md).
   - `pull` adds one raw range.
   - `set_parents` is rebase.
   - Branches are archived, never deleted.
-- **Batch reads.** `values`, `links`, `links_including_archived`, `exists` and `is_archived` take a batch of entity IDs and return results keyed by ID (one SQL query per view layer, IDs passed with `json_each`). `value` is a thin one-entity helper. Who set a value, and when, is in the log (`log` with `entities` and `keys`: the newest event per key).
+- **Batch reads.** `values`, `links` and `exists` take a batch of entity IDs and return results keyed by ID (one SQL query per view layer, IDs passed with `json_each`). `value` is a thin one-entity helper. Who set a value, and when, is in the log (`log` with `entities` and `keys`: the newest event per key).
 - **Merged views.** The parent list is a stack. Per target, the winner is ordered by `(layer, seq)`: a later entry wins, and the branch's own events are on top. Timestamps do not order events. Every read flattens the parent graph first (depth-first expansion; each branch kept once, at its first place, with its greatest range; open ranges chain, frozen ranges do not), loads each layer from the current table (open) or current + history (bounded), and rolls up with one shared function.
 - **Undo.** Undo works on one branch, for one author, on batches from the last five minutes. It removes the newest batch and moves the rows it replaced back from history. It refuses when a later event changed a target, or when another branch has a frozen range over the batch. Sequence IDs are never reused.
 
@@ -102,7 +102,7 @@ store.add_middleware(|ctx: &WriteContext, _ops: &mut Vec<Op>| {
   - Current/history split
   - Values
   - Links grouped by type, with sorting
-  - Entity existence and archiving
+  - Entity existence
   - Branches: create, fork, pull, merge, rebase, archive
   - Undo
   - Write middleware
@@ -113,7 +113,7 @@ store.add_middleware(|ctx: &WriteContext, _ops: &mut Vec<Op>| {
 
 ## REST API
 
-An optional HTTP wrapper, behind the `server` cargo feature, exposes a minimal subset of the store API (15 JSON endpoints), not one per store operation. Library-only operations that remain (`value`, `links_including_archived`, `exists`, `is_archived`, `pull`, …) are reached over HTTP by composing those endpoints; see the "Replaced endpoints" section of [`API.md`](API.md). The library has no web dependencies without the feature.
+An optional HTTP wrapper, behind the `server` cargo feature, exposes a minimal subset of the store API (15 JSON endpoints), not one per store operation. Library-only operations that remain (`value`, `exists`, `pull`, …) are reached over HTTP by composing those endpoints; see the "Replaced endpoints" section of [`API.md`](API.md). The library has no web dependencies without the feature.
 
 ```sh
 cargo run --release --features server --bin egdb-server -- notes.db --addr 127.0.0.1:7878
@@ -123,7 +123,7 @@ An embedder can open a `Store`, register middleware, and serve it with `egdb::se
 
 ## TypeScript client and demo
 
-- [`client/`](client) is the `egdb-client` npm package: a typed client for the HTTP API, plus a few client-side helpers (`valueEvents`, `linksIncludingArchived`), and React hooks (`useWalk`, `useWalkViewport`, `useFind`, `useWrite`) over a browser cache with optimistic writes. [`client/PARADIGM.md`](client/PARADIGM.md) explains how it reads a large tree.
+- [`client/`](client) is the `egdb-client` npm package: a typed client for the HTTP API, plus a client-side helper (`valueEvents`), and React hooks (`useWalk`, `useWalkViewport`, `useFind`, `useWrite`) over a browser cache with optimistic writes. [`client/PARADIGM.md`](client/PARADIGM.md) explains how it reads a large tree.
 - [`demo/`](demo) is an outline app on the hooks, to try them.
 
 ## Develop

@@ -331,11 +331,7 @@ fn follow() -> Follow {
     TYPES
         .iter()
         .map(|t| {
-            let rules = TYPES
-                .iter()
-                .map(|c| FollowRule::new("child", Direction::Outbound, *c))
-                .collect();
-            ((*t).to_owned(), rules)
+            ((*t).to_owned(), vec![FollowRule::new("child", Direction::Outbound)])
         })
         .collect()
 }

@@ -113,38 +113,13 @@ impl Store {
     /// The last event per `(source, destination, type)` wins. Removed links
     /// (NULL sort) are left out. Each group is sorted ascending by the stored
     /// sort key; ties sort by the other entity's ID.
-    ///
-    /// Implicit filter: the other entity must have a winning `type` value that
-    /// is not null. Archived entities (null type) and entities that never had
-    /// a type are left out. Use [`Store::links_including_archived`] to skip
-    /// the filter.
     pub fn links(
         &self,
         branch: BranchId,
         entities: &[&str],
         groups: &[(&str, Direction)],
     ) -> Result<HashMap<String, LinkGroups>> {
-        self.links_filtered(branch, entities, groups, true)
-    }
-
-    /// [`Store::links`] without the type filter.
-    pub fn links_including_archived(
-        &self,
-        branch: BranchId,
-        entities: &[&str],
-        groups: &[(&str, Direction)],
-    ) -> Result<HashMap<String, LinkGroups>> {
-        self.links_filtered(branch, entities, groups, false)
-    }
-
-    fn links_filtered(
-        &self,
-        branch: BranchId,
-        entities: &[&str],
-        groups: &[(&str, Direction)],
-        typed_only: bool,
-    ) -> Result<HashMap<String, LinkGroups>> {
-        self.links_in(&self.branch_view(branch)?, entities, groups, typed_only)
+        self.links_in(&self.branch_view(branch)?, entities, groups)
     }
 
     /// [`Store::links`] on a view that the caller resolved.
@@ -153,10 +128,9 @@ impl Store {
         view: &View,
         entities: &[&str],
         groups: &[(&str, Direction)],
-        typed_only: bool,
     ) -> Result<HashMap<String, LinkGroups>> {
         let eids = self.lookup(entities)?;
-        self.links_with(view, entities, &eids, groups, typed_only, None)
+        self.links_with(view, entities, &eids, groups, None)
     }
 
     /// [`Store::links_in`] with the interned keys already looked up. `learn`
@@ -167,7 +141,6 @@ impl Store {
         entities: &[&str],
         eids: &HashMap<i64, String>,
         groups: &[(&str, Direction)],
-        typed_only: bool,
         mut learn: Option<&mut HashMap<String, i64>>,
     ) -> Result<HashMap<String, LinkGroups>> {
         let empty: LinkGroups = groups
@@ -191,7 +164,7 @@ impl Store {
             }
             self.note_sql(interval_count(view));
             for ((eid, ty, other_eid), c) in
-                resolve_links(&self.conn, view, &keys, direction, &types, typed_only)?
+                resolve_links(&self.conn, view, &keys, direction, &types)?
             {
                 if let Some(l) = learn.as_deref_mut() {
                     l.insert(c.data.0.clone(), other_eid);
@@ -249,29 +222,6 @@ impl Store {
             .iter()
             .map(|e| {
                 let hit = eids.iter().any(|(k, v)| v == e && found.contains(k));
-                ((*e).to_owned(), hit)
-            })
-            .collect())
-    }
-
-    /// Whether each entity is archived: its winning `type` event wrote null.
-    /// An entity that never had a type is not archived.
-    pub fn is_archived(
-        &self,
-        branch: BranchId,
-        entities: &[&str],
-    ) -> Result<HashMap<String, bool>> {
-        let (view, eids) = self.prepare(branch, entities)?;
-        let keys: Vec<i64> = eids.keys().copied().collect();
-        let archived: HashSet<i64> = resolve_values(&self.conn, &view, &keys, Some(TYPE_KEY))?
-            .into_iter()
-            .filter(|(_, c)| c.data.is_null())
-            .map(|((eid, _), _)| eid)
-            .collect();
-        Ok(entities
-            .iter()
-            .map(|e| {
-                let hit = eids.iter().any(|(k, v)| v == e && archived.contains(k));
                 ((*e).to_owned(), hit)
             })
             .collect())
@@ -349,37 +299,6 @@ pub(crate) fn with_source(current_sql: &str, src: EventSource, history_index: &s
             format!("{current_sql} UNION ALL {history} AND superseded_by > {hi}")
         }
     }
-}
-
-/// The SQL condition "the entity `e.eid` has a winning `type` value in the
-/// view that is not null", for use inside a link query that joins `entities e`.
-///
-/// It is the same decision as rolling up the `type` events of the view, as a
-/// chain of lookups from the top layer down: the first layer (and, inside a
-/// layer, the highest interval) that has a `type` event decides. An open
-/// interval reads the current table only; a bounded one reads the current row
-/// when it is inside the interval, else the newest history row inside it. The
-/// current row is the newest event of its target, so it wins over history.
-fn typed_condition(view: &View) -> String {
-    let mut chain = Vec::new();
-    for src in view.sources.iter().rev() {
-        for &(lo, hi) in src.intervals.iter().rev() {
-            let bid = src.bid;
-            chain.push(format!(
-                "(SELECT vtype FROM value_current WHERE bid = {bid} AND eid = e.eid \
-                 AND key = '{TYPE_KEY}' AND +seq BETWEEN {lo} AND {hi})"
-            ));
-            if hi != crate::view::OPEN {
-                chain.push(format!(
-                    "(SELECT vtype FROM value_history INDEXED BY value_history_target \
-                     WHERE bid = {bid} AND eid = e.eid AND key = '{TYPE_KEY}' \
-                     AND seq BETWEEN {lo} AND {hi} ORDER BY seq DESC LIMIT 1)"
-                ));
-            }
-        }
-    }
-    chain.push("0".to_owned());
-    format!(" AND COALESCE({}) != 0", chain.join(", "))
 }
 
 fn order(src: &Source, seq: Seq, ts: Timestamp) -> Order {
@@ -491,7 +410,7 @@ pub(crate) fn links_sql(direction: Direction) -> (String, &'static str) {
              FROM link_current l{hint} JOIN entities e ON e.eid = l.{other}
              WHERE l.bid = ?1 AND l.{me} IN (SELECT value FROM json_each(?2))
                AND l.link_type IN (SELECT value FROM json_each(?3))
-               AND +l.seq BETWEEN ?4 AND ?5 /*TYPED*/"
+               AND +l.seq BETWEEN ?4 AND ?5"
         ),
         index,
     )
@@ -505,22 +424,14 @@ pub(crate) fn resolve_links(
     eids: &[i64],
     direction: Direction,
     types: &[&str],
-    typed_only: bool,
 ) -> Result<HashMap<LinkKey, LinkCand>> {
     let (base, index) = links_sql(direction);
-    // Only entities with a non-null winning type, decided in the same query.
-    let typed = if typed_only {
-        typed_condition(view)
-    } else {
-        String::new()
-    };
     let batch = json_keys(eids);
     let types = serde_json::to_string(types).expect("strings serialise");
     let mut events = Vec::new();
     for src in &view.sources {
         for &(lo, hi) in &src.intervals {
-            let sql =
-                with_source(&base, EventSource::of((lo, hi)), index).replace("/*TYPED*/", &typed);
+            let sql = with_source(&base, EventSource::of((lo, hi)), index);
             let mut stmt = conn.prepare_cached(&sql)?;
             let mut rows = stmt.query(params![src.bid, batch, types, lo, hi])?;
             while let Some(r) = rows.next()? {

@@ -319,8 +319,8 @@ fn undo_removes_a_transformed_batch_as_one_unit() {
 }
 
 #[test]
-fn archive_and_restore_go_through_middleware() {
-    // Reject path: a middleware that refuses to archive (clear the type).
+fn type_writes_go_through_middleware() {
+    // Reject path: a middleware that refuses to clear the type.
     let (mut store, b) = new_store();
     store
         .write(WriteBatch::new(b, "a", vec![Op::set("e", "type", "task")]))
@@ -330,7 +330,7 @@ fn archive_and_restore_go_through_middleware() {
             .iter()
             .any(|op| matches!(op, Op::SetValue { key, value, .. } if key == TYPE_KEY && value.is_null()))
         {
-            return Err(Error::Rejected("archiving is not allowed".into()));
+            return Err(Error::Rejected("clearing the type is not allowed".into()));
         }
         Ok(())
     });
@@ -338,9 +338,9 @@ fn archive_and_restore_go_through_middleware() {
         .write(WriteBatch::new(b, "a", vec![Op::clear("e", TYPE_KEY)]))
         .unwrap_err();
     assert!(matches!(err, Error::Rejected(_)));
-    assert!(!store.is_archived(b, &["e"]).unwrap()["e"]);
+    assert_eq!(val(&store, b, "e", "type"), Some(Value::Text("task".into())));
 
-    // Transform path: restore goes through a value-rewriting middleware.
+    // Transform path: a type write goes through a value-rewriting middleware.
     let (mut store, b) = new_store();
     store.add_middleware(Lowercase); // also affects the written type
     store

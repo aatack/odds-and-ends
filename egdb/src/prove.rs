@@ -7,7 +7,7 @@
 //!
 //! 1. **Backward.** A layered breadth-first search from the item over the
 //!    reversed follow rules finds every entity that can reach the item by
-//!    valid steps (parent type, link type, direction, child type), with its
+//!    valid steps (parent type, link type, direction), with its
 //!    distance to the item. It reads only the item's ancestors, in batches:
 //!    one link read and one type read per layer. It does not run the
 //!    predicates: they depend on the whole path from the start, which is not
@@ -107,14 +107,6 @@ fn other_end(link: &Link, d: Direction) -> &String {
     }
 }
 
-/// The text of a `type` value.
-fn text(v: Option<&Value>) -> Option<&str> {
-    match v {
-        Some(Value::Text(t)) => Some(t),
-        _ => None,
-    }
-}
-
 /// The node budget and the stats, shared by both phases.
 struct Budget {
     max_nodes: Option<usize>,
@@ -144,7 +136,7 @@ struct Ancestors {
     /// complete before the next one starts.
     dist: HashMap<String, usize>,
     /// The last layer found, each entity with its type text.
-    frontier: Vec<(String, Option<String>)>,
+    frontier: Vec<String>,
     /// The distance of the frontier.
     depth: usize,
     eid_of: HashMap<String, i64>,
@@ -156,9 +148,8 @@ impl Store {
     ///
     /// The walk's rules apply unchanged: `start` is a path whose last ID is
     /// the first node visited and whose earlier IDs are its ancestors; each
-    /// step follows a rule of the parent's type to a child of the rule's
-    /// child type; a node already on the path is not visited again; links to
-    /// archived or untyped entities are not followed; `descend` must accept
+    /// step follows a rule of the parent's type to a child of any type; a
+    /// node already on the path is not visited again; `descend` must accept
     /// every node above the item on the path (the start included), and
     /// `include` must accept the item. The item may be the start. The walk's
     /// paging (`steps`, `next`), visited set and direction do not change
@@ -192,7 +183,7 @@ impl Store {
             None => ProveOutcome::NoPath,
             Some(first) => {
                 let view = self.branch_view(branch)?;
-                let mut back = self.ancestors_start(&view, item, *first == item, &mut budget)?;
+                let mut back = self.ancestors_start(item, *first == item);
                 let mut ld = self.walk_loader(view.clone(), follow, ReadAhead::default());
                 let start_path: Vec<String> = start.iter().map(|s| (*s).to_owned()).collect();
                 let mut searched = 0;
@@ -242,17 +233,9 @@ impl Store {
         })
     }
 
-    /// Phase 1's first layer: the item. It is reached only through links, so
-    /// it needs a (non-null) type to have ancestors; its type text picks the
-    /// rules that can step to it. An item that is the start has no
+    /// Phase 1's first layer: the item. An item that is the start has no
     /// ancestors to look for: no path reaches the start again.
-    fn ancestors_start(
-        &self,
-        view: &View,
-        item: &str,
-        is_start: bool,
-        budget: &mut Budget,
-    ) -> Result<Ancestors> {
+    fn ancestors_start(&self, item: &str, is_start: bool) -> Ancestors {
         let mut back = Ancestors {
             dist: HashMap::from([(item.to_owned(), 0)]),
             frontier: Vec::new(),
@@ -260,12 +243,9 @@ impl Store {
             eid_of: HashMap::new(),
         };
         if !is_start {
-            let types = self.prove_types(view, &[item.to_owned()], &mut back.eid_of, budget)?;
-            if let Some(t) = types.get(item) {
-                back.frontier = vec![(item.to_owned(), text(Some(t)).map(str::to_owned))];
-            }
+            back.frontier = vec![item.to_owned()];
         }
-        Ok(back)
+        back
     }
 
     /// Phase 1's next layer: the entities that step to the frontier by a
@@ -282,28 +262,26 @@ impl Store {
         if !budget.spend(frontier.len()) {
             return Ok(());
         }
-        // The reversed pairs of every rule that accepts some frontier
-        // entity's type: read them all in one batch.
+        // The reversed pairs of every rule: read them all in one batch.
         let mut pairs: Vec<(String, Direction)> = Vec::new();
         for rules in follow.values() {
             for r in rules {
                 let pair = (r.link_type.clone(), reverse(r.direction));
-                if !pairs.contains(&pair) && frontier.iter().any(|(_, t)| r.accepts(t.as_deref())) {
+                if !pairs.contains(&pair) {
                     pairs.push(pair);
                 }
             }
         }
-        let ids: Vec<&str> = frontier.iter().map(|(id, _)| id.as_str()).collect();
+        let ids: Vec<&str> = frontier.iter().map(String::as_str).collect();
         let links = self.prove_links(view, &ids, &pairs, &mut back.eid_of, budget)?;
-        // Candidate parents: (parent, link type, forward direction, the
-        // child's type text).
-        let mut cands: Vec<(String, &str, Direction, Option<&str>)> = Vec::new();
-        for (id, ty) in &frontier {
+        // Candidate parents: (parent, link type, forward direction).
+        let mut cands: Vec<(String, &str, Direction)> = Vec::new();
+        for id in &frontier {
             for (lt, rd) in &pairs {
                 for link in &links[id][&(lt.clone(), *rd)] {
                     let u = other_end(link, *rd);
                     if !back.dist.contains_key(u) {
-                        cands.push((u.clone(), lt, reverse(*rd), ty.as_deref()));
+                        cands.push((u.clone(), lt, reverse(*rd)));
                     }
                 }
             }
@@ -312,17 +290,16 @@ impl Store {
         fresh.sort();
         fresh.dedup();
         let types = self.prove_types(view, &fresh, &mut back.eid_of, budget)?;
-        let mut next: Vec<(String, Option<String>)> = Vec::new();
-        for (u, lt, d, child) in cands {
+        let mut next: Vec<String> = Vec::new();
+        for (u, lt, d) in cands {
             if back.dist.contains_key(&u) {
                 continue;
             }
-            let tu = text(types.get(&u));
             let steps = follow_rules(follow, types.get(&u))
-                .any(|r| r.link_type == lt && r.direction == d && r.accepts(child));
+                .any(|r| r.link_type == lt && r.direction == d);
             if steps {
                 back.dist.insert(u.clone(), back.depth + 1);
-                next.push((u, tu.map(str::to_owned)));
+                next.push(u);
             }
         }
         back.depth += 1;
@@ -354,7 +331,7 @@ impl Store {
             .collect())
     }
 
-    /// The live links of `ids` to typed entities, for `pairs`, in one batched
+    /// The live links of `ids`, for `pairs`, in one batched
     /// read.
     fn prove_links(
         &self,
@@ -367,7 +344,7 @@ impl Store {
         let eids = self.prove_eids(ids.iter().copied(), eid_of)?;
         let groups: Vec<(&str, Direction)> = pairs.iter().map(|(t, d)| (t.as_str(), *d)).collect();
         budget.stats.link_reads += 1;
-        self.links_with(view, ids, &eids, &groups, true, Some(eid_of))
+        self.links_with(view, ids, &eids, &groups, Some(eid_of))
     }
 
     /// The interned keys of the IDs that the store knows, `eid -> ID`,
@@ -465,14 +442,12 @@ where
     I: FnMut(&[String], &WalkNode) -> bool,
 {
     let type_value = |id: &str| ld.nodes.get(id).and_then(|n| n.values.get(crate::TYPE_KEY));
-    let type_of = |id: &str| text(type_value(id));
     steps
         .windows(2)
         .map(|w| {
             let (u, v) = (&w[0], &w[1]);
             let groups = &ld.links[u];
             follow_rules(follow, type_value(u))
-                .filter(|r| r.accepts(type_of(v)))
                 .find_map(|r| {
                     groups[&(r.link_type.clone(), r.direction)]
                         .iter()

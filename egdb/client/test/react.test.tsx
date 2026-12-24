@@ -9,7 +9,7 @@ import { Egdb } from '../src/store.js'
 import type { WalkQuery } from '../src/walk.js'
 import { haveServer, startServer, treeOps, type Running } from './server.js'
 
-const query: WalkQuery = { follow: { list: [['child', 'outbound', 'list'], ['child', 'outbound', 'task']] } }
+const query: WalkQuery = { follow: { list: [['child', 'outbound']] } }
 
 describe.skipIf(!haveServer)('hooks', () => {
   let server: Running
@@ -289,7 +289,7 @@ describe.skipIf(!haveServer)('hooks', () => {
     await act(() => Promise.all([undone, redone]))
     await act(() => egdb.refresh())
     expect(children().find(([id]) => id === 'late')).toEqual(added)
-    await act(() => result.current.writer.write([op.unlink('root', 'late', 'child'), op.archive('late')]))
+    await act(() => result.current.writer.write([op.unlink('root', 'late', 'child'), op.set('late', 'type', null)]))
   })
 
   it("undo never removes the same author's newer batch from another client", async () => {

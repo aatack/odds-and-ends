@@ -1,5 +1,4 @@
-// A thin typed client over the egdb HTTP API: mostly one method per endpoint,
-// with a client-side helper (`linksIncludingArchived`) that composes `/links`.
+// A thin typed client over the egdb HTTP API: one method per endpoint.
 // No caching and no state. The React layer builds on it; it is also usable on
 // its own (in Node, a worker, or a script).
 
@@ -116,18 +115,8 @@ export class EgdbClient {
     branch: BranchId,
     entities: readonly EntityId[],
     groups: readonly LinkPair[],
-    includeArchived = false,
   ): Promise<Record<EntityId, LinkGroup[]>> {
-    return this.call('POST', '/links', { branch, entities, groups, include_archived: includeArchived })
-  }
-
-  /** `links` that also follows links whose other end is an archived entity. A thin helper over `links(..., true)`. */
-  linksIncludingArchived(
-    branch: BranchId,
-    entities: readonly EntityId[],
-    groups: readonly LinkPair[],
-  ): Promise<Record<EntityId, LinkGroup[]>> {
-    return this.links(branch, entities, groups, true)
+    return this.call('POST', '/links', { branch, entities, groups })
   }
 
   find(branch: BranchId, filter: Filter, options?: FindOptions): Promise<FindPage> {

@@ -213,10 +213,8 @@ head: it came from another store, so a client must read what it holds again.
 
 ### POST /links
 
-Request: `{branch, entities, groups, include_archived?}`. A group is a
+Request: `{branch, entities, groups}`. A group is a
 `[link_type, direction]` pair; direction is `"outbound"` or `"inbound"`.
-`include_archived` is a bool (default `false`); when `false` the response hides
-links to archived entities (those with a null type), when `true` it keeps them.
 Response: a map of entity ID to an array of groups, each with its links. A JSON
 object cannot key on the `(type, direction)` pair, so the groups are an array.
 
@@ -246,12 +244,11 @@ Request: `{branch, filter, options?}`. A filter is one of:
 - `{"is_null": {key}}`, `{"not_null": {key}}`;
 - `{"and": [..]}`, `{"or": [..]}`, `{"not": <filter>}`;
 - `{"has_link": {link_type, direction}}`: the entity has at least one live
-  link of that type in that direction (`"outbound"` or `"inbound"`) to an
-  entity with a type, as `/links` returns it. Only `/find` takes it: a
+  link of that type in that direction (`"outbound"` or `"inbound"`), as
+  `/links` returns it. Only `/find` takes it: a
   `/walk` or `/prove` filter with it is refused (400).
 
-`options` is `{limit?, cursor?, order?, values?, include_archived?,
-scan_limit?}`. `order` is `"entity_id"` (the default), `"insertion"`,
+`options` is `{limit?, cursor?, order?, values?, scan_limit?}`. `order` is `"entity_id"` (the default), `"insertion"`,
 `{"value_asc": key}` or `{"value_desc": key}`. Each absent field uses the
 library default. Response: `{rows, next, scanned}`; `next` is the cursor of the
 next page, or `null`.
@@ -270,16 +267,15 @@ curl -s -X POST $URL/find -H 'content-type: application/json' \
 Request: `{branch, start, follow, descend?, include?, collapsed?, options?}`.
 
 - `start` is a path; its last ID is the first node to visit.
-- `follow` maps an entity's type to the `[link_type, direction, child_type]`
-  rules to follow. A rule follows the links of that type and direction to
-  entities whose `type` is `child_type` only. From a system, follow outbound
-  `contains` links to requirements and outbound `verified by` links to tests:
-  `{ "system": [["contains", "outbound", "requirement"], ["verified by", "outbound", "test"]] }`.
-  A `null` child type is the wildcard: children of any type. Children come
-  link group by link group, in the order the rules first name each
-  `(link_type, direction)`, in link order within a group. The rules under
-  the key `"*"` apply to every typed entity, after those of its own type:
-  `{ "*": [["notes", "outbound", null]] }` follows `notes` out of anything.
+- `follow` maps an entity's type to the `[link_type, direction]` rules to
+  follow. A rule follows the links of that type and direction to entities of
+  any type. From a system, follow outbound `contains` and `verified by` links:
+  `{ "system": [["contains", "outbound"], ["verified by", "outbound"]] }`.
+  Children come link group by link group, in the order the rules first name
+  each `(link_type, direction)`, in link order within a group. The rules under
+  the key `"*"` apply to every entity, typed or not, after those of its own
+  type: `{ "*": [["notes", "outbound"]] }` follows `notes` out of anything.
+  To leave out children of some type, use `include`.
 - `descend` and `include` are filters (the same shape as [`/find`](#post-find)),
   tested on each node's id and values. Absent means always true. `include`
   decides if a node is in the result; `descend` decides if the walk goes below
@@ -411,24 +407,18 @@ curl -s -X POST $URL/archive_branch -H 'content-type: application/json' \
 
 Earlier versions had an endpoint for every store operation. The surface is now a
 minimal subset; the operations below have no endpoint of their own and are done
-by composing the ones above. `value`, `links_including_archived`, `exists`,
-`is_archived`, `branch` and `pull` stay as library helpers on `Store`.
-`archive_entity`, `restore_entity`, `value_events`, `children` and `parents`
-were also removed from the library: archiving is a plain write of `type = null`,
-who set a value is the newest event in the log, and a one-group link read goes
+by composing the ones above. `value`, `exists`, `branch` and `pull` stay as
+library helpers on `Store`. `value_events`, `children` and `parents` were also
+removed from the library: who set a value is the newest event in the log, and a one-group link read goes
 through `links`.
 
 | Removed route | Do this instead |
 | --- | --- |
-| `/archive_entity` | `/write` with `type: null` (a `set` whose `value` is `null`). |
-| `/restore_entity` | `/write` with the old `type` (the caller supplies it). |
 | `/value` | `/values`, then take the one key. |
 | `/value_events` | `/log` filtered by `entities` (and `keys` if you want), newest event per key. A clear (`value: null`) means that key has no current value, so drop it. |
-| `/links_including_archived` | `/links` with `include_archived: true`. |
 | `/children` | `/links` with one `[link_type, "outbound"]` group. |
 | `/parents` | `/links` with one `[link_type, "inbound"]` group. |
 | `/exists` | `/log` with those `entities`; an entity exists if any event mentions it (a batch needs more than `limit: 1` across all of them). |
-| `/is_archived` | `/log` on key `type`; archived iff the newest `type` event is a clear (`value: null`). An entity that never had a type is not archived. |
 | `/branch` | `GET /branches`, then pick the one you want. |
 | `/pull` | `GET /branches` (the branch's current parents), then `/set_parents` with that list plus the new `ParentRef`. |
 

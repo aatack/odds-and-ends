@@ -84,21 +84,21 @@ describe('localize', () => {
     ]
     const base = new Map([
       rec('u', { type: 'user' }),
-      rec('gone', {}), // known to have no type
+      rec('gone', {}), // has no type, and a link to it still counts
       rec('a', { type: 'topic' }, { [out]: [link('a', 'u')] }), // listed, still has one
       rec('b', { type: 'topic' }, { [out]: [] }), // listed, lost it here
       rec('c', { type: 'topic' }, { [out]: [link('c', 'u')] }), // gained one here
       rec('d', { type: 'topic' }), // group not loaded, listed
       rec('e', { type: 'topic' }), // group not loaded, not listed
-      rec('g', { type: 'topic' }, { [out]: [link('g', 'gone')] }), // only to an untyped entity
+      rec('g', { type: 'topic' }, { [out]: [link('g', 'gone')] }), // only to an untyped entity: still a link
       rec('n', { type: 'topic' }, {}, true), // new here: no links
     ])
     const view = viewOf({ base, pending: [] })
     const has = f.hasLink('assignees', 'outbound')
     const written = new Set(['a', 'b', 'c', 'd', 'e', 'g', 'n'])
-    expect(localize(view, { ids: ['a', 'b', 'd'], done: true, filter: has, written })).toEqual(['a', 'c', 'd'])
-    expect(localize(view, { ids: ['g'], done: true, filter: has, written })).toEqual(['a', 'c'])
+    expect(localize(view, { ids: ['a', 'b', 'd'], done: true, filter: has, written })).toEqual(['a', 'c', 'd', 'g'])
+    expect(localize(view, { ids: ['g'], done: true, filter: has, written })).toEqual(['a', 'c', 'g'])
     const without = f.and(f.eq('type', 'topic'), f.not(has))
-    expect(localize(view, { ids: ['e'], done: true, filter: without, written })).toEqual(['b', 'e', 'g', 'n'])
+    expect(localize(view, { ids: ['e'], done: true, filter: without, written })).toEqual(['b', 'e', 'n'])
   })
 })

@@ -4,9 +4,8 @@
 //!
 //! Each test keeps the expected final state of every branch by hand (an
 //! overlay of maps, no SQL) and [`check`] compares every read against it:
-//! `find` with every filter kind and order at several page sizes and both
-//! archive settings, `values`, `value`, `exists`, `is_archived`, `links`,
-//! `links_including_archived` and `walk`.
+//! `find` with every filter kind and order at several page sizes, `values`,
+//! `value`, `exists`, `links` and `walk`.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -71,18 +70,12 @@ impl Exp {
             .get(&(ent.to_owned(), TYPE_KEY.to_owned()))
             .is_some_and(|v| !v.is_null())
     }
-    fn archived(&self, ent: &str) -> bool {
-        self.vals
-            .get(&(ent.to_owned(), TYPE_KEY.to_owned()))
-            .is_some_and(Value::is_null)
-    }
     /// (other end, sort) in read order.
     fn links_of(
         &self,
         ent: &str,
         ty: &str,
         dir: Direction,
-        typed_only: bool,
     ) -> Vec<(String, f64)> {
         let mut out: Vec<(String, f64)> = self
             .links
@@ -92,7 +85,7 @@ impl Exp {
                     Direction::Outbound => (s, d),
                     Direction::Inbound => (d, s),
                 };
-                (t == ty && me == ent && sort.is_some() && (!typed_only || self.typed(other)))
+                (t == ty && me == ent && sort.is_some())
                     .then(|| (other.clone(), sort.unwrap()))
             })
             .collect();
@@ -206,7 +199,6 @@ fn check(t: &T, b: BranchId, exp: &Exp, ctx: &str) {
     // Batch and single reads.
     let vals = s.values(b, &refs).unwrap();
     let ex = s.exists(b, &refs).unwrap();
-    let ar = s.is_archived(b, &refs).unwrap();
     for e in &refs {
         assert_eq!(vals[*e], exp.values(e), "{ctx}: values of {e}");
         assert_eq!(
@@ -215,18 +207,13 @@ fn check(t: &T, b: BranchId, exp: &Exp, ctx: &str) {
             "{ctx}: value name of {e}"
         );
         assert_eq!(ex[*e], exp.exists(e), "{ctx}: exists {e}");
-        assert_eq!(ar[*e], exp.archived(e), "{ctx}: archived {e}");
     }
     let groups = [
         ("child", Direction::Outbound),
         ("child", Direction::Inbound),
     ];
-    for typed in [true, false] {
-        let got = if typed {
-            s.links(b, &refs, &groups).unwrap()
-        } else {
-            s.links_including_archived(b, &refs, &groups).unwrap()
-        };
+    {
+        let got = s.links(b, &refs, &groups).unwrap();
         for e in &refs {
             for (ty, dir) in groups {
                 let g: Vec<(String, f64)> = got[*e][&(ty.to_owned(), dir)]
@@ -242,8 +229,8 @@ fn check(t: &T, b: BranchId, exp: &Exp, ctx: &str) {
                     .collect();
                 assert_eq!(
                     g,
-                    exp.links_of(e, ty, dir, typed),
-                    "{ctx}: links {e} {dir:?} typed={typed}"
+                    exp.links_of(e, ty, dir),
+                    "{ctx}: links {e} {dir:?}"
                 );
             }
         }
@@ -251,16 +238,13 @@ fn check(t: &T, b: BranchId, exp: &Exp, ctx: &str) {
 
     // Walk from every typed entity that has children, in pages of 1 and all.
     let kinds = ["task", "note"];
-    let rules: Vec<FollowRule> = kinds
-        .iter()
-        .map(|k| FollowRule::new("child", Direction::Outbound, *k))
-        .collect();
+    let rules = vec![FollowRule::new("child", Direction::Outbound)];
     let follow: Follow = kinds
         .iter()
         .map(|k| ((*k).to_owned(), rules.clone()))
         .collect();
     for root in refs.iter().filter(|e| {
-        !exp.links_of(e, "child", Direction::Outbound, true)
+        !exp.links_of(e, "child", Direction::Outbound)
             .is_empty()
     }) {
         let mut want: Vec<(Vec<String>, BTreeMap<String, Value>)> = Vec::new();
@@ -270,7 +254,7 @@ fn check(t: &T, b: BranchId, exp: &Exp, ctx: &str) {
             if path.len() >= 4 || !exp.typed(&id) {
                 return;
             }
-            for (kid, _) in exp.links_of(&id, "child", Direction::Outbound, true) {
+            for (kid, _) in exp.links_of(&id, "child", Direction::Outbound) {
                 if !path.contains(&kid) {
                     let mut p = path.clone();
                     p.push(kid);
@@ -325,11 +309,11 @@ fn check(t: &T, b: BranchId, exp: &Exp, ctx: &str) {
         FindOrder::ValueAsc(k("n")),
     ];
     for f in filters() {
-        for include_archived in [false, true] {
+        {
             let base: Vec<&String> = t
                 .order
                 .iter()
-                .filter(|e| exp.exists(e) && (include_archived || exp.typed(e)))
+                .filter(|e| exp.exists(e))
                 .filter(|e| crate::find::matches(&f, e, &exp.values(e)))
                 .collect();
             for order in &orders {
@@ -363,7 +347,6 @@ fn check(t: &T, b: BranchId, exp: &Exp, ctx: &str) {
                                     cursor,
                                     order: order.clone(),
                                     values,
-                                    include_archived,
                                     ..Default::default()
                                 },
                             )
@@ -392,7 +375,7 @@ fn check(t: &T, b: BranchId, exp: &Exp, ctx: &str) {
                     );
                     assert_eq!(
                         got, want,
-                        "{ctx}: find {f:?} {order:?} limit {limit} archived {include_archived}"
+                        "{ctx}: find {f:?} {order:?} limit {limit}"
                     );
                 }
             }
@@ -520,11 +503,11 @@ fn a_frozen_fork_after_rename_k_reads_the_names_as_of_k() {
 }
 
 #[test]
-fn archived_and_restored_entities_and_cleared_values() {
+fn cleared_and_reset_types_and_cleared_values() {
     let (mut t, main) = T::new();
     let mut exp = Exp::default();
     let ids = seed(&mut t, main, 8, &mut [&mut exp]);
-    // Archive through the API (type null), clear names, remove a link.
+    // Clear types, clear names, remove a link.
     for e in &ids[..4] {
         t.s.write(WriteBatch::new(main, "a", vec![Op::clear(e, TYPE_KEY)]))
             .unwrap();
@@ -548,8 +531,8 @@ fn archived_and_restored_entities_and_cleared_values() {
     let archived_fork = t.s.fork(main, BranchId::generate()).unwrap();
     let mut exp_af = exp.clone();
     check(&t, main, &exp, "archived");
-    // Restore: type back (a different one for some), names back, link back
-    // with a new sort; then archive one again.
+    // Types back (a different one for some), names back, link back with a
+    // new sort; then clear one type again.
     for (i, e) in ids[..4].iter().enumerate() {
         let ty = if i % 2 == 0 { "task" } else { "note" };
         t.w(

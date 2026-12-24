@@ -125,11 +125,10 @@ const GRANT: &str = "grant";
 const SHARED: &str = "shared_with";
 const MEMBER: &str = "member";
 
-/// The follow map used for every proof in this benchmark: each rule takes a
-/// child of any type, as the old pair-only relationship map did.
+/// The follow map used for every proof in this benchmark.
 fn follow() -> Follow {
     use Direction::{Inbound, Outbound};
-    let any = FollowRule::any;
+    let any = FollowRule::new;
     let mut f: Follow = HashMap::new();
     f.insert("org".into(), vec![any(CHILD, Outbound)]);
     f.insert("team".into(), vec![any(CHILD, Outbound)]);

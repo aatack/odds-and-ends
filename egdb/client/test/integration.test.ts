@@ -6,7 +6,7 @@ import type { WalkQuery } from '../src/walk.js'
 import { computeWindow } from '../src/walk.js'
 import { haveServer, startServer, treeOps, type Running } from './server.js'
 
-const query: WalkQuery = { follow: { list: [['child', 'outbound', 'list'], ['child', 'outbound', 'task']] } }
+const query: WalkQuery = { follow: { list: [['child', 'outbound']] } }
 
 describe.skipIf(!haveServer)('against egdb-server', () => {
   let server: Running
@@ -95,7 +95,7 @@ describe.skipIf(!haveServer)('against egdb-server', () => {
   })
 
   it('matches the server with a wildcard follow key and include_ancestors', async () => {
-    const follow = { '*': [['child', 'outbound', null]] } as const
+    const follow = { '*': [['child', 'outbound']] } as const
     const include = f.in('text', ['item root.1.0.1', 'item root.3.0', 'item root.3.4.1'])
     const all = await server.client.walk(branch, {
       start: ['root'],

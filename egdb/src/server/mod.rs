@@ -310,9 +310,6 @@ struct LinksReq {
     branch: String,
     entities: Vec<String>,
     groups: Vec<(String, DirectionDto)>,
-    /// When true, include links whose endpoints are archived. Default false.
-    #[serde(default)]
-    include_archived: bool,
 }
 
 async fn links(
@@ -321,7 +318,6 @@ async fn links(
 ) -> ApiResult<HashMap<String, Vec<LinkGroupDto>>> {
     let id = parse_branch(&body.branch)?;
     let entities = body.entities;
-    let include_archived = body.include_archived;
     let groups: Vec<(String, Direction)> = body
         .groups
         .into_iter()
@@ -330,11 +326,7 @@ async fn links(
     let map = on_store(&state, move |s| {
         let erefs: Vec<&str> = entities.iter().map(String::as_str).collect();
         let grefs: Vec<(&str, Direction)> = groups.iter().map(|(t, d)| (t.as_str(), *d)).collect();
-        if include_archived {
-            s.links_including_archived(id, &erefs, &grefs)
-        } else {
-            s.links(id, &erefs, &grefs)
-        }
+        s.links(id, &erefs, &grefs)
     })
     .await?;
     let out = map

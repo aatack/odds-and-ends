@@ -7,7 +7,6 @@ export {
   WILDCARD,
   groupKey,
   viewOf,
-  isTyped,
   linkTestOf,
   emptyCache,
   inverseOf,

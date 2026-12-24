@@ -19,15 +19,12 @@ export type Direction = 'outbound' | 'inbound'
 /** `[link_type, direction]`. */
 export type LinkPair = readonly [linkType: string, direction: Direction]
 
-/**
- * `[link_type, direction, child_type]`: follow these links to entities of
- * `child_type` only. A `null` child type is the wildcard: any type.
- */
-export type FollowRule = readonly [linkType: string, direction: Direction, childType: string | null]
+/** `[link_type, direction]`: follow these links, to entities of any type. */
+export type FollowRule = readonly [linkType: string, direction: Direction]
 
 /**
  * Which links a walk follows out of an entity, keyed by that entity's `type`.
- * The rules under `'*'` apply to every typed entity, after its own type's.
+ * The rules under `'*'` apply to every entity, typed or not, after its own type's.
  */
 export type Follow = Readonly<Record<string, readonly FollowRule[]>>
 
@@ -168,7 +165,6 @@ export interface FindOptions {
   cursor?: string | null
   order?: FindOrder
   values?: boolean
-  include_archived?: boolean
   scan_limit?: number
 }
 

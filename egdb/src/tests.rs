@@ -49,23 +49,11 @@ impl Fixture {
         }
     }
 
-    /// Children without the type filter, so tests need not write types.
     fn all_children(&self, branch: BranchId, entity: &str, link_type: &str) -> Vec<Link> {
         self.all_links(branch, entity, Direction::Outbound, link_type)
     }
 
     fn all_links(&self, b: BranchId, entity: &str, d: Direction, ty: &str) -> Vec<Link> {
-        self.store
-            .links_including_archived(b, &[entity], &[(ty, d)])
-            .unwrap()
-            .remove(entity)
-            .unwrap()
-            .remove(&(ty.to_owned(), d))
-            .unwrap()
-    }
-
-    /// Links with the type filter, as `links` gives them for one group.
-    fn live(&self, b: BranchId, entity: &str, d: Direction, ty: &str) -> Vec<Link> {
         self.store
             .links(b, &[entity], &[(ty, d)])
             .unwrap()
@@ -77,10 +65,6 @@ impl Fixture {
 
     fn exists(&self, b: BranchId, entity: &str) -> bool {
         self.store.exists(b, &[entity]).unwrap()[entity]
-    }
-
-    fn is_archived(&self, b: BranchId, entity: &str) -> bool {
-        self.store.is_archived(b, &[entity]).unwrap()[entity]
     }
 
     fn values(&self, b: BranchId, entity: &str) -> std::collections::BTreeMap<String, Value> {
@@ -405,7 +389,7 @@ fn links_group_by_type_and_read_both_ways() {
     );
     let out = f
         .store
-        .links_including_archived(
+        .links(
             f.main,
             &["p", "q"],
             &[("child", Direction::Outbound), ("ref", Direction::Outbound)],
@@ -427,7 +411,7 @@ fn links_group_by_type_and_read_both_ways() {
 // --- Entities -------------------------------------------------------------
 
 #[test]
-fn an_entity_exists_when_it_has_events_and_archiving_clears_its_type() {
+fn an_entity_exists_when_it_has_events() {
     let mut f = Fixture::new();
     assert!(!f.exists(f.main, "n"));
     f.write(
@@ -437,67 +421,12 @@ fn an_entity_exists_when_it_has_events_and_archiving_clears_its_type() {
     );
     assert!(f.exists(f.main, "n"));
     assert!(f.exists(f.main, "p"));
-
-    // No type yet: not archived.
-    assert!(!f.is_archived(f.main, "n"));
+    // Clearing the type is a plain value write: the entity still exists.
     f.write(f.main, "alex", vec![Op::set("n", TYPE_KEY, "task")]);
     f.tick(1);
     f.store.write(WriteBatch::new(f.main, "alex", vec![Op::clear("n", TYPE_KEY)])).unwrap();
-    assert!(f.is_archived(f.main, "n"));
     assert_eq!(f.store.value(f.main, "n", TYPE_KEY).unwrap(), None);
     assert!(f.exists(f.main, "n"));
-    // The caller supplies the type to restore.
-    f.tick(1);
-    f.store.write(WriteBatch::new(f.main, "alex", vec![Op::set("n", TYPE_KEY, "task")])).unwrap();
-    assert!(!f.is_archived(f.main, "n"));
-    assert_eq!(f.text(f.main, "n", TYPE_KEY).as_deref(), Some("task"));
-}
-
-#[test]
-fn link_reads_show_only_entities_with_a_type() {
-    let mut f = Fixture::new();
-    f.write(
-        f.main,
-        "alex",
-        vec![
-            Op::set("live", TYPE_KEY, "task"),
-            Op::set("gone", TYPE_KEY, "task"),
-            Op::link("p", "live", "child", SortOrder::Timestamp),
-            Op::link("p", "gone", "child", SortOrder::Timestamp),
-            Op::link("p", "untyped", "child", SortOrder::Timestamp),
-        ],
-    );
-    f.store.write(WriteBatch::new(f.main, "alex", vec![Op::clear("gone", TYPE_KEY)])).unwrap();
-    let ids = |links: Vec<Link>| links.into_iter().map(|l| l.destination).collect::<Vec<_>>();
-    assert_eq!(
-        ids(f.live(f.main, "p", Direction::Outbound, "child")),
-        ["live"]
-    );
-    assert_eq!(
-        f.child_ids(f.main, "p", "child"),
-        ["gone", "live", "untyped"]
-    );
-    // Parents: the source needs a type too.
-    assert!(f.live(f.main, "live", Direction::Inbound, "child").is_empty());
-    f.write(f.main, "alex", vec![Op::set("p", TYPE_KEY, "list")]);
-    assert_eq!(f.live(f.main, "live", Direction::Inbound, "child").len(), 1);
-    // A type from a parent branch counts; the winning event decides.
-    let agent = f.store.fork(f.main, BranchId::generate()).unwrap();
-    assert_eq!(
-        ids(f.live(agent, "p", Direction::Outbound, "child")),
-        ["live"]
-    );
-    f.store
-        .write(WriteBatch::new(agent, "bot", vec![Op::set("gone", TYPE_KEY, "task")]))
-        .unwrap();
-    assert_eq!(
-        ids(f.live(agent, "p", Direction::Outbound, "child")),
-        ["gone", "live"]
-    );
-    assert_eq!(
-        ids(f.live(f.main, "p", Direction::Outbound, "child")),
-        ["live"]
-    );
 }
 
 #[test]
@@ -932,7 +861,7 @@ fn reads_of_own_and_open_ranges_do_not_use_history() {
         f.values(f.main, "n"),
         f.values(f.main, "m"),
         f.store
-            .links_including_archived(
+            .links(
                 f.main,
                 &["n", "m"],
                 &[("ref", Direction::Outbound), ("ref", Direction::Inbound)],
@@ -948,7 +877,7 @@ fn reads_of_own_and_open_ranges_do_not_use_history() {
         f.values(f.main, "n"),
         f.values(f.main, "m"),
         f.store
-            .links_including_archived(
+            .links(
                 f.main,
                 &["n", "m"],
                 &[("ref", Direction::Outbound), ("ref", Direction::Inbound)],
@@ -978,7 +907,7 @@ fn plan(f: &Fixture, sql: &str) -> String {
 fn snapshot(f: &Fixture, b: BranchId) -> impl PartialEq + std::fmt::Debug {
     (
         f.values(b, "n"),
-        f.live(b, "n", Direction::Outbound, "child")
+        f.all_links(b, "n", Direction::Outbound, "child")
             .into_iter()
             .map(|l| (l.destination, l.sort, l.event.seq))
             .collect::<Vec<_>>(),
@@ -1287,13 +1216,9 @@ fn batch_reads_key_results_by_id_and_match_single_reads() {
             (exists["a"], exists["b"], exists["never"]),
             (true, true, false)
         );
-        let archived = f.store.is_archived(b, &ids).unwrap();
-        assert_eq!((archived["a"], archived["b"]), (false, true));
         let pairs = [("child", Direction::Outbound), ("ref", Direction::Inbound)];
-        let links = f.store.links(b, &ids, &pairs).unwrap();
-        // b is archived, so a's child and a's inbound ref are both hidden.
-        assert!(links["a"].values().all(Vec::is_empty));
-        let all = f.store.links_including_archived(b, &ids, &pairs).unwrap();
+        // b has no type, and its links are still read.
+        let all = f.store.links(b, &ids, &pairs).unwrap();
         assert_eq!(
             all["a"][&("child".to_owned(), Direction::Outbound)][0].destination,
             "b"
@@ -1348,8 +1273,7 @@ fn follow_children() -> Follow {
     Follow::from([(
         "list".to_owned(),
         vec![
-            FollowRule::new("child", Direction::Outbound, "list"),
-            FollowRule::new("child", Direction::Outbound, "task"),
+            FollowRule::new("child", Direction::Outbound),
         ],
     )])
 }
@@ -1624,7 +1548,7 @@ fn walk_does_not_revisit_the_path_but_repeats_other_paths() {
 }
 
 #[test]
-fn walk_applies_the_archived_filter_and_reads_frozen_views() {
+fn walk_reaches_untyped_entities_and_reads_frozen_views() {
     let mut f = Fixture::new();
     walk_tree(&mut f);
     let fork = f.store.fork(f.main, BranchId::generate()).unwrap();
@@ -1643,6 +1567,7 @@ fn walk_applies_the_archived_filter_and_reads_frozen_views() {
         walk_ids(&after),
         [
             "root",
+            "root/a",
             "root/b",
             "root/c",
             "root/c/c1",
@@ -1650,7 +1575,7 @@ fn walk_applies_the_archived_filter_and_reads_frozen_views() {
             "root/d"
         ]
     );
-    // The fork reads main through a frozen range (current + history).
+    // a has no type now, so it is reached but follows no list rules. The fork reads main through a frozen range (current + history).
     assert_eq!(walk_all(&f, fork, &["root"], 100), before);
 }
 
@@ -1821,7 +1746,7 @@ fn walk_cache_has_only_the_entities_on_the_returned_paths() {
 }
 
 #[test]
-fn walk_follows_only_links_to_the_rule_child_type() {
+fn walk_follows_links_by_link_type_to_children_of_any_type() {
     let mut f = Fixture::new();
     let mut ops = Vec::new();
     for (id, ty) in [
@@ -1851,9 +1776,9 @@ fn walk_follows_only_links_to_the_rule_child_type() {
         ops.push(Op::link(s, d, lt, SortOrder::Explicit(i as f64)));
     }
     f.write(f.main, "alex", ops);
-    let rules = |list: &[(&str, &str)]| -> Vec<FollowRule> {
+    let rules = |list: &[&str]| -> Vec<FollowRule> {
         list.iter()
-            .map(|(lt, c)| FollowRule::new(*lt, Direction::Outbound, *c))
+            .map(|lt| FollowRule::new(*lt, Direction::Outbound))
             .collect()
     };
     let walk = |follow: &Follow| {
@@ -1870,36 +1795,22 @@ fn walk_follows_only_links_to_the_rule_child_type() {
             .unwrap();
         walk_ids(&w)
     };
-    // From a system: contains -> requirements, verified by -> tests. The test
-    // under contains, the note, the sub-system and the requirement under
-    // verified by are not followed.
-    let follow = Follow::from([(
-        "system".to_owned(),
-        rules(&[("contains", "requirement"), ("verified by", "test")]),
-    )]);
-    assert_eq!(walk(&follow), ["sys", "sys/r2", "sys/r1", "sys/t1"]);
-    // Two child types on one link group keep the group's link order; the
-    // groups come in the order the rules first name them.
-    let follow = Follow::from([(
-        "system".to_owned(),
-        rules(&[
-            ("verified by", "test"),
-            ("contains", "requirement"),
-            ("contains", "system"),
-        ]),
-    )]);
-    assert_eq!(
-        walk(&follow),
-        ["sys", "sys/t1", "sys/r2", "sys/sub", "sys/sub/t2", "sys/r1"]
-    );
-    // The wildcard child type follows every typed child of the group.
-    let follow = Follow::from([(
-        "system".to_owned(),
-        vec![FollowRule::any("contains", Direction::Outbound)],
-    )]);
+    // From a system: every `contains` child, whatever its type, in link
+    // order. Other link types are not followed.
+    let follow = Follow::from([("system".to_owned(), rules(&["contains"]))]);
     assert_eq!(
         walk(&follow),
         ["sys", "sys/r2", "sys/t2", "sys/sub", "sys/r1", "sys/n1"]
+    );
+    // Groups come in the order the rules first name them; a child reached
+    // twice is kept at its first place.
+    let follow = Follow::from([(
+        "system".to_owned(),
+        rules(&["verified by", "contains"]),
+    )]);
+    assert_eq!(
+        walk(&follow),
+        ["sys", "sys/t1", "sys/r1", "sys/r2", "sys/t2", "sys/sub", "sys/sub/t2", "sys/n1"]
     );
 }
 
@@ -1952,128 +1863,6 @@ fn walk_visited_set_dedupes_across_pages_like_one_long_walk() {
         }
         assert_eq!(rows, long.paths, "page size {page}");
         assert_eq!(Some(visited), long.visited.clone());
-    }
-}
-
-// --- The type filter inside the link query (equivalence) -----------------------
-
-/// Per asked entity: its links as (source, destination, seq).
-type TypedLinks = Vec<(String, Vec<(String, String, i64)>)>;
-
-/// The reference for the implicit type filter: all links, then keep those whose
-/// other entity has a non-null winning `type` value in a separate read.
-fn typed_links_by_reading_values(
-    f: &Fixture,
-    branch: BranchId,
-    ents: &[&str],
-    dir: Direction,
-) -> TypedLinks {
-    let all = f
-        .store
-        .links_including_archived(branch, ents, &[("child", dir)])
-        .unwrap();
-    ents.iter()
-        .map(|e| {
-            let links = all[*e][&("child".to_owned(), dir)]
-                .iter()
-                .filter(|l| {
-                    let other = if dir == Direction::Outbound {
-                        &l.destination
-                    } else {
-                        &l.source
-                    };
-                    matches!(f.values(branch, other).get(TYPE_KEY), Some(v) if !v.is_null())
-                })
-                .map(|l| (l.source.clone(), l.destination.clone(), l.event.seq))
-                .collect();
-            ((*e).to_owned(), links)
-        })
-        .collect()
-}
-
-fn typed_links_in_query(
-    f: &Fixture,
-    branch: BranchId,
-    ents: &[&str],
-    dir: Direction,
-) -> TypedLinks {
-    let got = f.store.links(branch, ents, &[("child", dir)]).unwrap();
-    ents.iter()
-        .map(|e| {
-            let links = got[*e][&("child".to_owned(), dir)]
-                .iter()
-                .map(|l| (l.source.clone(), l.destination.clone(), l.event.seq))
-                .collect();
-            ((*e).to_owned(), links)
-        })
-        .collect()
-}
-
-#[test]
-fn the_sql_type_filter_equals_reading_the_type_for_stacks_forks_and_archives() {
-    // A tiny xorshift, so that the scenario is the same on every run.
-    let mut x = 0x2545_F491_4F6C_DD1Du64;
-    let mut rnd = move |n: u64| {
-        x ^= x << 13;
-        x ^= x >> 7;
-        x ^= x << 17;
-        x % n
-    };
-    for _case in 0..60 {
-        let mut f = Fixture::new();
-        let names: Vec<String> = (0..8).map(|i| format!("e{i}")).collect();
-        let ents: Vec<&str> = names.iter().map(String::as_str).collect();
-        let mut branches = vec![f.main];
-        let mut frozen_forks = vec![];
-        for round in 0..24 {
-            let b = branches[rnd(branches.len() as u64) as usize];
-            let e = &names[rnd(8) as usize];
-            let op = match rnd(6) {
-                0 => Op::set(e.as_str(), TYPE_KEY, "task"),
-                1 => Op::set(e.as_str(), TYPE_KEY, "list"),
-                2 => Op::clear(e.as_str(), TYPE_KEY),
-                3 | 4 => Op::link(
-                    names[rnd(8) as usize].as_str(),
-                    e.as_str(),
-                    "child",
-                    if rnd(4) == 0 {
-                        SortOrder::Removed
-                    } else {
-                        SortOrder::Explicit(rnd(5) as f64)
-                    },
-                ),
-                _ => Op::set(e.as_str(), "title", format!("t{round}")),
-            };
-            f.write(b, "alex", vec![op]);
-            if round % 5 == 4 && branches.len() < 5 {
-                let from = branches[rnd(branches.len() as u64) as usize];
-                let nb = match rnd(3) {
-                    0 => {
-                        let nb = f.store.fork(from, BranchId::generate()).unwrap();
-                        frozen_forks.push(nb);
-                        nb
-                    }
-                    1 => f
-                        .store
-                        .create_branch(BranchId::generate(), &[ParentRef::new(from, SeqRange::ALL)])
-                        .unwrap(),
-                    _ => f
-                        .store
-                        .create_branch(BranchId::generate(), &[ParentRef::new(from, SeqRange::up_to(2))])
-                        .unwrap(),
-                };
-                branches.push(nb);
-            }
-        }
-        for &b in &branches {
-            for dir in [Direction::Outbound, Direction::Inbound] {
-                assert_eq!(
-                    typed_links_in_query(&f, b, &ents, dir),
-                    typed_links_by_reading_values(&f, b, &ents, dir)
-                );
-            }
-        }
-        let _ = frozen_forks;
     }
 }
 
@@ -2182,7 +1971,7 @@ fn the_log_after_a_cursor_is_the_feed() {
 // --- Walk: the wildcard follow key and include_ancestors ---------------------
 
 #[test]
-fn walk_wildcard_rules_apply_to_every_typed_entity() {
+fn walk_wildcard_rules_apply_to_every_entity() {
     let mut f = Fixture::new();
     walk_tree(&mut f);
     // A type nobody names in the follow map, below c2.
@@ -2210,7 +1999,7 @@ fn walk_wildcard_rules_apply_to_every_typed_entity() {
     };
     let wild = Follow::from([(
         WILDCARD.to_owned(),
-        vec![FollowRule::any("child", Direction::Outbound)],
+        vec![FollowRule::new("child", Direction::Outbound)],
     )]);
     assert_eq!(
         walk(&wild),

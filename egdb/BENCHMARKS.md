@@ -2,6 +2,8 @@
 
 This document gives the results of the walk stress benchmark.
 
+Note: the results below were measured when reads hid entities with no `type`, and walk rules named a child type. Neither exists now: every entity is read, and a rule is a link type and a direction. Where a result mentions those, it records how the code behaved then; the benchmarks have not been run again since.
+
 ## How to run
 
 ```

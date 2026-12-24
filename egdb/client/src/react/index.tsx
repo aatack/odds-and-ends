@@ -57,7 +57,6 @@ export interface Writer {
   set(entity: EntityId, key: string, value: Value): Promise<WriteResult>
   link(source: EntityId, destination: EntityId, linkType: string, sort?: Sort): Promise<WriteResult>
   unlink(source: EntityId, destination: EntityId, linkType: string): Promise<WriteResult>
-  archive(entity: EntityId): Promise<WriteResult>
   /** Undo this client's newest batch (optimistic: it shows at once); `null` when there is none. */
   undo(): ReturnType<Egdb['undo']>
   /** Send the newest undone batch again (optimistic); `undefined` when there is none. */
@@ -72,7 +71,6 @@ export function useWrite(): Writer {
       set: (entity, key, value) => egdb.write(op.set(entity, key, value)),
       link: (source, destination, linkType, sort) => egdb.write(op.link(source, destination, linkType, sort)),
       unlink: (source, destination, linkType) => egdb.write(op.unlink(source, destination, linkType)),
-      archive: (entity) => egdb.write(op.archive(entity)),
       undo: () => egdb.undo(),
       redo: () => egdb.redo(),
     }),
@@ -393,25 +391,24 @@ export function useFind(params: UseFindParams): UseFindResult {
   const egdb = useEgdb()
   const view = useEntityView()
   const finds = useAtomValue(egdb.findsAtom, { store: egdb.store })
-  const { filter, order, include_archived, scan_limit, pageSize, fromCache = true } = params
+  const { filter, order, scan_limit, pageSize, fromCache = true } = params
   const offset = params.offset ?? 0
   const limit = params.limit ?? 100
-  const key = stableJson([filter, order ?? null, include_archived ?? false, scan_limit ?? null])
+  const key = stableJson([filter, order ?? null, scan_limit ?? null])
   const state = finds.get(key)
   const want = offset + limit
   useEffect(() => {
-    void egdb.findMore(key, filter, { order, include_archived, scan_limit, pageSize }, want)
+    void egdb.findMore(key, filter, { order, scan_limit, pageSize }, want)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [egdb, key, want, state?.ids.length, state?.loading])
   const ids = useMemo(() => {
-    const loaded = fromCache ? egdb.findLoaded(filter, { order, include_archived }) : []
+    const loaded = fromCache ? egdb.findLoaded(filter, { order }) : []
     if (!state) return loaded
     return localize(view, {
       ids: state.ids,
       done: state.done,
       filter,
       order,
-      includeArchived: include_archived,
       written: egdb.writtenSince(state.since),
       loaded,
     })

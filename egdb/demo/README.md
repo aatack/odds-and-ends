@@ -24,6 +24,6 @@ Try:
 - Click ▾ to fold a row: no request is sent.
 - Type in the box to filter the rows. The table stays at the same place in the
   tree. Clear the box to go back.
-- Double-click a row's text to edit it; ＋ adds a child, × archives the row.
+- Double-click a row's text to edit it; ＋ adds a child, × removes it from its parent.
   Each shows before the server answers.
 - The right panel is `useFind`: tasks whose text contains the filter.
