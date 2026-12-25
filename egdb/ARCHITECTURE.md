@@ -1,5 +1,7 @@
 # egdb architecture
 
+> **Rebuilt.** The reads are now two functions, value events and link events, with `values`, `links`, `find`, `walk` and `prove` built on them (README.md, "Goals"; API.md). The sections here on the log, find, walk and prove describe the design before that rebuild.
+
 This document gives the principles of the store and the reasons for them.
 It does not give the implementation. For tables, types and functions, see `DESIGN.md` and the code.
 The text uses ASD-STE100 Simplified Technical English.

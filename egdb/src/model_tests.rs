@@ -220,11 +220,6 @@ impl Winners {
             .collect()
     }
 
-    fn exists(&self, ent: &str) -> bool {
-        self.vals.keys().any(|(e, _)| e == ent)
-            || self.lnks.keys().any(|(s, _, d)| s == ent || d == ent)
-    }
-
     fn links(&self, m: &Model, ent: &str, ty: &str, dir: Direction) -> Vec<Link> {
         let mut out: Vec<Link> = Vec::new();
         for ((s, t, d), (_, seq, br, ev)) in &self.lnks {
@@ -777,114 +772,95 @@ fn rename_burst(rig: &mut Rig, r: &mut Rng, b: usize, ctx: &str, tr: bool) {
 
 // --- comparing reads ----------------------------------------------------------------
 
-/// Some types share link groups, some follow none, and the wildcard rules
+/// Some types share link types, some follow none, and the wildcard rules
 /// apply to every entity, typed or not, after its own type's.
-fn follow_map() -> Follow {
-    let rule = |t: &str, d: Direction| FollowRule::new(t, d);
-    HashMap::from([
-        (
-            "task".to_owned(),
-            vec![rule("child", Direction::Outbound)],
-        ),
-        (
-            "list".to_owned(),
-            vec![rule("ref", Direction::Outbound), rule("child", Direction::Outbound)],
-        ),
-        (
-            "note".to_owned(),
-            vec![rule("child", Direction::Inbound), rule("ref", Direction::Outbound)],
-        ),
+fn rules() -> Rules {
+    let rule = |t: &str, d: Direction| (t.to_owned(), d);
+    Rules::from([
+        ("task".to_owned(), vec![rule("child", Direction::Outbound)]),
+        ("list".to_owned(), vec![rule("ref", Direction::Outbound), rule("child", Direction::Outbound)]),
+        ("note".to_owned(), vec![rule("child", Direction::Inbound), rule("ref", Direction::Outbound)]),
         (WILDCARD.to_owned(), vec![rule("ref", Direction::Inbound)]),
     ])
 }
 
-fn descend(path: &[String], _: &WalkNode) -> bool {
-    path.len() < 6
+fn rules_for(rules: &Rules, values: &BTreeMap<String, Value>) -> Vec<(String, Direction)> {
+    let own = match values.get(TYPE_KEY) {
+        Some(Value::Text(t)) => rules.get(t).cloned().unwrap_or_default(),
+        _ => vec![],
+    };
+    own.into_iter().chain(rules.get(WILDCARD).cloned().unwrap_or_default()).collect()
 }
 
-fn include(_: &[String], n: &WalkNode) -> bool {
-    !matches!(n.values.get("priority"), Some(Value::Int(x)) if x % 3 == 0)
+fn other_end(l: &Link, d: Direction) -> String {
+    match d {
+        Direction::Outbound => l.destination.clone(),
+        Direction::Inbound => l.source.clone(),
+    }
 }
 
-/// The model's depth-first walk from `start`: visited nodes in order, with
-/// whether each is emitted.
-fn model_walk(
-    m: &Model,
-    _b: usize,
-    w: &Winners,
-    start: &str,
-    use_visited: bool,
-) -> Vec<(Vec<String>, bool, WalkNode)> {
-    let follow = follow_map();
-    let mut out = Vec::new();
-    let mut seen: HashSet<String> = HashSet::new();
-    fn go(
-        m: &Model,
-        w: &Winners,
-        follow: &Follow,
-        path: Vec<String>,
-        use_visited: bool,
-        seen: &mut HashSet<String>,
-        out: &mut Vec<(Vec<String>, bool, WalkNode)>,
-    ) {
-        let id = path.last().unwrap().clone();
-        let node = WalkNode {
-            id: id.clone(),
-            values: w.values(&id),
-        };
-        out.push((path.clone(), include(&path, &node), node.clone()));
-        if use_visited {
-            seen.insert(id.clone());
-        }
-        if !descend(&path, &node) {
-            return;
-        }
-        let mut rules = match node.values.get(TYPE_KEY) {
-            Some(Value::Text(t)) if t != WILDCARD => follow.get(t).cloned().unwrap_or_default(),
-            _ => vec![],
-        };
-        rules.extend(follow.get(WILDCARD).cloned().unwrap_or_default());
-        // Group by group, in the order the rules first name each group; in
-        // link order within a group.
-        let mut groups: Vec<(String, Direction)> = Vec::new();
-        for rule in &rules {
-            let g = (rule.link_type.clone(), rule.direction);
-            if !groups.contains(&g) {
-                groups.push(g);
+/// The model's frontier walk.
+fn model_walk(m: &Model, w: &Winners, q: &WalkQuery) -> WalkResult {
+    if !m.interned.contains(&q.start) {
+        return WalkResult::default();
+    }
+    let mut reached = vec![q.start.clone()];
+    let mut seen: HashSet<String> = HashSet::from([q.start.clone()]);
+    let mut frontier = if q.collapse.contains(&q.start) { vec![] } else { vec![q.start.clone()] };
+    let mut links: HashMap<String, BTreeMap<(String, Direction), Vec<Link>>> = HashMap::new();
+    for _ in 0..q.depth {
+        let mut next = Vec::new();
+        let mut any = false;
+        for e in &frontier {
+            for (t, d) in rules_for(&q.links, &w.values(e)) {
+                any = true;
+                let group = w.links(m, e, &t, d);
+                next.extend(group.iter().map(|l| other_end(l, d)));
+                links.entry(e.clone()).or_default().insert((t, d), group);
             }
         }
-        let mut kids: Vec<String> = Vec::new();
-        for (ty, dir) in &groups {
-            for l in w.links(m, &id, ty, *dir) {
-                let other = if *dir == Direction::Outbound {
-                    l.destination
-                } else {
-                    l.source
-                };
-                if !kids.contains(&other) {
-                    kids.push(other);
+        if !any {
+            break;
+        }
+        let mut fresh = Vec::new();
+        for id in next {
+            if seen.insert(id.clone()) {
+                reached.push(id.clone());
+                if !q.collapse.contains(&id) {
+                    fresh.push(id);
                 }
             }
         }
-        for kid in kids {
-            if path.contains(&kid) || (use_visited && seen.contains(&kid)) {
-                continue;
-            }
-            let mut p = path.clone();
-            p.push(kid);
-            go(m, w, follow, p, use_visited, seen, out);
-        }
+        frontier = fresh.into_iter().take(q.width).collect();
     }
-    go(
-        m,
-        w,
-        &follow,
-        vec![start.to_owned()],
-        use_visited,
-        &mut seen,
-        &mut out,
-    );
-    out
+    WalkResult { values: reached.iter().map(|e| (e.clone(), w.values(e))).collect(), links }
+}
+
+/// The model's shortest path from `start` to `target` along the rules.
+fn model_distance(m: &Model, w: &Winners, start: &str, target: &str, rules: &Rules) -> Option<usize> {
+    let mut seen = HashSet::from([start.to_owned()]);
+    let mut level = vec![start.to_owned()];
+    for depth in 0.. {
+        if level.iter().any(|e| e == target) {
+            return Some(depth);
+        }
+        let mut next = Vec::new();
+        for e in &level {
+            for (t, d) in rules_for(rules, &w.values(e)) {
+                for l in w.links(m, e, &t, d) {
+                    let o = other_end(&l, d);
+                    if seen.insert(o.clone()) {
+                        next.push(o);
+                    }
+                }
+            }
+        }
+        if next.is_empty() {
+            return None;
+        }
+        level = next;
+    }
+    None
 }
 
 fn compare_reads(rig: &Rig, ctx: &str) {
@@ -893,41 +869,19 @@ fn compare_reads(rig: &Rig, ctx: &str) {
     let refs: Vec<&str> = names.iter().map(String::as_str).collect();
     for (b, id) in rig.ids.iter().enumerate() {
         let w = rig.m.view(b);
-        let got = rig.store.values(*id, &refs).unwrap();
-        if std::env::var("EGDB_DIFF_DUMP").is_ok() && got["e0"] != w.values("e0") && b == 0 {
-            eprintln!("MODEL layers {:?}", rig.m.layers(b).0);
-            eprintln!("MODEL parents {:?}", rig.m.bs[b].parents);
-            for ev in &rig.m.bs[b].events {
-                eprintln!("  b0 ev {ev:?}");
-            }
-            eprintln!("STORE {:?}", rig.store.branch(*id).unwrap());
-        }
+        let scope = Scope::branch(*id);
+        let got = rig.store.values(&scope, &refs, None).unwrap();
         for e in &refs {
             assert_eq!(got[*e], w.values(e), "{ctx}: values of {e} on branch {b}");
-            assert_eq!(
-                rig.store.value(*id, e, "title").unwrap(),
-                w.values(e).get("title").cloned(),
-                "{ctx}: value title"
-            );
+            assert_eq!(rig.store.value(&scope, e, "title").unwrap(), w.values(e).get("title").cloned(), "{ctx}: value title");
         }
-        let ex = rig.store.exists(*id, &refs).unwrap();
-        for e in &refs {
-            assert_eq!(ex[*e], w.exists(e), "{ctx}: exists {e} on {b}");
-        }
-        let groups = [
-            ("child", Direction::Outbound),
-            ("child", Direction::Inbound),
-            ("ref", Direction::Outbound),
-            ("ref", Direction::Inbound),
-        ];
-        let got = rig.store.links(*id, &refs, &groups).unwrap();
-        for e in &refs {
-            for (ty, dir) in groups {
-                assert_eq!(
-                    got[*e][&(ty.to_owned(), dir)],
-                    w.links(&rig.m, e, ty, dir),
-                    "{ctx}: links {e} {ty} {dir:?} on {b}"
-                );
+        for dir in [Direction::Outbound, Direction::Inbound] {
+            let got = rig.store.links(&scope, &refs, dir, None).unwrap();
+            for e in &refs {
+                for ty in ["child", "ref"] {
+                    let g = got[*e].get(ty).cloned().unwrap_or_default();
+                    assert_eq!(g, w.links(&rig.m, e, ty, dir), "{ctx}: links {e} {ty} {dir:?} on {b}");
+                }
             }
         }
     }
@@ -935,71 +889,18 @@ fn compare_reads(rig: &Rig, ctx: &str) {
 
 fn compare_walks(rig: &Rig, r: &mut Rng, ctx: &str) {
     bump(&stats::WALKS);
-    let follow = follow_map();
     for (b, id) in rig.ids.iter().enumerate() {
         let w = rig.m.view(b);
-        let start = ent(r.below(ENTS));
-        for use_visited in [false, true] {
-            let want = model_walk(&rig.m, b, &w, &start, use_visited);
-            let ra = ReadAhead {
-                depth: r.below(3),
-                width: 1 + r.below(40),
-            };
-            for page in [usize::MAX, 1, 2, 3, 7] {
-                let mut path: Vec<String> = vec![start.clone()];
-                let mut visited = use_visited.then(HashSet::new);
-                let mut at = 0usize;
-                loop {
-                    let refs: Vec<&str> = path.iter().map(String::as_str).collect();
-                    let got = rig
-                        .store
-                        .walk(
-                            *id,
-                            &refs,
-                            &follow,
-                            descend,
-                            include,
-                            WalkOptions {
-                                steps: page,
-                                read_ahead: ra,
-                                visited: visited.take(),
-                                ..WalkOptions::default()
-                            },
-                        )
-                        .unwrap();
-                    let take = page.min(want.len() - at);
-                    assert_eq!(
-                        got.steps, take,
-                        "{ctx}: steps, page {page} start {start} branch {b} visited={use_visited}"
-                    );
-                    let page_rows: Vec<(Vec<String>, WalkNode)> = want[at..at + take]
-                        .iter()
-                        .filter(|x| x.1)
-                        .map(|x| (x.0.clone(), x.2.clone()))
-                        .collect();
-                    at += take;
-                    let got_rows: Vec<(Vec<String>, WalkNode)> = got
-                        .paths
-                        .iter()
-                        .map(|p| (p.clone(), got.cache.nodes[p.last().unwrap()].clone()))
-                        .collect();
-                    let on_paths: HashSet<&String> = got.paths.iter().flatten().collect();
-                    assert!(
-                        got.cache.nodes.keys().all(|id| on_paths.contains(id))
-                            && on_paths.iter().all(|id| got.cache.nodes.contains_key(*id)),
-                        "{ctx}: cache nodes are the entities on the paths"
-                    );
-                    assert_eq!(got_rows, page_rows, "{ctx}: rows, page {page} start {start} branch {b} visited={use_visited} ra={ra:?}");
-                    if at == want.len() {
-                        assert!(got.next.is_none(), "{ctx}: next should be None");
-                        break;
-                    }
-                    assert_eq!(got.next.as_ref(), Some(&want[at].0), "{ctx}: next path, page {page} start {start} branch {b} visited={use_visited}");
-                    path = got.next.unwrap();
-                    visited = got.visited;
-                }
-            }
-        }
+        let q = WalkQuery {
+            start: prove_id(r),
+            links: rules(),
+            width: 1 + r.below(4),
+            depth: r.below(5),
+            collapse: (0..r.below(3)).map(|_| ent(r.below(ENTS))).collect(),
+            keys: None,
+        };
+        let got = rig.store.walk(&Scope::branch(*id), &q).unwrap();
+        assert_eq!(got, model_walk(&rig.m, &w, &q), "{ctx}: walk {q:?} on {b}");
     }
 }
 
@@ -1014,53 +915,32 @@ fn prove_id(r: &mut Rng) -> String {
     }
 }
 
-/// `prove` answers whether the walk emits the item: compare it with the
-/// model's walk; the proof must be one of its emitted paths to the item.
+/// A proof is a path the rules allow, as short as the model's shortest.
 fn compare_proves(rig: &Rig, r: &mut Rng, ctx: &str) {
-    let follow = follow_map();
+    let rules = rules();
     for (b, id) in rig.ids.iter().enumerate() {
         let w = rig.m.view(b);
         for _ in 0..3 {
             bump(&stats::PROVES);
-            let start = ent(r.below(ENTS));
-            let item = prove_id(r);
-            let max_nodes = r.chance(1, 4).then(|| 1 + r.below(8));
-            let want: Vec<Vec<String>> = model_walk(&rig.m, b, &w, &start, false)
-                .into_iter()
-                .filter(|(p, emitted, _)| *emitted && p.last() == Some(&item))
-                .map(|x| x.0)
-                .collect();
-            let p = rig
-                .store
-                .prove(
-                    *id,
-                    &[start.as_str()],
-                    &item,
-                    &follow,
-                    descend,
-                    include,
-                    ProveOptions {
-                        max_depth: None,
-                        max_nodes,
-                    },
-                )
-                .unwrap();
-            let case =
-                format!("{ctx}: prove start={start} item={item} nodes={max_nodes:?} on b{b}");
-            match p.outcome {
-                ProveOutcome::Proved(proof) => {
-                    assert!(
-                        want.contains(&proof.path),
-                        "{case}: proof {:?} is not a walk hit",
-                        proof.path
-                    )
+            let start = prove_id(r);
+            let target = prove_id(r);
+            let max_depth = r.below(6);
+            let got = rig.store.prove(&Scope::branch(*id), &start, &target, &rules, max_depth).unwrap();
+            let case = format!("{ctx}: prove {start} -> {target} depth {max_depth} on b{b}");
+            let want = model_distance(&rig.m, &w, &start, &target, &rules).filter(|d| *d <= max_depth || start == target);
+            match (got, want) {
+                (None, None) => {}
+                (Some(path), Some(d)) => {
+                    assert_eq!(path.len(), d + 1, "{case}: {path:?} is not a shortest path");
+                    assert_eq!((path.first().unwrap(), path.last().unwrap()), (&start, &target), "{case}");
+                    for pair in path.windows(2) {
+                        let ok = rules_for(&rules, &w.values(&pair[0]))
+                            .iter()
+                            .any(|(t, d)| w.links(&rig.m, &pair[0], t, *d).iter().any(|l| other_end(l, *d) == pair[1]));
+                        assert!(ok, "{case}: step {pair:?} is not allowed");
+                    }
                 }
-                ProveOutcome::NoPath => {
-                    assert!(want.is_empty(), "{case}: NoPath but the walk emits it")
-                }
-                ProveOutcome::Unknown => {
-                    assert!(max_nodes.is_some(), "{case}: Unknown without a budget")
-                }
+                (got, want) => panic!("{case}: got {got:?}, model distance {want:?}"),
             }
         }
     }
@@ -1158,166 +1038,57 @@ fn rand_value(r: &mut Rng) -> Value {
         0 => Value::Int(r.below(7) as i64),
         1 => Value::Float(r.below(7) as f64 / 2.0),
         2 => Value::Bool(r.chance(1, 2)),
-        3 => Value::Null,
+        3 => Value::Text("note".into()),
         4 => Value::Text(format!("t{}", r.below(5))),
-        _ => Value::Text("x".into()),
+        _ => Value::Text("task".into()),
     }
 }
 
-fn rand_bound(r: &mut Rng) -> Value {
-    match r.below(3) {
-        0 => Value::Int(r.below(7) as i64),
-        1 => Value::Float(r.below(7) as f64 / 2.0 - 0.25),
-        _ => Value::Text(format!("t{}", r.below(5))),
-    }
-}
-
-fn rand_filter(r: &mut Rng, depth: usize) -> Filter {
-    let key = |r: &mut Rng| ["type", "title", "priority"][r.below(3)].to_owned();
-    if depth > 0 && r.chance(1, 3) {
-        let n = r.below(4);
-        let parts: Vec<Filter> = (0..n).map(|_| rand_filter(r, depth - 1)).collect();
-        return match r.below(3) {
-            0 => Filter::And(parts),
-            1 => Filter::Or(parts),
-            _ => Filter::Not(Box::new(rand_filter(r, depth - 1))),
-        };
-    }
-    if r.chance(1, 6) {
-        let dir = if r.chance(1, 2) {
-            Direction::Outbound
-        } else {
-            Direction::Inbound
-        };
-        return Filter::HasLink(["child", "ref", "none"][r.below(3)].into(), dir);
-    }
-    match r.below(14) {
-        0 => Filter::Eq(TYPE_KEY.into(), ["note", "task", "list"][r.below(3)].into()),
-        1 | 2 => Filter::Eq(key(r), rand_value(r)),
-        3 => Filter::Ne(key(r), rand_value(r)),
-        4 => Filter::Gt(key(r), rand_bound(r)),
-        5 => Filter::Ge(key(r), rand_bound(r)),
-        6 => Filter::Lt(key(r), rand_bound(r)),
-        7 => Filter::Le(key(r), rand_bound(r)),
-        8 => Filter::Contains(key(r), ["1", "t", "", "x", "o"][r.below(5)].into()),
-        9 => Filter::ContainsIgnoreCase(key(r), ["T1", "X", "NOTE", "t"][r.below(4)].into()),
-        10 => Filter::Prefix(key(r), ["t", "t1", "", "n", "ta"][r.below(5)].into()),
-        11 => Filter::In(key(r), (0..r.below(3)).map(|_| rand_value(r)).collect()),
-        12 => {
-            if r.chance(1, 2) {
-                Filter::IsNull(key(r))
-            } else {
-                Filter::NotNull(key(r))
-            }
-        }
-        _ => {
-            let odd = r.chance(1, 2);
-            Filter::custom(move |id, _| id.ends_with(['1', '3', '5']) == odd)
-        }
-    }
-}
-
+/// `find` with `confirm` gives exactly the current matches, in entity order;
+/// without it, at least those.
 fn compare_finds(rig: &Rig, r: &mut Rng, ctx: &str) {
     let names: Vec<String> = (0..ENTS + 1).map(ent).collect();
     for (b, id) in rig.ids.iter().enumerate() {
         let w = rig.m.view(b);
         for _ in 0..2 {
-            let filter = rand_filter(r, 2);
-            let mut want: Vec<String> = names
+            let mut values = BTreeMap::new();
+            for _ in 0..1 + r.below(2) {
+                let key = ["type", "title", "priority"][r.below(3)].to_owned();
+                values.insert(key, (0..r.below(3)).map(|_| rand_value(r)).collect::<Vec<_>>());
+            }
+            let confirm = r.chance(1, 2);
+            let query = FindQuery { values: values.clone(), authors: None, confirm };
+            let want: HashSet<String> = names
                 .iter()
-                .filter(|e| w.exists(e))
                 .filter(|e| {
-                    let linked = |t: &str, d: Direction| !w.links(&rig.m, e, t, d).is_empty();
-                    crate::find::matches_linked(&filter, e, &w.values(e), &linked)
+                    let v = w.values(e);
+                    values.iter().all(|(k, opts)| v.get(k).is_some_and(|x| opts.is_empty() || opts.contains(x)))
                 })
                 .cloned()
                 .collect();
-            want.sort();
-            let vkey = ["type", "title", "priority"][r.below(3)].to_owned();
-            let order = match r.below(6) {
-                0 | 1 => FindOrder::Insertion,
-                2 => FindOrder::ValueAsc(vkey.clone()),
-                3 => FindOrder::ValueDesc(vkey.clone()),
-                _ => FindOrder::EntityId,
-            };
-            let by_value = matches!(order, FindOrder::ValueAsc(_) | FindOrder::ValueDesc(_));
-            if by_value {
-                want.retain(|e| w.values(e).contains_key(&vkey));
-            }
-            let values = r.chance(1, 2);
             let limit = [1, 2, 3, 1000][r.below(4)];
-            let scan_limit = if r.chance(1, 4) {
-                1 + r.below(4)
-            } else {
-                usize::MAX
-            };
             bump(&stats::FINDS);
-            if rig.m.bs[b].parents.iter().any(|p| p.2 != OPEN) {
-                bump(&stats::FINDS_FROZEN);
-            }
             let mut got: Vec<String> = Vec::new();
-            let mut cursor = None;
+            let mut after: Option<String> = None;
             for page_no in 0..100 {
                 if page_no == 1 {
                     bump(&stats::FINDS_PAGED);
                 }
-                let page = rig
-                    .store
-                    .find(
-                        *id,
-                        &filter,
-                        FindOptions {
-                            limit,
-                            cursor,
-                            order: order.clone(),
-                            values,
-                            scan_limit,
-                        },
-                    )
-                    .unwrap();
-                assert!(page.rows.len() <= limit);
-                for row in &page.rows {
-                    let expect = if values {
-                        w.values(&row.id)
-                    } else {
-                        BTreeMap::new()
-                    };
-                    assert_eq!(
-                        row.values, expect,
-                        "{ctx}: find values of {} on {b}",
-                        row.id
-                    );
-                    got.push(row.id.clone());
-                }
-                cursor = page.next;
-                if cursor.is_none() {
+                let page = rig.store.find(&Scope::branch(*id), &query, after.as_deref(), limit).unwrap();
+                got.extend(page.ids);
+                after = page.next;
+                if after.is_none() {
                     break;
                 }
             }
-            assert!(cursor.is_none(), "{ctx}: find did not end");
-            if by_value {
-                // Non-decreasing (or non-increasing) final values.
-                let key_of = |e: &String| crate::find::sql_value(&w.values(e)[&vkey]);
-                for pair in got.windows(2) {
-                    let o = crate::find::cmp_sql(&key_of(&pair[0]), &key_of(&pair[1]));
-                    let bad = if matches!(order, FindOrder::ValueAsc(_)) {
-                        o.is_gt()
-                    } else {
-                        o.is_lt()
-                    };
-                    assert!(!bad, "{ctx}: {order:?} out of order at {pair:?}");
-                }
+            assert!(after.is_none(), "{ctx}: find did not end");
+            let unique: HashSet<String> = got.iter().cloned().collect();
+            assert_eq!(unique.len(), got.len(), "{ctx}: duplicate ids {got:?}");
+            if confirm {
+                assert_eq!(unique, want, "{ctx}: find {query:?} on {b}");
+            } else {
+                assert!(unique.is_superset(&want), "{ctx}: find {query:?} on {b}: {got:?} misses some of {want:?}");
             }
-            if order != FindOrder::EntityId {
-                let n = got.len();
-                got.sort();
-                got.dedup();
-                assert_eq!(got.len(), n, "{ctx}: duplicate rows");
-            }
-            assert_eq!(
-                got, want,
-                "{ctx}: find {filter:?} on {b} ({order:?}, limit {limit}, scan {scan_limit})"
-            );
         }
     }
 }

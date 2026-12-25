@@ -123,7 +123,7 @@ fn readers_on_other_connections_see_whole_batches_and_new_parent_lists() {
                 let r = Store::open(&path).unwrap();
                 let mut reads = 0u64;
                 while !stop.load(Ordering::SeqCst) {
-                    let v = r.values(main, &["x", "y"]).unwrap();
+                    let v = r.values(&Scope::branch(main), &["x", "y"], None).unwrap();
                     assert_eq!(v["x"]["n"], v["y"]["n"], "a batch was seen in part");
                     reads += 1;
                 }
@@ -145,9 +145,9 @@ fn readers_on_other_connections_see_whole_batches_and_new_parent_lists() {
     }
     // A reader that cached a view sees a parent list changed elsewhere.
     let r = Store::open(&path).unwrap();
-    assert_eq!(r.value(other, "x", "n").unwrap(), None);
+    assert_eq!(r.value(&Scope::branch(other), "x", "n").unwrap(), None);
     w.pull(other, main, SeqRange::ALL).unwrap();
-    assert_eq!(r.value(other, "x", "n").unwrap(), Some(Value::Int(300)));
+    assert_eq!(r.value(&Scope::branch(other), "x", "n").unwrap(), Some(Value::Int(300)));
     stop.store(true, Ordering::SeqCst);
     for h in readers {
         assert!(h.join().unwrap() > 0);
@@ -224,11 +224,11 @@ fn large_ids_round_trip() {
         ))
         .unwrap();
     assert_eq!(
-        store.value(main, &long, "type").unwrap(),
+        store.value(&Scope::branch(main), &long, "type").unwrap(),
         Some(Value::Text("note".into()))
     );
     assert_eq!(
-        store.links(main, &[odd], &[("child", Direction::Outbound)]).unwrap()[odd][&("child".to_owned(), Direction::Outbound)][0].destination,
+        store.links(&Scope::branch(main), &[odd], Direction::Outbound, None).unwrap()[odd]["child"][0].destination,
         long
     );
 
@@ -254,12 +254,10 @@ fn large_ids_round_trip() {
                 ],
             ))
             .unwrap();
-        assert_eq!(store.value(main, &id, "n").unwrap(), Some(Value::Int(base)));
-        let found = store
-            .find(main, &Filter::eq("n", base), FindOptions::default())
-            .unwrap();
-        assert_eq!(found.rows.len(), 1);
-        assert_eq!(found.rows[0].id, id);
+        assert_eq!(store.value(&Scope::branch(main), &id, "n").unwrap(), Some(Value::Int(base)));
+        let query = FindQuery { values: [("n".into(), vec![Value::Int(base)])].into(), ..Default::default() };
+        let found = store.find(&Scope::branch(main), &query, None, 10).unwrap();
+        assert_eq!(found.ids, [id]);
     }
     // Sequence IDs beyond 2^53, and extreme integers as values.
     store
@@ -279,20 +277,20 @@ fn large_ids_round_trip() {
         ))
         .unwrap();
     assert_eq!((r.first_seq, r.last_seq), ((1 << 60) - 2, (1 << 60) + 1));
-    let v = store.values(main, &["s"]).unwrap();
+    let v = store.values(&Scope::branch(main), &["s"], None).unwrap();
     assert_eq!(v["s"]["min"], Value::Int(i64::MIN));
     assert_eq!(v["s"]["max"], Value::Int(i64::MAX));
     assert_eq!(v["s"]["f"], Value::Float(f64::MAX));
     let fork = store.fork(main, BranchId::generate()).unwrap();
     assert_eq!(
-        store.value(fork, "s", "max").unwrap(),
+        store.value(&Scope::branch(fork), "s", "max").unwrap(),
         Some(Value::Int(i64::MAX))
     );
     store
         .write(WriteBatch::new(main, "a", vec![Op::set("s", "max", 1)]))
         .unwrap();
     assert_eq!(
-        store.value(fork, "s", "max").unwrap(),
+        store.value(&Scope::branch(fork), "s", "max").unwrap(),
         Some(Value::Int(i64::MAX))
     );
 }

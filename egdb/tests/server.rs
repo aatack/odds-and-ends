@@ -159,7 +159,6 @@ async fn branch_create_list_get() {
 async fn write_and_reads() {
     let s = plain().await;
     let b = make_branch(&s.base).await;
-    // a, c typed tasks; link a->c explicit 2.5 and a->d timestamp; d typed.
     let w = post_ok(
         &s.base,
         "/write",
@@ -179,77 +178,22 @@ async fn write_and_reads() {
     assert_eq!(w["first_seq"], 1);
     assert_eq!(w["last_seq"], 6);
 
-    // values
-    let vals = post_ok(
-        &s.base,
-        "/values",
-        json!({ "branch": b, "entities": ["a"] }),
-    )
-    .await;
+    let vals = post_ok(&s.base, "/values", json!({ "branch": b, "entities": ["a"] })).await;
     assert_eq!(vals["a"]["title"], "alpha");
     assert_eq!(vals["a"]["type"], "task");
-
-    // log: every event, the newest first, filtered
-    let log = post_ok(&s.base, "/log", json!({ "branch": b, "entities": ["a"], "keys": ["title"] })).await;
-    let events = log["events"].as_array().unwrap();
-    assert_eq!(events[0]["kind"], "value");
-    assert_eq!(events[0]["entity"], "a");
-    assert_eq!(events[0]["value"], "alpha");
-    assert!(events[0]["event"]["author"].is_string());
-    assert!(events[0]["event"]["timestamp"].as_i64().unwrap() > 0);
-    assert!(log["head"].as_i64().unwrap() > 0);
-    assert_eq!(log["reset"], false);
-    let none = post_ok(&s.base, "/log", json!({ "branch": b, "kind": "links", "authors": ["nobody"] })).await;
-    assert_eq!(none["events"], json!([]));
-    assert_eq!(post(&s.base, "/log", json!({ "branch": b, "kind": "nope" })).await.status(), 400);
-
-    // value: one key out of the values map, null when missing
-    assert_eq!(value(&s.base, &b, "a", "title").await, json!("alpha"));
+    let some = post_ok(&s.base, "/values", json!({ "branch": b, "entities": ["a"], "keys": ["type"] })).await;
+    assert_eq!(some["a"], json!({ "type": "task" }));
     assert_eq!(value(&s.base, &b, "a", "nope").await, Value::Null);
 
-    // links: a's outbound children, sorted by sort key (explicit 2.5, then ts)
-    let links = post_ok(
-        &s.base,
-        "/links",
-        json!({ "branch": b, "entities": ["a"], "groups": [["child", "outbound"]] }),
-    )
-    .await;
-    let groups = links["a"].as_array().unwrap();
-    assert_eq!(groups.len(), 1);
-    assert_eq!(groups[0]["link_type"], "child");
-    assert_eq!(groups[0]["direction"], "outbound");
-    let ls = groups[0]["links"].as_array().unwrap();
+    // links: by link type, sorted by sort key (explicit 2.5, then the timestamp)
+    let links = post_ok(&s.base, "/links", json!({ "branch": b, "entities": ["a"], "direction": "outbound" })).await;
+    let ls = links["a"]["child"].as_array().unwrap();
     assert_eq!(ls.len(), 2);
     assert_eq!(ls[0]["destination"], "c");
     assert_eq!(ls[0]["sort"], 2.5);
+    let ps = post_ok(&s.base, "/links", json!({ "branch": b, "entities": ["c"], "direction": "inbound", "link_types": ["child"] })).await;
+    assert_eq!(ps["c"]["child"][0]["source"], "a");
 
-    // children / parents via /links with one group
-    let kids = post_ok(
-        &s.base,
-        "/links",
-        json!({ "branch": b, "entities": ["a"], "groups": [["child", "outbound"]] }),
-    )
-    .await;
-    assert_eq!(kids["a"][0]["links"].as_array().unwrap().len(), 2);
-    let ps = post_ok(
-        &s.base,
-        "/links",
-        json!({ "branch": b, "entities": ["c"], "groups": [["child", "inbound"]] }),
-    )
-    .await;
-    assert_eq!(ps["c"][0]["links"][0]["source"], "a");
-
-    // exists via /log: an entity exists if any event mentions it; zzz has none
-    let a_log = post_ok(&s.base, "/log", json!({ "branch": b, "entities": ["a"] })).await;
-    assert!(!a_log["events"].as_array().unwrap().is_empty());
-    let zzz_log = post_ok(&s.base, "/log", json!({ "branch": b, "entities": ["zzz"] })).await;
-    assert!(zzz_log["events"].as_array().unwrap().is_empty());
-    // a's newest type event
-    let a_type =
-        post_ok(&s.base, "/log", json!({ "branch": b, "entities": ["a"], "keys": ["type"] })).await;
-    assert_eq!(a_type["events"][0]["value"], "task");
-
-    // removed sort: unlink a->c; it drops out of children.
     post_ok(
         &s.base,
         "/write",
@@ -258,282 +202,58 @@ async fn write_and_reads() {
         ] }),
     )
     .await;
-    let groups = post_ok(
+    let links = post_ok(&s.base, "/links", json!({ "branch": b, "entities": ["a"], "direction": "outbound" })).await;
+    assert_eq!(links["a"]["child"].as_array().unwrap().len(), 1);
+    // The state before the removal, by range.
+    let then = post_ok(
         &s.base,
         "/links",
-        json!({ "branch": b, "entities": ["a"], "groups": [["child", "outbound"]] }),
+        json!({ "ranges": [{ "branch": b, "max": 6 }], "entities": ["a"], "direction": "outbound" }),
     )
     .await;
-    let dests: Vec<&str> = groups["a"][0]["links"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|l| l["destination"].as_str().unwrap())
-        .collect();
-    assert_eq!(dests, vec!["d"]);
-
-    // Clearing d's type is a plain value write: d is still linked.
-    post_ok(
-        &s.base,
-        "/write",
-        json!({ "branch": b, "author": "u", "ops": [
-        { "set": { "entity": "d", "key": "type", "value": null } } ] }),
-    )
-    .await;
-    let shown = post_ok(
-        &s.base,
-        "/links",
-        json!({ "branch": b, "entities": ["a"], "groups": [["child", "outbound"]] }),
-    )
-    .await;
-    assert_eq!(shown["a"][0]["links"].as_array().unwrap().len(), 1);
-    assert_eq!(value(&s.base, &b, "d", "type").await, Value::Null);
+    assert_eq!(then["a"]["child"].as_array().unwrap().len(), 2);
+    let both = post(&s.base, "/values", json!({ "branch": b, "ranges": [], "entities": ["a"] })).await;
+    assert_eq!(both.status(), 400);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn find_filter_order_and_paging() {
-    let s = plain().await;
-    let b = make_branch(&s.base).await;
-    let mut ops = Vec::new();
-    for (id, score) in [("a", 3), ("b", 1), ("c", 2)] {
-        ops.push(json!({ "set": { "entity": id, "key": "type", "value": "task" } }));
-        ops.push(json!({ "set": { "entity": id, "key": "score", "value": score } }));
-    }
-    post_ok(
-        &s.base,
-        "/write",
-        json!({ "branch": b, "author": "u", "ops": ops }),
-    )
-    .await;
-
-    // filter: all tasks, ordered by score ascending -> b, c, a
-    let page = post_ok(
-        &s.base,
-        "/find",
-        json!({
-            "branch": b,
-            "filter": { "eq": { "key": "type", "value": "task" } },
-            "options": { "order": { "value_asc": "score" } }
-        }),
-    )
-    .await;
-    let ids: Vec<&str> = page["rows"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|r| r["id"].as_str().unwrap())
-        .collect();
-    assert_eq!(ids, vec!["b", "c", "a"]);
-    assert_eq!(page["next"], Value::Null);
-
-    // paging by entity id with limit 2 -> page 1 has a,b and a next cursor
-    let p1 = post_ok(
-        &s.base,
-        "/find",
-        json!({
-            "branch": b, "filter": { "eq": { "key": "type", "value": "task" } },
-            "options": { "limit": 2 }
-        }),
-    )
-    .await;
-    assert_eq!(p1["rows"].as_array().unwrap().len(), 2);
-    let cursor = p1["next"].as_str().unwrap().to_owned();
-    let p2 = post_ok(
-        &s.base,
-        "/find",
-        json!({
-            "branch": b, "filter": { "eq": { "key": "type", "value": "task" } },
-            "options": { "limit": 2, "cursor": cursor }
-        }),
-    )
-    .await;
-    assert_eq!(p2["rows"].as_array().unwrap().len(), 1);
-    assert_eq!(p2["rows"][0]["id"], "c");
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn find_has_link_and_walk_refuses_it() {
+async fn find_walk_and_prove() {
     let s = plain().await;
     let b = make_branch(&s.base).await;
     post_ok(
         &s.base,
         "/write",
         json!({ "branch": b, "author": "u", "ops": [
-        { "set": { "entity": "u", "key": "type", "value": "user" } },
-        { "set": { "entity": "t1", "key": "type", "value": "topic" } },
-        { "set": { "entity": "t2", "key": "type", "value": "topic" } },
-        { "link": { "source": "t1", "destination": "u", "link_type": "assignees" } }
-    ] }),
+            { "set": { "entity": "r", "key": "type", "value": "folder" } },
+            { "set": { "entity": "x", "key": "type", "value": "task" } },
+            { "set": { "entity": "y", "key": "type", "value": "task" } },
+            { "set": { "entity": "z", "key": "type", "value": "note" } },
+            { "link": { "source": "r", "destination": "x", "link_type": "child" } },
+            { "link": { "source": "x", "destination": "y", "link_type": "child" } },
+            { "link": { "source": "y", "destination": "z", "link_type": "child" } }
+        ] }),
     )
     .await;
-    let has = json!({ "has_link": { "link_type": "assignees", "direction": "outbound" } });
-    let page = post_ok(&s.base, "/find", json!({ "branch": b, "filter": has })).await;
-    assert_eq!(page["rows"][0]["id"], "t1");
-    assert_eq!(page["rows"].as_array().unwrap().len(), 1);
-    let not = json!({ "and": [
-        { "eq": { "key": "type", "value": "topic" } },
-        { "not": { "has_link": { "link_type": "assignees", "direction": "outbound" } } }
-    ] });
-    let page = post_ok(&s.base, "/find", json!({ "branch": b, "filter": not })).await;
-    assert_eq!(page["rows"].as_array().unwrap().len(), 1);
-    assert_eq!(page["rows"][0]["id"], "t2");
-    let inbound = json!({ "has_link": { "link_type": "assignees", "direction": "inbound" } });
-    let page = post_ok(&s.base, "/find", json!({ "branch": b, "filter": inbound })).await;
-    assert_eq!(page["rows"][0]["id"], "u");
-    // walk and prove filter on values only.
-    let r = post(
-        &s.base,
-        "/walk",
-        json!({ "branch": b, "start": ["t1"], "follow": {}, "include": has }),
-    )
-    .await;
-    assert_eq!(r.status(), 400);
-}
+    let page = post_ok(&s.base, "/find", json!({ "branch": b, "values": { "type": ["task"] }, "limit": 1 })).await;
+    assert_eq!(page["ids"], json!(["x"]));
+    let page = post_ok(&s.base, "/find", json!({ "branch": b, "values": { "type": ["task"] }, "limit": 1, "after": page["next"] })).await;
+    assert_eq!(page["ids"], json!(["y"]));
+    let all = post_ok(&s.base, "/find", json!({ "branch": b, "values": { "type": [] }, "confirm": true, "limit": 10 })).await;
+    assert_eq!(all["ids"], json!(["r", "x", "y", "z"]));
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn walk_follow_predicates_and_paging() {
-    let s = plain().await;
-    let b = make_branch(&s.base).await;
-    post_ok(
-        &s.base,
-        "/write",
-        json!({ "branch": b, "author": "u", "ops": [
-        { "set": { "entity": "root", "key": "type", "value": "list" } },
-        { "set": { "entity": "a", "key": "type", "value": "task" } },
-        { "set": { "entity": "b", "key": "type", "value": "task" } },
-        { "link": { "source": "root", "destination": "a", "link_type": "child" } },
-        { "link": { "source": "root", "destination": "b", "link_type": "child" } },
-        { "set": { "entity": "n", "key": "type", "value": "note" } },
-        { "link": { "source": "root", "destination": "n", "link_type": "child" } }
-    ] }),
-    )
-    .await;
-    // Every child is followed, the note too; `include` filters by type.
-    let follow = json!({ "list": [["child", "outbound"]] });
+    let rules = json!({ "folder": [["child", "outbound"]], "task": [["child", "outbound"]] });
+    let walk = post_ok(&s.base, "/walk", json!({ "branch": b, "start": "r", "links": rules, "width": 10, "depth": 2 })).await;
+    let mut reached: Vec<&str> = walk["values"].as_object().unwrap().keys().map(String::as_str).collect();
+    reached.sort();
+    assert_eq!(reached, ["r", "x", "y"]);
+    assert_eq!(walk["values"]["x"]["type"], "task");
+    assert_eq!(walk["links"]["r"][0]["link_type"], "child");
+    assert_eq!(walk["links"]["r"][0]["links"][0]["destination"], "x");
 
-    // include only tasks: root is visited but not emitted.
-    let w = post_ok(
-        &s.base,
-        "/walk",
-        json!({
-            "branch": b, "start": ["root"], "follow": follow,
-            "include": { "eq": { "key": "type", "value": "task" } }
-        }),
-    )
-    .await;
-    assert_eq!(w["paths"], json!([["root", "a"], ["root", "b"]]));
-    assert_eq!(w["steps"], 4);
-    assert_eq!(w["next"], Value::Null);
-    // The cache holds the entities on the paths, root included.
-    let mut cached: Vec<&str> = w["cache"]["nodes"]
-        .as_object()
-        .unwrap()
-        .keys()
-        .map(String::as_str)
-        .collect();
-    cached.sort();
-    assert_eq!(cached, vec!["a", "b", "root"]);
-    assert_eq!(w["cache"]["nodes"]["a"]["values"]["type"], "task");
-
-    // descend only where the absent key "never" is present (never) -> the walk
-    // does not go below the start, so only the start is visited.
-    let shallow = post_ok(
-        &s.base,
-        "/walk",
-        json!({
-            "branch": b, "start": ["root"], "follow": follow,
-            "descend": { "not_null": { "key": "never" } }
-        }),
-    )
-    .await;
-    assert_eq!(shallow["steps"], 1);
-
-    // steps paging: limit 1 step -> next resumes.
-    let p1 = post_ok(
-        &s.base,
-        "/walk",
-        json!({
-            "branch": b, "start": ["root"], "follow": follow, "options": { "steps": 1 }
-        }),
-    )
-    .await;
-    assert_eq!(p1["steps"], 1);
-    assert!(p1["next"].is_array());
-
-    // backward from b: b, a, root. Collapsing root stops the forward walk.
-    let back = post_ok(
-        &s.base,
-        "/walk",
-        json!({
-            "branch": b, "start": ["root", "b"], "follow": follow,
-            "options": { "direction": "backward" }
-        }),
-    )
-    .await;
-    assert_eq!(
-        back["paths"],
-        json!([["root", "b"], ["root", "a"], ["root"]])
-    );
-    let collapsed = post_ok(
-        &s.base,
-        "/walk",
-        json!({
-            "branch": b, "start": ["root"], "follow": follow, "collapsed": [["root"]]
-        }),
-    )
-    .await;
-    assert_eq!(collapsed["steps"], 1);
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn prove_proved_and_no_path() {
-    let s = plain().await;
-    let b = make_branch(&s.base).await;
-    post_ok(
-        &s.base,
-        "/write",
-        json!({ "branch": b, "author": "u", "ops": [
-        { "set": { "entity": "root", "key": "type", "value": "list" } },
-        { "set": { "entity": "a", "key": "type", "value": "task" } },
-        { "set": { "entity": "lonely", "key": "type", "value": "task" } },
-        { "link": { "source": "root", "destination": "a", "link_type": "child" } }
-    ] }),
-    )
-    .await;
-    // A wildcard child type (null) follows children of any type.
-    let follow = json!({ "list": [["child", "outbound"]] });
-
-    let proved = post_ok(
-        &s.base,
-        "/prove",
-        json!({ "branch": b, "start": ["root"], "follow": follow, "item": "a" }),
-    )
-    .await;
-    assert_eq!(proved["outcome"]["proved"]["path"], json!(["root", "a"]));
-    assert_eq!(proved["stats"]["depth_reached"], 1);
-
-    let none = post_ok(
-        &s.base,
-        "/prove",
-        json!({ "branch": b, "start": ["root"], "follow": follow, "item": "lonely" }),
-    )
-    .await;
-    assert_eq!(none["outcome"], json!("no_path"));
-
-    // The walk's filters apply: an include that rejects the item, or a
-    // descend that stops at the start, gives no path.
-    for extra in [
-        json!({ "include": { "eq": { "key": "type", "value": "list" } } }),
-        json!({ "descend": { "not_null": { "key": "never" } } }),
-        json!({ "collapsed": [["root"]] }),
-    ] {
-        let mut body = json!({ "branch": b, "start": ["root"], "follow": follow, "item": "a" });
-        body.as_object_mut()
-            .unwrap()
-            .extend(extra.as_object().unwrap().clone());
-        let o = post_ok(&s.base, "/prove", body).await;
-        assert_eq!(o["outcome"], json!("no_path"), "{extra}");
-    }
+    let proof = post_ok(&s.base, "/prove", json!({ "branch": b, "start": "r", "target": "z", "links": rules, "max_depth": 5 })).await;
+    assert_eq!(proof["path"], json!(["r", "x", "y", "z"]));
+    let short = post_ok(&s.base, "/prove", json!({ "branch": b, "start": "r", "target": "z", "links": rules, "max_depth": 2 })).await;
+    assert_eq!(short["path"], Value::Null);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -867,34 +587,26 @@ async fn value_round_trip() {
 }
 
 #[tokio::test]
-async fn log_after_waits_for_a_write() {
+async fn head_waits_for_a_write() {
     let s = plain().await;
     let b = make_branch(&s.base).await;
-    let head = post_ok(&s.base, "/log", json!({ "branch": b })).await["head"].clone();
-    let head = head.as_i64().unwrap();
-    // Nothing after the head: the wait runs out, and the head stays.
+    let head = post_ok(&s.base, "/head", json!({ "branch": b })).await["head"].as_i64().unwrap();
     let started = std::time::Instant::now();
-    let idle = post_ok(&s.base, "/log", json!({ "branch": b, "after": head, "wait": 200 })).await;
+    let idle = post_ok(&s.base, "/head", json!({ "branch": b, "after": head, "wait": 200 })).await;
     assert!(started.elapsed() >= std::time::Duration::from_millis(190));
-    assert_eq!(idle["events"], json!([]));
     assert_eq!(idle["head"], head);
-    // A write while it waits answers it at once.
     let (base, branch) = (s.base.clone(), b.clone());
-    let waiting = tokio::spawn(async move { post_ok(&base, "/log", json!({ "branch": branch, "after": head, "wait": 10_000 })).await });
+    let waiting = tokio::spawn(async move { post_ok(&base, "/head", json!({ "branch": branch, "after": head, "wait": 10_000 })).await });
     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     let started = std::time::Instant::now();
     post_ok(&s.base, "/write", json!({ "branch": b, "author": "alex", "ops": [{ "set": { "entity": "x", "key": "title", "value": "new" } }] })).await;
     let got = waiting.await.unwrap();
     assert!(started.elapsed() < std::time::Duration::from_secs(5));
-    assert_eq!(got["events"][0]["entity"], "x");
     assert!(got["head"].as_i64().unwrap() > head);
-    // A cursor from elsewhere: reset.
-    let reset = post_ok(&s.base, "/log", json!({ "branch": b, "after": head + 1000 })).await;
-    assert_eq!(reset["reset"], true);
 }
 
 #[tokio::test]
-async fn value_and_link_history() {
+async fn value_and_link_events() {
     let s = plain().await;
     let b = make_branch(&s.base).await;
     post_ok(&s.base, "/write", json!({ "branch": b, "author": "u", "ops": [
@@ -906,18 +618,22 @@ async fn value_and_link_history() {
         { "set": { "entity": "n", "key": "k", "value": 2 } },
     ]}))
     .await;
-    let entries = json!([{ "branch": b, "range": { "start": 1, "end": null } }]);
-    let page = post_ok(&s.base, "/value_history", json!({ "entries": entries, "limit": 1 })).await;
+    let page = post_ok(&s.base, "/value_events", json!({ "branch": b, "limit": 1 })).await;
     assert_eq!(page["events"][0]["value"], 1);
-    assert_eq!(page["next"], json!({ "entry": 0, "seq": 1 }));
-    let page = post_ok(&s.base, "/value_history", json!({ "entries": entries, "limit": 5, "after": page["next"] })).await;
+    assert_eq!(page["next"], json!({ "range": 0, "seq": 1 }));
+    let page = post_ok(&s.base, "/value_events", json!({ "branch": b, "limit": 5, "after": page["next"] })).await;
     assert_eq!(page["events"][0]["value"], 2);
     assert_eq!(page["next"], Value::Null);
-    let latest = post_ok(&s.base, "/value_history", json!({ "entries": entries, "limit": 5, "latest": true, "values": [2] })).await;
+    let newest = post_ok(&s.base, "/value_events", json!({ "branch": b, "limit": 1, "order": "seq_desc" })).await;
+    assert_eq!(newest["events"][0]["value"], 2);
+    let by_entity = post_ok(&s.base, "/value_events", json!({ "branch": b, "limit": 1, "order": "entity", "latest": true })).await;
+    assert_eq!(by_entity["events"][0]["value"], 2);
+    assert_eq!(by_entity["next"], Value::Null);
+    let latest = post_ok(&s.base, "/value_events", json!({ "branch": b, "limit": 5, "latest": true, "values": [2] })).await;
     assert_eq!(latest["events"].as_array().unwrap().len(), 1);
-    let links = post_ok(&s.base, "/link_history", json!({ "entries": entries, "limit": 5, "destinations": ["m"] })).await;
+    let links = post_ok(&s.base, "/link_events", json!({ "branch": b, "limit": 5, "destinations": ["m"] })).await;
     assert_eq!(links["events"][0]["source"], "n");
     assert_eq!(links["events"][0]["event"]["seq"], 2);
-    let bad = post(&s.base, "/value_history", json!({ "entries": [], "limit": 5 })).await;
+    let bad = post(&s.base, "/value_events", json!({ "ranges": [], "limit": 5 })).await;
     assert_eq!(bad.status(), 400);
 }

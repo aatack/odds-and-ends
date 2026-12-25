@@ -1,5 +1,7 @@
 # egdb: design
 
+> **Rebuilt.** The reads are now two functions, value events and link events, with `values`, `links`, `find`, `walk` and `prove` built on them (README.md, "Goals"; API.md). The sections here on the log, find, walk and prove, and on `exists`, describe the design before that rebuild. The storage, writes, branches, views and undo sections still hold.
+
 Status: draft 3, for review.
 Drafts 2 and 3 add Alexander's decisions of 2026-10-12 and 2026-10-13.
 This document is the design.

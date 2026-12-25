@@ -17,7 +17,7 @@ fn new_store() -> (Store, BranchId) {
 }
 
 fn val(store: &Store, branch: BranchId, entity: &str, key: &str) -> Option<Value> {
-    store.value(branch, entity, key).unwrap()
+    store.value(&Scope::branch(branch), entity, key).unwrap()
 }
 
 /// Recorded [`WriteContext`] fields: branch, author, timestamp, now, head.

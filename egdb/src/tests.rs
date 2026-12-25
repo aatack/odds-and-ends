@@ -1,4 +1,3 @@
-use std::collections::HashSet;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Arc;
 
@@ -42,7 +41,7 @@ impl Fixture {
     }
 
     fn text(&self, branch: BranchId, entity: &str, key: &str) -> Option<String> {
-        match self.store.value(branch, entity, key).unwrap() {
+        match self.store.value(&Scope::branch(branch), entity, key).unwrap() {
             Some(Value::Text(s)) => Some(s),
             None => None,
             other => panic!("not text: {other:?}"),
@@ -55,21 +54,27 @@ impl Fixture {
 
     fn all_links(&self, b: BranchId, entity: &str, d: Direction, ty: &str) -> Vec<Link> {
         self.store
-            .links(b, &[entity], &[(ty, d)])
+            .links(&Scope::branch(b), &[entity], d, Some(&[ty.to_owned()]))
             .unwrap()
             .remove(entity)
             .unwrap()
-            .remove(&(ty.to_owned(), d))
-            .unwrap()
+            .remove(ty)
+            .unwrap_or_default()
     }
 
     fn exists(&self, b: BranchId, entity: &str) -> bool {
-        self.store.exists(b, &[entity]).unwrap()[entity]
+        let scope = Scope::branch(b);
+        let one = |filter| !self.store.value_events_page(&scope, &filter, EventOrder::Seq, None, 1).unwrap().events.is_empty();
+        let link = |filter| !self.store.link_events_page(&scope, &filter, EventOrder::Seq, None, 1).unwrap().events.is_empty();
+        let e = Some(vec![entity.to_owned()]);
+        one(ValueFilter { entities: e.clone(), ..Default::default() })
+            || link(LinkFilter { sources: e.clone(), ..Default::default() })
+            || link(LinkFilter { destinations: e, ..Default::default() })
     }
 
     fn values(&self, b: BranchId, entity: &str) -> std::collections::BTreeMap<String, Value> {
         self.store
-            .values(b, &[entity])
+            .values(&Scope::branch(b), &[entity], None)
             .unwrap()
             .remove(entity)
             .unwrap()
@@ -228,7 +233,7 @@ fn null_clears_a_value() {
     let values = f.values(f.main, "n");
     assert_eq!(values.len(), 1);
     assert_eq!(values["x"], Value::Int(2));
-    assert_eq!(f.store.value(f.main, "n", "text").unwrap(), None);
+    assert_eq!(f.store.value(&Scope::branch(f.main), "n", "text").unwrap(), None);
 }
 
 #[test]
@@ -284,7 +289,7 @@ fn timestamps_never_go_down_within_a_branch() {
     let b = f.store.write(batch).unwrap();
     assert_eq!(b.timestamp, a.timestamp);
     assert_eq!(
-        f.store.value(f.main, "n", "x").unwrap(),
+        f.store.value(&Scope::branch(f.main), "n", "x").unwrap(),
         Some(Value::Int(2))
     );
 }
@@ -389,13 +394,9 @@ fn links_group_by_type_and_read_both_ways() {
     );
     let out = f
         .store
-        .links(
-            f.main,
-            &["p", "q"],
-            &[("child", Direction::Outbound), ("ref", Direction::Outbound)],
-        )
+        .links(&Scope::branch(f.main), &["p", "q"], Direction::Outbound, Some(&["child".into(), "ref".into()]))
         .unwrap();
-    let sizes = |e: &str| out[e].values().map(Vec::len).collect::<Vec<_>>();
+    let sizes = |e: &str| ["child", "ref"].map(|t| out[e].get(t).map_or(0, Vec::len));
     assert_eq!(sizes("p"), [1, 1]);
     assert_eq!(sizes("q"), [1, 0]);
     assert_eq!(f.child_ids(f.main, "p", "ref"), ["b"]);
@@ -425,7 +426,7 @@ fn an_entity_exists_when_it_has_events() {
     f.write(f.main, "alex", vec![Op::set("n", TYPE_KEY, "task")]);
     f.tick(1);
     f.store.write(WriteBatch::new(f.main, "alex", vec![Op::clear("n", TYPE_KEY)])).unwrap();
-    assert_eq!(f.store.value(f.main, "n", TYPE_KEY).unwrap(), None);
+    assert_eq!(f.store.value(&Scope::branch(f.main), "n", TYPE_KEY).unwrap(), None);
     assert!(f.exists(f.main, "n"));
 }
 
@@ -505,7 +506,7 @@ fn merge_puts_the_branch_on_top_of_what_main_had() {
     f.store.merge(f.main, agent).unwrap();
     assert_eq!(f.text(f.main, "n", "text").as_deref(), Some("agent"));
     assert_eq!(
-        f.store.value(f.main, "n", "x").unwrap(),
+        f.store.value(&Scope::branch(f.main), "n", "x").unwrap(),
         Some(Value::Int(2))
     );
     assert_eq!(f.child_ids(f.main, "n", "child"), ["c"]);
@@ -642,7 +643,7 @@ fn frozen_and_merged_branches_accept_writes_but_archived_ones_do_not() {
         .write(WriteBatch::new(agent, "bot", vec![Op::set("n", "x", 3)]));
     assert!(matches!(refused, Err(Error::BranchArchived(_))));
     // Archived branches can still be read.
-    assert_eq!(f.store.value(agent, "n", "x").unwrap(), Some(Value::Int(2)));
+    assert_eq!(f.store.value(&Scope::branch(agent), "n", "x").unwrap(), Some(Value::Int(2)));
     assert_eq!(f.store.branches().unwrap().len(), 2);
 }
 
@@ -682,7 +683,7 @@ fn undo_removes_events_and_moves_the_prior_rows_back() {
     assert_eq!(f.count("link_current"), 1);
     assert_eq!(f.count("link_history"), 0);
     assert_eq!(f.text(f.main, "n", "text").as_deref(), Some("one"));
-    assert_eq!(f.store.value(f.main, "n", "x").unwrap(), None);
+    assert_eq!(f.store.value(&Scope::branch(f.main), "n", "x").unwrap(), None);
     assert_eq!(f.child_ids(f.main, "n", "child"), ["c"]);
 
     // Sequence IDs are not reused: the next event leaves a gap.
@@ -699,7 +700,7 @@ fn undo_steps_back_one_batch_at_a_time() {
     f.store.undo(f.main, "alex").unwrap().unwrap();
     assert_eq!(f.text(f.main, "n", "text").as_deref(), Some("one"));
     f.store.undo(f.main, "alex").unwrap().unwrap();
-    assert_eq!(f.store.value(f.main, "n", "text").unwrap(), None);
+    assert_eq!(f.store.value(&Scope::branch(f.main), "n", "text").unwrap(), None);
     assert!(!f.exists(f.main, "n"));
     assert_eq!(f.store.undo(f.main, "alex").unwrap(), None);
     assert_eq!(f.count("batches"), 0);
@@ -748,7 +749,7 @@ fn undo_is_refused_when_a_later_event_replaced_one_of_its_events() {
     // Nothing changed.
     assert_eq!(f.text(f.main, "n", "text").as_deref(), Some("sam"));
     assert_eq!(
-        f.store.value(f.main, "n", "x").unwrap(),
+        f.store.value(&Scope::branch(f.main), "n", "x").unwrap(),
         Some(Value::Int(1))
     );
     // The same rule holds for the author's own later batch: undo that first.
@@ -764,7 +765,7 @@ fn undo_reaches_back_five_minutes_only() {
     f.tick(UNDO_WINDOW_MS + 1);
     assert_eq!(f.store.undo(f.main, "alex").unwrap(), None);
     assert_eq!(
-        f.store.value(f.main, "n", "x").unwrap(),
+        f.store.value(&Scope::branch(f.main), "n", "x").unwrap(),
         Some(Value::Int(1))
     );
 }
@@ -783,10 +784,10 @@ fn undo_is_refused_inside_another_branchs_frozen_range() {
     f.write(f.main, "alex", vec![Op::set("n", "x", 2)]);
     f.store.undo(f.main, "alex").unwrap().unwrap();
     assert_eq!(
-        f.store.value(f.main, "n", "x").unwrap(),
+        f.store.value(&Scope::branch(f.main), "n", "x").unwrap(),
         Some(Value::Int(1))
     );
-    assert_eq!(f.store.value(agent, "n", "x").unwrap(), Some(Value::Int(1)));
+    assert_eq!(f.store.value(&Scope::branch(agent), "n", "x").unwrap(), Some(Value::Int(1)));
 
     // Merged agent work is frozen into main, so the agent cannot remove it.
     f.write(agent, "bot", vec![Op::set("n", "y", 1)]);
@@ -860,13 +861,8 @@ fn reads_of_own_and_open_ranges_do_not_use_history() {
     let before = (
         f.values(f.main, "n"),
         f.values(f.main, "m"),
-        f.store
-            .links(
-                f.main,
-                &["n", "m"],
-                &[("ref", Direction::Outbound), ("ref", Direction::Inbound)],
-            )
-            .unwrap(),
+        [Direction::Outbound, Direction::Inbound]
+            .map(|d| f.store.links(&Scope::branch(f.main), &["n", "m"], d, Some(&["ref".into()])).unwrap()),
     );
     // Remove all history. If a read used it, its answer would change.
     f.store
@@ -876,13 +872,8 @@ fn reads_of_own_and_open_ranges_do_not_use_history() {
     let after = (
         f.values(f.main, "n"),
         f.values(f.main, "m"),
-        f.store
-            .links(
-                f.main,
-                &["n", "m"],
-                &[("ref", Direction::Outbound), ("ref", Direction::Inbound)],
-            )
-            .unwrap(),
+        [Direction::Outbound, Direction::Inbound]
+            .map(|d| f.store.links(&Scope::branch(f.main), &["n", "m"], d, Some(&["ref".into()])).unwrap()),
     );
     assert_eq!(before, after);
     assert!(f.exists(f.main, "m"));
@@ -967,14 +958,14 @@ fn open_ranges_chain_through_the_expansion() {
     assert_eq!(f.text(x, "n", "text").as_deref(), Some("a"));
     // Live through the chain.
     f.write(m, "x", vec![Op::set("n", "y", 2)]);
-    assert_eq!(f.store.value(x, "n", "y").unwrap(), Some(Value::Int(2)));
+    assert_eq!(f.store.value(&Scope::branch(x), "n", "y").unwrap(), Some(Value::Int(2)));
     // B1: a fork of x is frozen along the whole chain.
     let fork = f.store.fork(x, BranchId::generate()).unwrap();
     f.write(m, "x", vec![Op::set("n", "y", 3)]);
     f.write(a, "x", vec![Op::set("n", "text", "a2")]);
-    assert_eq!(f.store.value(fork, "n", "y").unwrap(), Some(Value::Int(2)));
+    assert_eq!(f.store.value(&Scope::branch(fork), "n", "y").unwrap(), Some(Value::Int(2)));
     assert_eq!(f.text(fork, "n", "text").as_deref(), Some("a"));
-    assert_eq!(f.store.value(x, "n", "y").unwrap(), Some(Value::Int(3)));
+    assert_eq!(f.store.value(&Scope::branch(x), "n", "y").unwrap(), Some(Value::Int(3)));
 }
 
 #[test]
@@ -1028,11 +1019,11 @@ fn a_cached_view_sees_parent_changes_from_another_connection() {
         vec![Op::set("n", "text", "feed")],
     ))
     .unwrap();
-    assert_eq!(one.value(main, "n", "text").unwrap(), None); // view now cached
+    assert_eq!(one.value(&Scope::branch(main), "n", "text").unwrap(), None); // view now cached
     let mut two = Store::open(&path).unwrap();
     two.pull(main, feed, SeqRange::ALL).unwrap();
     assert_eq!(
-        one.value(main, "n", "text").unwrap(),
+        one.value(&Scope::branch(main), "n", "text").unwrap(),
         Some(Value::from("feed"))
     );
     drop((one, two));
@@ -1042,67 +1033,52 @@ fn a_cached_view_sees_parent_changes_from_another_connection() {
 }
 
 #[test]
-fn history_queries_use_indexes() {
-    use crate::history::{link_sql, value_sql, Entry, LinkQuery, ValueQuery};
+fn event_queries_use_indexes() {
+    use crate::events::{link_sql, value_sql, After, Entry, LinkQuery, Part, ValueQuery};
     let f = Fixture::new();
-    let explain = |(sql, params): (String, crate::history::Sql)| -> String {
+    let explain = |(sql, params): (String, crate::events::Sql)| -> String {
         let mut stmt = f.store.conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
         let rows = stmt
             .query_map(rusqlite::params_from_iter(params.params.iter()), |r| r.get::<_, String>(3))
             .unwrap();
         rows.map(|r| r.unwrap()).collect::<Vec<_>>().join(" | ")
     };
-    let open = Entry { layer: 0, bid: 1, id: f.main, lo: 1, hi: crate::view::OPEN };
+    let open = Entry { layer: 0, bid: 1, id: f.main, lo: 1, hi: crate::view::OPEN, until: None };
     let frozen = Entry { hi: 5, ..open.clone() };
-    // The newest values of a head: the current table alone, on its key.
+    let part = |current, order, limit| Part { current, order, after: After::Start, limit };
     let q = ValueQuery { entities: Some(vec![1]), latest: true, ..Default::default() };
-    let head = explain(value_sql(&open, &q, None, None));
-    assert!(!head.contains("history"), "{head}");
+    let head = explain(value_sql(&open, &q, None, part(true, EventOrder::Seq, None)));
     assert!(head.contains("PRIMARY KEY (bid=? AND eid=?"), "{head}");
-    let past = explain(value_sql(&frozen, &q, None, None));
+    let past = explain(value_sql(&frozen, &q, None, part(false, EventOrder::Seq, None)));
     assert!(past.contains("value_history_target (bid=? AND eid=?"), "{past}");
-    let q = ValueQuery { keys: Some(vec!["k".into()]), value: None, latest: true, ..Default::default() };
-    let by_key = explain(value_sql(&frozen, &q, None, None));
+    let q = ValueQuery { keys: Some(vec!["k".into()]), latest: true, ..Default::default() };
+    let by_key = explain(value_sql(&frozen, &q, None, part(true, EventOrder::Seq, None)));
     assert!(by_key.contains("value_current_value (bid=? AND key=?"), "{by_key}");
+    let by_key = explain(value_sql(&frozen, &q, None, part(false, EventOrder::Seq, None)));
     assert!(by_key.contains("value_history_value (bid=? AND key=?"), "{by_key}");
-    for (q, current, history) in [
-        (
-            LinkQuery { sources: Some(vec![1]), link_types: Some(vec!["t".into()]), latest: true, ..Default::default() },
-            "PRIMARY KEY (bid=? AND source=? AND link_type=?)",
-            "link_history_target (bid=? AND source=? AND link_type=?)",
-        ),
-        (
-            LinkQuery { destinations: Some(vec![1]), link_types: Some(vec!["t".into()]), latest: true, ..Default::default() },
-            "link_current_in (bid=? AND destination=? AND link_type=?)",
-            "link_history_in (bid=? AND destination=? AND link_type=?",
-        ),
-    ] {
-        let plan = explain(link_sql(&frozen, &q, None, None));
-        assert!(plan.contains(current), "{plan}");
-        assert!(plan.contains(history), "{plan}");
-    }
+    let q = LinkQuery { sources: Some(vec![1]), link_types: Some(vec!["t".into()]), latest: true, ..Default::default() };
+    assert!(explain(link_sql(&frozen, &q, part(true, EventOrder::Seq, None))).contains("PRIMARY KEY (bid=? AND source=? AND link_type=?)"));
+    assert!(explain(link_sql(&frozen, &q, part(false, EventOrder::Seq, None))).contains("link_history_target (bid=? AND source=? AND link_type=?)"));
+    let q = LinkQuery { destinations: Some(vec![1]), link_types: Some(vec!["t".into()]), latest: true, ..Default::default() };
+    assert!(explain(link_sql(&frozen, &q, part(true, EventOrder::Seq, None))).contains("link_current_in (bid=? AND destination=? AND link_type=?)"));
+    assert!(explain(link_sql(&frozen, &q, part(false, EventOrder::Seq, None))).contains("link_history_in (bid=? AND destination=? AND link_type=?"));
     // Entity order comes straight from an index: no sort, so a page reads only
     // as far as it needs.
-    use crate::history::{link_entity_sql, value_entity_sql, Cond};
-    let eq = ValueQuery {
-        keys: Some(vec!["k".into()]),
-        value: Some(Cond::Eq(rusqlite::types::Value::Text("v".into()))),
-        latest: true,
-        ..Default::default()
-    };
-    let contains = ValueQuery { value: Some(Cond::Instr("v".into(), true)), ..eq.clone() };
+    let v = rusqlite::types::Value::Text("v".into());
+    let exact = ValueQuery { keys: Some(vec!["k".into()]), values: Some(vec![v.clone()]), latest: true, ..Default::default() };
+    let any = ValueQuery { keys: Some(vec!["k".into()]), latest: true, ..Default::default() };
     for current in [true, false] {
-        for q in [&eq, &contains] {
-            let plan = explain(value_entity_sql(&frozen, q, current, Some(3), 10));
-            assert!(!plan.contains("TEMP B-TREE"), "{plan}");
-        }
-        for by in [Direction::Outbound, Direction::Inbound] {
-            let q = LinkQuery { link_types: Some(vec!["t".into()]), latest: true, ..Default::default() };
-            let plan = explain(link_entity_sql(&frozen, &q, by, current, Some(3), 10));
-            assert!(!plan.contains("TEMP B-TREE"), "{plan}");
-        }
+        let p = Part { current, order: EventOrder::Entity, after: After::Entity(3), limit: Some(10) };
+        let plan = explain(value_sql(&frozen, &exact, Some(&v), p));
+        assert!(!plan.contains("TEMP B-TREE"), "{plan}");
+        let plan = explain(value_sql(&frozen, &any, None, p));
+        assert!(!plan.contains("TEMP B-TREE"), "{plan}");
+        let q = LinkQuery { link_types: Some(vec!["t".into()]), latest: true, ..Default::default() };
+        let plan = explain(link_sql(&frozen, &q, p));
+        assert!(!plan.contains("TEMP B-TREE"), "{plan}");
     }
-    let plan = explain(value_entity_sql(&frozen, &eq, true, Some(3), 10));
+    let p = Part { current: true, order: EventOrder::Entity, after: After::Entity(3), limit: Some(10) };
+    let plan = explain(value_sql(&frozen, &exact, Some(&v), p));
     assert!(plan.contains("value_current_value (bid=? AND key=? AND value=? AND eid>?)"), "{plan}");
 }
 
@@ -1213,1021 +1189,37 @@ fn batch_reads_key_results_by_id_and_match_single_reads() {
     let fork = f.store.fork(f.main, BranchId::generate()).unwrap();
     for b in [f.main, fork] {
         let ids = ["a", "b", "never"];
-        let values = f.store.values(b, &ids).unwrap();
+        let values = f.store.values(&Scope::branch(b), &ids, None).unwrap();
         assert_eq!(values.len(), 3);
         assert_eq!(values["a"], f.values(b, "a"));
         assert!(values["never"].is_empty());
-        let exists = f.store.exists(b, &ids).unwrap();
-        assert_eq!(
-            (exists["a"], exists["b"], exists["never"]),
-            (true, true, false)
-        );
-        let pairs = [("child", Direction::Outbound), ("ref", Direction::Inbound)];
+        assert_eq!((f.exists(b, "a"), f.exists(b, "b"), f.exists(b, "never")), (true, true, false));
         // b has no type, and its links are still read.
-        let all = f.store.links(b, &ids, &pairs).unwrap();
-        assert_eq!(
-            all["a"][&("child".to_owned(), Direction::Outbound)][0].destination,
-            "b"
-        );
-        assert_eq!(
-            all["a"][&("ref".to_owned(), Direction::Inbound)][0].source,
-            "b"
-        );
-        assert!(all["b"].values().all(Vec::is_empty));
-        assert!(all["never"].values().all(Vec::is_empty));
+        let out = f.store.links(&Scope::branch(b), &ids, Direction::Outbound, Some(&["child".into()])).unwrap();
+        let inb = f.store.links(&Scope::branch(b), &ids, Direction::Inbound, Some(&["ref".into()])).unwrap();
+        assert_eq!(out["a"]["child"][0].destination, "b");
+        assert_eq!(inb["a"]["ref"][0].source, "b");
+        assert!(out["b"].is_empty() && inb["b"].is_empty());
+        assert!(out["never"].is_empty() && inb["never"].is_empty());
     }
 }
 
-// --- Walk -------------------------------------------------------------------
-
-/// root(list) -> a(list) -> a1, a2 (task); root -> b(task) -> x (task, not
-/// followed: tasks follow nothing); root -> c(list) -> c1(list) -> c2(task).
-fn walk_tree(f: &mut Fixture) {
-    let mut ops = Vec::new();
-    for (id, ty) in [
-        ("root", "list"),
-        ("a", "list"),
-        ("a1", "task"),
-        ("a2", "task"),
-        ("b", "task"),
-        ("x", "task"),
-        ("c", "list"),
-        ("c1", "list"),
-        ("c2", "task"),
-    ] {
-        ops.push(Op::set(id, TYPE_KEY, ty));
-    }
-    for (i, (s, d)) in [
-        ("root", "a"),
-        ("root", "b"),
-        ("root", "c"),
-        ("a", "a1"),
-        ("a", "a2"),
-        ("b", "x"),
-        ("c", "c1"),
-        ("c1", "c2"),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        ops.push(Op::link(s, d, "child", SortOrder::Explicit(i as f64)));
-    }
-    f.write(f.main, "alex", ops);
-}
-
-fn follow_children() -> Follow {
-    Follow::from([(
-        "list".to_owned(),
-        vec![
-            FollowRule::new("child", Direction::Outbound),
-        ],
-    )])
-}
-
-fn opts(steps: usize, read_ahead: ReadAhead) -> WalkOptions {
-    WalkOptions {
-        steps,
-        read_ahead,
-        ..WalkOptions::default()
-    }
-}
-
-fn walk_ids(walk: &Walk) -> Vec<String> {
-    walk.paths.iter().map(|p| p.join("/")).collect()
-}
-
-fn walk_all(f: &Fixture, b: BranchId, start: &[&str], steps: usize) -> Walk {
-    f.store
-        .walk(
-            b,
-            start,
-            &follow_children(),
-            |_, _| true,
-            |_, _| true,
-            opts(steps, ReadAhead::default()),
-        )
-        .unwrap()
-}
+// --- Value and link events ----------------------------------------------------
 
 #[test]
-fn walk_is_depth_first_in_sort_order_and_follows_by_type() {
-    let mut f = Fixture::new();
-    walk_tree(&mut f);
-    let w = walk_all(&f, f.main, &["root"], 100);
-    // x is not reached: b is a task, and tasks follow nothing.
-    assert_eq!(
-        walk_ids(&w),
-        [
-            "root",
-            "root/a",
-            "root/a/a1",
-            "root/a/a2",
-            "root/b",
-            "root/c",
-            "root/c/c1",
-            "root/c/c1/c2"
-        ]
-    );
-    assert_eq!((w.steps, w.next.clone()), (8, None));
-    assert_eq!(w.cache.nodes["a"].values[TYPE_KEY], Value::from("list"));
-}
-
-#[test]
-fn walk_predicates_give_max_depth_collapse_and_filters() {
-    let mut f = Fixture::new();
-    walk_tree(&mut f);
-    let follow = follow_children();
-    let ra = ReadAhead::default();
-    let depth = f
-        .store
-        .walk(
-            f.main,
-            &["root"],
-            &follow,
-            |p, _| p.len() < 2,
-            |_, _| true,
-            opts(100, ra),
-        )
-        .unwrap();
-    assert_eq!(walk_ids(&depth), ["root", "root/a", "root/b", "root/c"]);
-    let collapsed = f
-        .store
-        .walk(
-            f.main,
-            &["root"],
-            &follow,
-            |_, n| n.id != "a",
-            |_, _| true,
-            opts(100, ra),
-        )
-        .unwrap();
-    assert_eq!(
-        walk_ids(&collapsed),
-        [
-            "root",
-            "root/a",
-            "root/b",
-            "root/c",
-            "root/c/c1",
-            "root/c/c1/c2"
-        ]
-    );
-    let is_task = |_: &[String], n: &WalkNode| n.values.get(TYPE_KEY) == Some(&Value::from("task"));
-    let tasks = f
-        .store
-        .walk(
-            f.main,
-            &["root"],
-            &follow,
-            |_, _| true,
-            is_task,
-            opts(100, ra),
-        )
-        .unwrap();
-    assert_eq!(
-        walk_ids(&tasks),
-        ["root/a/a1", "root/a/a2", "root/b", "root/c/c1/c2"]
-    );
-    assert_eq!(tasks.steps, 8);
-    // Filtered nodes still cost steps: 3 steps reach only a1 among tasks.
-    let short = f
-        .store
-        .walk(
-            f.main,
-            &["root"],
-            &follow,
-            |_, _| true,
-            is_task,
-            opts(3, ra),
-        )
-        .unwrap();
-    assert_eq!(walk_ids(&short), ["root/a/a1"]);
-    assert_eq!(
-        short.next,
-        Some(vec!["root".into(), "a".into(), "a2".into()])
-    );
-}
-
-#[test]
-fn walk_continuation_round_trip_equals_one_long_walk() {
-    let mut f = Fixture::new();
-    walk_tree(&mut f);
-    let full = walk_all(&f, f.main, &["root"], 100);
-    for page in 1..=4 {
-        let mut rows = Vec::new();
-        let mut start = vec!["root".to_owned()];
-        loop {
-            let refs: Vec<&str> = start.iter().map(String::as_str).collect();
-            let w = walk_all(&f, f.main, &refs, page);
-            assert!(w.steps <= page);
-            rows.extend(w.paths);
-            match w.next {
-                Some(next) => start = next,
-                None => break,
-            }
-        }
-        assert_eq!(rows, full.paths, "page size {page}");
-    }
-    let none = walk_all(&f, f.main, &["root"], 0);
-    assert_eq!(
-        (none.paths.len(), none.next),
-        (0, Some(vec!["root".to_owned()]))
-    );
-}
-
-fn walk_back(
-    f: &Fixture,
-    start: &[&str],
-    steps: usize,
-    descend: impl FnMut(&[String], &WalkNode) -> bool,
-) -> Walk {
-    f.store
-        .walk(
-            f.main,
-            start,
-            &follow_children(),
-            descend,
-            |_, _| true,
-            WalkOptions {
-                steps,
-                direction: WalkDirection::Backward,
-                ..WalkOptions::default()
-            },
-        )
-        .unwrap()
-}
-
-#[test]
-fn walk_backward_is_the_forward_order_reversed_from_any_row() {
-    let mut f = Fixture::new();
-    walk_tree(&mut f);
-    // c1 also links to a, so a subtree shows twice and a cycle back to root
-    // is skipped both ways.
-    f.write(
-        f.main,
-        "alex",
-        vec![
-            Op::link("c1", "a", "child", SortOrder::Explicit(100.0)),
-            Op::link("c1", "root", "child", SortOrder::Explicit(101.0)),
-        ],
-    );
-    let forward = walk_ids(&walk_all(&f, f.main, &["root"], 100));
-    for (at, path) in forward.iter().enumerate() {
-        let start: Vec<&str> = path.split('/').collect();
-        let back = walk_back(&f, &start, 100, |_, _| true);
-        let mut expected: Vec<String> = forward[..=at].to_vec();
-        expected.reverse();
-        assert_eq!(walk_ids(&back), expected, "from {path}");
-        assert_eq!(back.next, None);
-    }
-}
-
-#[test]
-fn walk_backward_pages_and_respects_descend() {
-    let mut f = Fixture::new();
-    walk_tree(&mut f);
-    let last = ["root", "c", "c1", "c2"];
-    let full = walk_back(&f, &last, 100, |_, _| true);
-    for page in 1..=3 {
-        let mut rows = Vec::new();
-        let mut start: Vec<String> = last.iter().map(|s| (*s).to_owned()).collect();
-        loop {
-            let refs: Vec<&str> = start.iter().map(String::as_str).collect();
-            let w = walk_back(&f, &refs, page, |_, _| true);
-            assert!(w.steps <= page);
-            rows.extend(w.paths);
-            match w.next {
-                Some(next) => start = next,
-                None => break,
-            }
-        }
-        assert_eq!(rows, full.paths, "page size {page}");
-    }
-    // Collapsing a: the walk back from b goes to a, not into a's children.
-    let collapsed = walk_back(&f, &["root", "b"], 100, |_, n| n.id != "a");
-    assert_eq!(walk_ids(&collapsed), ["root/b", "root/a", "root"]);
-    // A path that is no longer in the tree goes back to its parent.
-    let stale = walk_back(&f, &["root", "gone"], 100, |_, _| true);
-    assert_eq!(walk_ids(&stale), ["root/gone", "root"]);
-}
-
-#[test]
-fn walk_backward_refuses_a_visited_set() {
-    let mut f = Fixture::new();
-    walk_tree(&mut f);
-    let err = f
-        .store
-        .walk(
-            f.main,
-            &["root"],
-            &follow_children(),
-            |_, _| true,
-            |_, _| true,
-            WalkOptions {
-                visited: Some(HashSet::new()),
-                direction: WalkDirection::Backward,
-                ..WalkOptions::default()
-            },
-        )
-        .unwrap_err();
-    assert!(matches!(err, Error::Invalid(_)));
-}
-
-#[test]
-fn walk_does_not_revisit_the_path_but_repeats_other_paths() {
-    let mut f = Fixture::new();
-    walk_tree(&mut f);
-    // c1 links back to root (a cycle) and to a (a second path to a).
-    f.write(
-        f.main,
-        "alex",
-        vec![
-            Op::link("c1", "root", "child", SortOrder::Explicit(100.0)),
-            Op::link("c1", "a", "child", SortOrder::Explicit(101.0)),
-        ],
-    );
-    let w = walk_all(&f, f.main, &["root"], 100);
-    let ids = walk_ids(&w);
-    assert!(!ids.iter().any(|p| p.starts_with("root/c/c1/root")));
-    assert!(ids.contains(&"root/c/c1/a/a1".to_owned()));
-    assert_eq!(ids.iter().filter(|p| p.ends_with("/a1")).count(), 2);
-}
-
-#[test]
-fn walk_reaches_untyped_entities_and_reads_frozen_views() {
-    let mut f = Fixture::new();
-    walk_tree(&mut f);
-    let fork = f.store.fork(f.main, BranchId::generate()).unwrap();
-    let before = walk_all(&f, f.main, &["root"], 100);
-    f.store.write(WriteBatch::new(f.main, "alex", vec![Op::clear("a", TYPE_KEY)])).unwrap();
-    f.write(
-        f.main,
-        "alex",
-        vec![
-            Op::set("d", TYPE_KEY, "task"),
-            Op::link("root", "d", "child", SortOrder::Timestamp),
-        ],
-    );
-    let after = walk_all(&f, f.main, &["root"], 100);
-    assert_eq!(
-        walk_ids(&after),
-        [
-            "root",
-            "root/a",
-            "root/b",
-            "root/c",
-            "root/c/c1",
-            "root/c/c1/c2",
-            "root/d"
-        ]
-    );
-    // a has no type now, so it is reached but follows no list rules. The fork reads main through a frozen range (current + history).
-    assert_eq!(walk_all(&f, fork, &["root"], 100), before);
-}
-
-#[test]
-fn walk_read_ahead_cuts_load_rounds() {
-    let mut f = Fixture::new();
-    // A tree of depth 4 and fan-out 3: 1 + 3 + 9 + 27 + 81 nodes.
-    let mut ops = vec![Op::set("n", TYPE_KEY, "list")];
-    let mut layer = vec!["n".to_owned()];
-    for _ in 0..4 {
-        let mut next = Vec::new();
-        for p in &layer {
-            for i in 0..3 {
-                let c = format!("{p}.{i}");
-                ops.push(Op::set(c.as_str(), TYPE_KEY, "list"));
-                ops.push(Op::link(
-                    p.as_str(),
-                    c.as_str(),
-                    "child",
-                    SortOrder::Explicit(i as f64),
-                ));
-                next.push(c);
-            }
-        }
-        layer = next;
-    }
-    f.write(f.main, "alex", ops);
-    let follow = follow_children();
-    let run = |ra: ReadAhead| {
-        f.store
-            .walk(
-                f.main,
-                &["n"],
-                &follow,
-                |_, _| true,
-                |_, _| true,
-                opts(1000, ra),
-            )
-            .unwrap()
-    };
-    let none = run(ReadAhead {
-        depth: 0,
-        width: 32,
-    });
-    let ahead = run(ReadAhead::default());
-    assert_eq!(none.paths, ahead.paths);
-    assert_eq!(none.steps, 121);
-    assert_eq!(none.loads, 121, "one round per node without read-ahead");
-    assert!(
-        ahead.loads * 3 < none.loads,
-        "{} vs {}",
-        ahead.loads,
-        none.loads
-    );
-    // Bounded by the page: a 5-step page does not load the whole tree.
-    let small = f
-        .store
-        .walk(
-            f.main,
-            &["n"],
-            &follow,
-            |_, _| true,
-            |_, _| true,
-            opts(5, ReadAhead::default()),
-        )
-        .unwrap();
-    assert!(
-        small.loads < ahead.loads,
-        "{} vs {}",
-        small.loads,
-        ahead.loads
-    );
-}
-
-#[test]
-fn walk_skips_nodes_on_the_current_path_entirely() {
-    let mut f = Fixture::new();
-    walk_tree(&mut f);
-    // c2 becomes a list that links back to c and root: both are on its path.
-    f.write(
-        f.main,
-        "alex",
-        vec![
-            Op::set("c2", TYPE_KEY, "list"),
-            Op::link("c2", "c", "child", SortOrder::Explicit(0.0)),
-            Op::link("c2", "root", "child", SortOrder::Explicit(1.0)),
-        ],
-    );
-    let w = walk_all(&f, f.main, &["root"], 100);
-    // Same rows and same step count as without the back links: the skipped
-    // nodes are not visited, emitted, expanded or counted.
-    assert_eq!(w.steps, 8);
-    assert_eq!(
-        walk_ids(&w).last().map(String::as_str),
-        Some("root/c/c1/c2")
-    );
-    assert_eq!(w.next, None);
-}
-
-#[test]
-fn walk_returns_its_cache_and_it_matches_separate_reads() {
-    let mut f = Fixture::new();
-    walk_tree(&mut f);
-    let w = walk_all(&f, f.main, &["root"], 100);
-    let mut on_paths: Vec<&str> = w.paths.iter().flatten().map(String::as_str).collect();
-    on_paths.sort();
-    on_paths.dedup();
-    let mut cached: Vec<&str> = w.cache.nodes.keys().map(String::as_str).collect();
-    cached.sort();
-    assert_eq!(cached, on_paths);
-    for id in on_paths {
-        assert_eq!(w.cache.nodes[id].values, f.values(f.main, id));
-        if w.cache.nodes[id].values[TYPE_KEY] == Value::from("list") {
-            let links = f
-                .store
-                .links(f.main, &[id], &[("child", Direction::Outbound)])
-                .unwrap()
-                .remove(id)
-                .unwrap();
-            assert_eq!(w.cache.links[id], links);
-        } else {
-            assert!(!w.cache.links.contains_key(id));
-        }
-    }
-}
-
-#[test]
-fn walk_cache_has_only_the_entities_on_the_returned_paths() {
-    let mut f = Fixture::new();
-    walk_tree(&mut f);
-    let is_task = |_: &[String], n: &WalkNode| n.values.get(TYPE_KEY) == Some(&Value::from("task"));
-    let w = f
-        .store
-        .walk(
-            f.main,
-            &["root"],
-            &follow_children(),
-            |_, _| true,
-            is_task,
-            opts(100, ReadAhead::default()),
-        )
-        .unwrap();
-    assert_eq!(
-        walk_ids(&w),
-        ["root/a/a1", "root/a/a2", "root/b", "root/c/c1/c2"]
-    );
-    // The ancestors on the paths are in; x (read ahead under b, never on a
-    // path) is not.
-    let mut cached: Vec<&str> = w.cache.nodes.keys().map(String::as_str).collect();
-    cached.sort();
-    assert_eq!(cached, ["a", "a1", "a2", "b", "c", "c1", "c2", "root"]);
-    let mut linked: Vec<&str> = w.cache.links.keys().map(String::as_str).collect();
-    linked.sort();
-    assert_eq!(linked, ["a", "c", "c1", "root"]);
-    // A page that emits nothing returns an empty cache.
-    let none = f
-        .store
-        .walk(
-            f.main,
-            &["root"],
-            &follow_children(),
-            |_, _| true,
-            |_, _| false,
-            opts(100, ReadAhead::default()),
-        )
-        .unwrap();
-    assert!(none.paths.is_empty() && none.cache == WalkCache::default());
-}
-
-#[test]
-fn walk_follows_links_by_link_type_to_children_of_any_type() {
-    let mut f = Fixture::new();
-    let mut ops = Vec::new();
-    for (id, ty) in [
-        ("sys", "system"),
-        ("sub", "system"),
-        ("r1", "requirement"),
-        ("r2", "requirement"),
-        ("t1", "test"),
-        ("t2", "test"),
-        ("n1", "note"),
-    ] {
-        ops.push(Op::set(id, TYPE_KEY, ty));
-    }
-    for (i, (s, d, lt)) in [
-        ("sys", "r2", "contains"),
-        ("sys", "t2", "contains"),
-        ("sys", "sub", "contains"),
-        ("sys", "r1", "contains"),
-        ("sys", "n1", "contains"),
-        ("sys", "t1", "verified by"),
-        ("sys", "r1", "verified by"),
-        ("sub", "t2", "verified by"),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        ops.push(Op::link(s, d, lt, SortOrder::Explicit(i as f64)));
-    }
-    f.write(f.main, "alex", ops);
-    let rules = |list: &[&str]| -> Vec<FollowRule> {
-        list.iter()
-            .map(|lt| FollowRule::new(*lt, Direction::Outbound))
-            .collect()
-    };
-    let walk = |follow: &Follow| {
-        let w = f
-            .store
-            .walk(
-                f.main,
-                &["sys"],
-                follow,
-                |_, _| true,
-                |_, _| true,
-                opts(100, ReadAhead::default()),
-            )
-            .unwrap();
-        walk_ids(&w)
-    };
-    // From a system: every `contains` child, whatever its type, in link
-    // order. Other link types are not followed.
-    let follow = Follow::from([("system".to_owned(), rules(&["contains"]))]);
-    assert_eq!(
-        walk(&follow),
-        ["sys", "sys/r2", "sys/t2", "sys/sub", "sys/r1", "sys/n1"]
-    );
-    // Groups come in the order the rules first name them; a child reached
-    // twice is kept at its first place.
-    let follow = Follow::from([(
-        "system".to_owned(),
-        rules(&["verified by", "contains"]),
-    )]);
-    assert_eq!(
-        walk(&follow),
-        ["sys", "sys/t1", "sys/r1", "sys/r2", "sys/t2", "sys/sub", "sys/sub/t2", "sys/n1"]
-    );
-}
-
-#[test]
-fn walk_visited_set_dedupes_across_pages_like_one_long_walk() {
-    let mut f = Fixture::new();
-    walk_tree(&mut f);
-    // A second path to a (and its subtree) through c1.
-    f.write(
-        f.main,
-        "alex",
-        vec![Op::link("c1", "a", "child", SortOrder::Explicit(100.0))],
-    );
-    let run = |start: &[&str], steps: usize, visited: HashSet<String>| {
-        f.store
-            .walk(
-                f.main,
-                start,
-                &follow_children(),
-                |_, _| true,
-                |_, _| true,
-                WalkOptions {
-                    steps,
-                    visited: Some(visited),
-                    ..WalkOptions::default()
-                },
-            )
-            .unwrap()
-    };
-    let long = run(&["root"], 100, HashSet::new());
-    // a is visited once only; without the set it would appear twice.
-    assert_eq!(
-        walk_ids(&long).iter().filter(|p| p.ends_with("/a")).count(),
-        1
-    );
-    assert_eq!(long.steps, 8);
-    for page in 1..=3 {
-        let mut rows = Vec::new();
-        let mut start = vec!["root".to_owned()];
-        let mut visited = HashSet::new();
-        loop {
-            let refs: Vec<&str> = start.iter().map(String::as_str).collect();
-            let w = run(&refs, page, visited);
-            rows.extend(w.paths);
-            visited = w.visited.expect("asked for");
-            match w.next {
-                Some(next) => start = next,
-                None => break,
-            }
-        }
-        assert_eq!(rows, long.paths, "page size {page}");
-        assert_eq!(Some(visited), long.visited.clone());
-    }
-}
-
-// --- The edit log -----------------------------------------------------------
-
-#[test]
-fn the_log_has_every_event_newest_first_and_filters() {
-    let mut f = Fixture::new();
-    f.write(f.main, "alex", vec![Op::set("n", "text", "one"), Op::set("n", "type", "note")]);
-    f.write(f.main, "bot", vec![Op::set("n", "text", "two")]);
-    f.write(f.main, "alex", vec![Op::set("m", "text", "other"), Op::set("n", "text", Value::Null)]);
-    f.write(f.main, "alex", vec![Op::link("n", "c", "child", SortOrder::Explicit(1.0))]);
-    f.write(f.main, "bot", vec![Op::unlink("n", "c", "child")]);
-    let log = |f: &Fixture, filter: LogFilter| f.store.log(f.main, &filter).unwrap();
-    let values = |l: &Log| -> Vec<(String, String, Value, String)> {
-        l.events
-            .iter()
-            .filter_map(|c| match c {
-                Change::Value(c) => Some((c.entity.clone(), c.key.clone(), c.value.clone(), c.event.author.clone())),
-                Change::Link(_) => None,
-            })
-            .collect()
-    };
-
-    let all = log(&f, LogFilter::default());
-    assert_eq!(all.events.len(), 7);
-    assert_eq!(all.head, f.store.branch(f.main).unwrap().head);
-    assert!(!all.reset);
-    // Newest first, values and links together.
-    assert!(matches!(&all.events[0], Change::Link(l) if l.sort.is_none() && l.event.author == "bot"));
-    assert_eq!(
-        values(&log(&f, LogFilter { kind: Some(LogKind::Values), ..Default::default() })),
-        vec![
-            ("n".into(), "text".into(), Value::Null, "alex".into()),
-            ("m".into(), "text".into(), Value::Text("other".into()), "alex".into()),
-            ("n".into(), "text".into(), Value::Text("two".into()), "bot".into()),
-            ("n".into(), "type".into(), Value::Text("note".into()), "alex".into()),
-            ("n".into(), "text".into(), Value::Text("one".into()), "alex".into()),
-        ]
-    );
-
-    let by_bot = log(&f, LogFilter { authors: Some(vec!["bot".into()]), kind: Some(LogKind::Values), ..Default::default() });
-    assert_eq!(values(&by_bot).into_iter().map(|c| c.2).collect::<Vec<_>>(), vec![Value::Text("two".into())]);
-    let n_text = LogFilter { entities: Some(vec!["n".into()]), keys: Some(vec!["text".into()]), limit: Some(2), ..Default::default() };
-    assert_eq!(log(&f, n_text).events.len(), 2);
-    let later = LogFilter { since: Some(T0 + 3), kind: Some(LogKind::Values), ..Default::default() };
-    assert_eq!(log(&f, later).events.len(), 2);
-    let nobody = LogFilter { entities: Some(vec!["nothing".into()]), ..Default::default() };
-    assert!(log(&f, nobody).events.is_empty());
-
-    // Links: either end matches an entity; a removal has no sort.
-    let links = log(&f, LogFilter { entities: Some(vec!["c".into()]), ..Default::default() });
-    let seen: Vec<_> = links
-        .events
-        .iter()
-        .map(|c| match c {
-            Change::Link(l) => (l.source.as_str(), l.destination.as_str(), l.sort, l.event.author.as_str()),
-            Change::Value(_) => panic!("c has no values"),
-        })
-        .collect();
-    assert_eq!(seen, vec![("n", "c", None, "bot"), ("n", "c", Some(1.0), "alex")]);
-
-    // Removed: clears and unlinks only.
-    let removed = log(&f, LogFilter { removed: true, ..Default::default() });
-    assert_eq!(removed.events.len(), 2);
-    assert!(matches!(&removed.events[1], Change::Value(v) if v.value == Value::Null));
-}
-
-#[test]
-fn the_log_after_a_cursor_is_the_feed() {
-    let mut f = Fixture::new();
-    f.write(f.main, "alex", vec![Op::set("n", "text", "one")]);
-    let cursor = f.store.log(f.main, &LogFilter::default()).unwrap().head;
-    let after = |f: &Fixture, after: Seq, limit: Option<usize>| {
-        f.store.log(f.main, &LogFilter { after: Some(after), limit, ..Default::default() }).unwrap()
-    };
-    // Nothing yet: empty, and the head stays.
-    let none = after(&f, cursor, None);
-    assert!(none.events.is_empty() && none.head == cursor && !none.reset);
-
-    f.write(f.main, "bot", vec![Op::set("n", "text", "two"), Op::link("n", "c", "child", SortOrder::Explicit(1.0))]);
-    f.write(f.main, "alex", vec![Op::set("m", "text", "three")]);
-    // Oldest first, values and links together.
-    let all = after(&f, cursor, None);
-    let seqs: Vec<Seq> = all.events.iter().map(|c| c.event().seq).collect();
-    assert_eq!(all.events.len(), 3);
-    assert!(seqs.windows(2).all(|w| w[0] <= w[1]));
-    assert_eq!(all.head, f.store.branch(f.main).unwrap().head);
-
-    // Cut short by limit: the head is the last event's, so the next read skips nothing.
-    let first = after(&f, cursor, Some(1));
-    assert_eq!(first.events.len(), 1);
-    assert_eq!(first.head, first.events[0].event().seq);
-    let rest = after(&f, first.head, None);
-    assert_eq!(rest.events.len() + 1, all.events.len());
-
-    // A filter that matches nothing still moves the cursor on.
-    let other = f.store.log(f.main, &LogFilter { after: Some(cursor), authors: Some(vec!["nobody".into()]), ..Default::default() }).unwrap();
-    assert!(other.events.is_empty());
-    assert_eq!(other.head, all.head);
-
-    // A cursor past the head is from elsewhere: reset.
-    assert!(after(&f, all.head + 100, None).reset);
-}
-
-// --- Walk: the wildcard follow key and include_ancestors ---------------------
-
-#[test]
-fn walk_wildcard_rules_apply_to_every_entity() {
-    let mut f = Fixture::new();
-    walk_tree(&mut f);
-    // A type nobody names in the follow map, below c2.
-    f.write(
-        f.main,
-        "alex",
-        vec![
-            Op::set("w", TYPE_KEY, "widget"),
-            Op::link("c2", "w", "child", SortOrder::Explicit(50.0)),
-        ],
-    );
-    let walk = |follow: &Follow| {
-        let w = f
-            .store
-            .walk(
-                f.main,
-                &["root"],
-                follow,
-                |_, _| true,
-                |_, _| true,
-                WalkOptions::default(),
-            )
-            .unwrap();
-        walk_ids(&w)
-    };
-    let wild = Follow::from([(
-        WILDCARD.to_owned(),
-        vec![FollowRule::new("child", Direction::Outbound)],
-    )]);
-    assert_eq!(
-        walk(&wild),
-        [
-            "root", "root/a", "root/a/a1", "root/a/a2", "root/b", "root/b/x", "root/c",
-            "root/c/c1", "root/c/c1/c2", "root/c/c1/c2/w",
-        ]
-    );
-    // Added to a type's own rules: tasks (no entry) now follow too, and lists
-    // keep their own rules first, with the group's link order.
-    let mut both = follow_children();
-    both.insert(WILDCARD.to_owned(), wild[WILDCARD].clone());
-    assert_eq!(walk(&both), walk(&wild));
-    // With no wildcard key, nothing changes: tasks follow nothing.
-    assert!(!walk(&follow_children()).contains(&"root/b/x".to_owned()));
-
-    // prove uses the same rules.
-    let prove = |follow: &Follow| {
-        f.store
-            .prove(
-                f.main,
-                &["root"],
-                "w",
-                follow,
-                |_, _| true,
-                |_, _| true,
-                ProveOptions {
-                    max_depth: None,
-                    max_nodes: None,
-                },
-            )
-            .unwrap()
-            .outcome
-    };
-    match prove(&wild) {
-        ProveOutcome::Proved(p) => {
-            assert_eq!(p.path, ["root", "c", "c1", "c2", "w"]);
-            assert_eq!(p.links.len(), 4);
-        }
-        other => panic!("expected a proof, got {other:?}"),
-    }
-    assert_eq!(prove(&follow_children()), ProveOutcome::NoPath);
-}
-
-fn walk_search(
-    f: &Fixture,
-    start: &[&str],
-    hits: &[&str],
-    options: WalkOptions,
-) -> Walk {
-    let hits: Vec<String> = hits.iter().map(|h| (*h).to_owned()).collect();
-    f.store
-        .walk(
-            f.main,
-            start,
-            &follow_children(),
-            |_, _| true,
-            move |_, node| hits.contains(&node.id),
-            WalkOptions {
-                include_ancestors: true,
-                ..options
-            },
-        )
-        .unwrap()
-}
-
-fn rows_matched(w: &Walk) -> Vec<(String, bool)> {
-    walk_ids(w).into_iter().zip(w.matched.iter().copied()).collect()
-}
-
-#[test]
-fn walk_include_ancestors_keeps_the_path_to_each_match() {
-    let mut f = Fixture::new();
-    walk_tree(&mut f);
-    let w = walk_search(&f, &["root"], &["a2", "c2"], WalkOptions::default());
-    let row = |p: &str, m: bool| (p.to_owned(), m);
-    assert_eq!(
-        rows_matched(&w),
-        [
-            row("root", false),
-            row("root/a", false),
-            row("root/a/a2", true),
-            row("root/c", false),
-            row("root/c/c1", false),
-            row("root/c/c1/c2", true),
-        ]
-    );
-    // A match keeps its own row as a match, and its parent as an ancestor.
-    let w = walk_search(&f, &["root"], &["a", "a1"], WalkOptions::default());
-    assert_eq!(
-        rows_matched(&w),
-        [
-            row("root", false),
-            row("root/a", true),
-            row("root/a/a1", true),
-        ]
-    );
-    // Without the option, only the matches; `matched` is all true.
-    let w = f
-        .store
-        .walk(
-            f.main,
-            &["root"],
-            &follow_children(),
-            |_, _| true,
-            |_, n| n.id == "c2",
-            WalkOptions::default(),
-        )
-        .unwrap();
-    assert_eq!(rows_matched(&w), [row("root/c/c1/c2", true)]);
-    // No match: no rows.
-    let w = walk_search(&f, &["root"], &[], WalkOptions::default());
-    assert!(w.paths.is_empty());
-    assert_eq!(w.next, None);
-}
-
-#[test]
-fn walk_include_ancestors_emits_each_path_once_and_follows_the_walk() {
-    // A -> B, A -> C, B -> C: C matches on both paths.
-    let mut f = Fixture::new();
-    let mut ops: Vec<Op> = ["A", "B", "C"]
-        .iter()
-        .map(|id| Op::set(*id, TYPE_KEY, "list"))
-        .collect();
-    for (i, (s, d)) in [("A", "B"), ("A", "C"), ("B", "C")].into_iter().enumerate() {
-        ops.push(Op::link(s, d, "child", SortOrder::Explicit(i as f64)));
-    }
-    f.write(f.main, "alex", ops);
-    let w = walk_search(&f, &["A"], &["C"], WalkOptions::default());
-    assert_eq!(walk_ids(&w), ["A", "A/B", "A/B/C", "A/C"]);
-    assert_eq!(w.matched, [false, false, true, true]);
-    // With a visited set, C is visited once, so B is no longer its ancestor
-    // on the second path.
-    let w = walk_search(
-        &f,
-        &["A"],
-        &["C"],
-        WalkOptions {
-            visited: Some(HashSet::new()),
-            ..WalkOptions::default()
-        },
-    );
-    assert_eq!(walk_ids(&w), ["A", "A/B", "A/B/C"]);
-}
-
-#[test]
-fn walk_include_ancestors_pages_and_walks_backward_like_one_long_walk() {
-    let mut f = Fixture::new();
-    walk_tree(&mut f);
-    // A second path to a through c1, and a cycle back to root.
-    f.write(
-        f.main,
-        "alex",
-        vec![
-            Op::link("c1", "a", "child", SortOrder::Explicit(100.0)),
-            Op::link("c1", "root", "child", SortOrder::Explicit(101.0)),
-        ],
-    );
-    let hits = ["a2", "c2", "x"];
-    let long = walk_search(&f, &["root"], &hits, WalkOptions::default());
-    assert_eq!(
-        walk_ids(&long),
-        [
-            "root", "root/a", "root/a/a2", "root/c", "root/c/c1", "root/c/c1/c2",
-            "root/c/c1/a", "root/c/c1/a/a2",
-        ]
-    );
-    for steps in 1..=4 {
-        let mut rows = Vec::new();
-        let mut start = vec!["root".to_owned()];
-        loop {
-            let refs: Vec<&str> = start.iter().map(String::as_str).collect();
-            let w = walk_search(
-                &f,
-                &refs,
-                &hits,
-                WalkOptions {
-                    steps,
-                    ..WalkOptions::default()
-                },
-            );
-            assert!(w.steps <= steps);
-            rows.extend(rows_matched(&w));
-            match w.next {
-                Some(next) => start = next,
-                None => break,
-            }
-        }
-        assert_eq!(rows, rows_matched(&long), "page size {steps}");
-    }
-    // Backward from the last node of the tree gives the same rows, reversed.
-    let all = walk_all(&f, f.main, &["root"], 100);
-    let last: Vec<&str> = all.paths.last().unwrap().iter().map(String::as_str).collect();
-    let back = walk_search(
-        &f,
-        &last,
-        &hits,
-        WalkOptions {
-            direction: WalkDirection::Backward,
-            ..WalkOptions::default()
-        },
-    );
-    let mut expected = rows_matched(&long);
-    expected.reverse();
-    assert_eq!(rows_matched(&back), expected);
-}
-
-#[test]
-fn value_and_link_history_page_through_entries() {
-    use crate::{LinkHistoryFilter, ValueHistoryFilter};
+fn value_and_link_events_page_through_ranges() {
     let mut f = Fixture::new();
     let main = f.main;
     f.write(main, "ann", vec![Op::set("a", "k", 1), Op::set("b", "k", 2), Op::link("a", "b", "t", SortOrder::Timestamp)]);
     f.write(main, "bob", vec![Op::set("a", "k", 3), Op::set("a", "j", "x")]);
     f.write(main, "ann", vec![Op::link("a", "b", "t", SortOrder::Removed)]);
-    let all = [ParentRef::new(main, SeqRange::ALL)];
-    let past = [ParentRef::new(main, SeqRange::up_to(3))];
-    let vals = |entries: &[ParentRef], filter: ValueHistoryFilter, limit| {
+    let all = Range { branch: main, min: None, max: None };
+    let past = Range { branch: main, min: None, max: Some(3) };
+    let vals = |ranges: &[Range], filter: ValueFilter, order: EventOrder, limit| {
         let mut out = Vec::new();
         let mut after = None;
         loop {
-            let page = f.store.value_history(entries, &filter, limit, after).unwrap();
+            let page = f.store.value_events_page(&Scope::Ranges(ranges.to_vec()), &filter, order, after.as_ref(), limit).unwrap();
             out.extend(page.events.into_iter().map(|c| (c.entity, c.key, c.value, c.event.seq)));
             after = page.next;
             if after.is_none() {
@@ -2235,23 +1227,50 @@ fn value_and_link_history_page_through_entries() {
             }
         }
     };
-    let every = vals(&all, ValueHistoryFilter::default(), 2);
+    let every = vals(&[all], ValueFilter::default(), EventOrder::Seq, 2);
     assert_eq!(every.iter().map(|e| e.3).collect::<Vec<_>>(), [1, 2, 4, 5]);
-    // Newest per (entity, key) at each range.
-    let latest = ValueHistoryFilter { entities: Some(vec!["a".into()]), keys: Some(vec!["k".into()]), latest: true, ..Default::default() };
-    assert_eq!(vals(&all, latest.clone(), 10), [("a".into(), "k".into(), Value::from(3), 4)]);
-    assert_eq!(vals(&past, latest.clone(), 10), [("a".into(), "k".into(), Value::from(1), 1)]);
-    // Two entries: each is read in turn.
-    assert_eq!(vals(&[past[0], all[0]], latest, 1).iter().map(|e| e.3).collect::<Vec<_>>(), [1, 4]);
-    let by = ValueHistoryFilter { authors: Some(vec!["bob".into()]), values: Some(vec![Value::from("x")]), ..Default::default() };
-    assert_eq!(vals(&all, by, 10), [("a".into(), "j".into(), Value::from("x"), 5)]);
-    let links = |filter: LinkHistoryFilter| {
-        f.store.link_history(&all, &filter, 10, None).unwrap().events.into_iter().map(|c| (c.source, c.destination, c.sort.is_some(), c.event.seq)).collect::<Vec<_>>()
+    let newest_first = vals(&[all], ValueFilter::default(), EventOrder::SeqDesc, 3);
+    assert_eq!(newest_first.iter().map(|e| e.3).collect::<Vec<_>>(), [5, 4, 2, 1]);
+    let by_entity = vals(&[all], ValueFilter::default(), EventOrder::Entity, 1);
+    assert_eq!(by_entity.iter().map(|e| (e.0.as_str(), e.3)).collect::<Vec<_>>(), [("a", 1), ("a", 4), ("a", 5), ("b", 2)]);
+    // Newest per (entity, key) in each range.
+    let latest = ValueFilter { entities: Some(vec!["a".into()]), keys: Some(vec!["k".into()]), latest: true, ..Default::default() };
+    assert_eq!(vals(&[all], latest.clone(), EventOrder::Seq, 10), [("a".into(), "k".into(), Value::from(3), 4)]);
+    assert_eq!(vals(&[past], latest.clone(), EventOrder::Seq, 10), [("a".into(), "k".into(), Value::from(1), 1)]);
+    // Two ranges: each is read in turn.
+    assert_eq!(vals(&[past, all], latest, EventOrder::Seq, 1).iter().map(|e| e.3).collect::<Vec<_>>(), [1, 4]);
+    let by = ValueFilter { authors: Some(vec!["bob".into()]), values: Some(vec![Value::from("x")]), ..Default::default() };
+    assert_eq!(vals(&[all], by, EventOrder::Seq, 10), [("a".into(), "j".into(), Value::from("x"), 5)]);
+    let links = |filter: LinkFilter| {
+        f.store
+            .link_events_page(&Scope::Ranges(vec![all]), &filter, EventOrder::Seq, None, 10)
+            .unwrap()
+            .events
+            .into_iter()
+            .map(|c| (c.source, c.destination, c.sort.is_some(), c.event.seq))
+            .collect::<Vec<_>>()
     };
-    let into_b = LinkHistoryFilter { destinations: Some(vec!["b".into()]), ..Default::default() };
+    let into_b = LinkFilter { destinations: Some(vec!["b".into()]), ..Default::default() };
     assert_eq!(links(into_b.clone()), [("a".into(), "b".into(), true, 3), ("a".into(), "b".into(), false, 6)]);
-    assert_eq!(links(LinkHistoryFilter { latest: true, ..into_b }), [("a".into(), "b".into(), false, 6)]);
-    assert!(links(LinkHistoryFilter { sources: Some(vec!["nobody".into()]), ..Default::default() }).is_empty());
-    assert!(f.store.value_history(&[], &ValueHistoryFilter::default(), 1, None).is_err());
-    assert!(f.store.value_history(&all, &ValueHistoryFilter::default(), 0, None).is_err());
+    assert_eq!(links(LinkFilter { latest: true, ..into_b }), [("a".into(), "b".into(), false, 6)]);
+    assert!(links(LinkFilter { sources: Some(vec!["nobody".into()]), ..Default::default() }).is_empty());
+    let none = f.store.value_events_page(&Scope::Ranges(vec![]), &ValueFilter::default(), EventOrder::Seq, None, 1);
+    assert!(none.is_err());
+    let zero = f.store.value_events_page(&Scope::branch(main), &ValueFilter::default(), EventOrder::Seq, None, 0);
+    assert!(zero.is_err());
+}
+
+#[test]
+fn a_branch_reads_as_it_was_at_a_time() {
+    let mut f = Fixture::new();
+    let main = f.main;
+    f.write(main, "ann", vec![Op::set("a", "k", 1), Op::link("a", "b", "t", SortOrder::Timestamp)]);
+    let then = f.clock.load(Ordering::SeqCst);
+    f.tick(10);
+    f.write(main, "ann", vec![Op::set("a", "k", 2), Op::link("a", "b", "t", SortOrder::Removed)]);
+    let at = Scope::Branch { branch: main, at: Some(then) };
+    assert_eq!(f.store.value(&at, "a", "k").unwrap(), Some(Value::from(1)));
+    assert_eq!(f.store.value(&Scope::branch(main), "a", "k").unwrap(), Some(Value::from(2)));
+    assert_eq!(f.store.links(&at, &["a"], Direction::Outbound, None).unwrap()["a"]["t"].len(), 1);
+    assert!(f.store.links(&Scope::branch(main), &["a"], Direction::Outbound, None).unwrap()["a"].is_empty());
 }

@@ -1,10 +1,8 @@
 # egdb HTTP API
 
 A thin REST wrapper over the `egdb` store. JSON goes in and JSON comes out.
-The HTTP surface is a minimal subset of the store API: 17 endpoints. Many store
-operations have no endpoint of their own and are reached by composing these (see
-[Replaced endpoints](#replaced-endpoints)). The API is behind the `server` cargo
-feature, so the library has no web dependencies by default.
+It has 18 endpoints. The API is behind the `server` cargo feature, so the
+library has no web dependencies by default.
 
 ## Run the server
 
@@ -109,8 +107,6 @@ a write clears the key, so a later read does not return it.
 
 ## Not exposed
 
-- `Filter::Custom` and any closure predicate. A `walk` can take `descend` and
-  `include` only as filters (see [`/walk`](#post-walk)), not as free closures.
 - All store calls are serialised behind one mutex; there is no parallel read.
 
 ---
@@ -165,203 +161,95 @@ curl -s -X POST $URL/undo -H 'content-type: application/json' \
 { "removed": [1, 2], "events": 2, "restored": 0 }
 ```
 
-### POST /values
+### Scope
 
-Request: `{branch, entities}`. Response: a map of entity ID to its values.
+Every read takes a scope: `branch` (the branch as it is now), `branch` and
+`at` (as it was at that time, Unix ms: each range reads only events up to it),
+or `ranges`: `[{branch, min?, max?}]`, one layer each, later ranges winning.
+Point in time covers each branch's own events; parent lists are not versioned,
+so a branch's parents are read as they are now.
+
+### POST /value_events and /link_events
+
+The two reads every other read is built on. Request: a scope, filters, `order`,
+`after`, `limit`.
+
+- Value filters: `entities`, `keys`, `values` (exact matches), `authors`; each
+  left out keeps everything. Link filters: `sources`, `destinations`,
+  `link_types`, `authors`.
+- `latest: true`: each range gives only its newest event per target. Ignored
+  with `at`.
+- `order`: `"seq"` (the default: by range, then seq), `"seq_desc"` (the
+  reverse) or `"entity"` (by entity, the source for links, then range and seq;
+  a page holds whole entities, so it can be longer than `limit`).
+- `next` is the `after` of the next page, `null` at the end: `{range, seq}` in
+  seq order, `{entity}` in entity order.
 
 ```sh
-curl -s -X POST $URL/values -H 'content-type: application/json' \
-  -d '{"branch":"'$B'","entities":["a"]}'
+curl -s -X POST $URL/value_events -H 'content-type: application/json' \
+  -d '{"branch":"'$B'","entities":["a"],"order":"seq_desc","limit":20}'
 ```
+
+```json
+{ "events": [{ "entity": "a", "key": "title", "value": "alpha",
+  "event": { "branch": "...", "seq": 2, "timestamp": 1700000000000, "author": "u" } }],
+  "next": null }
+```
+
+A link event is `{source, destination, link_type, sort, event}`; `sort: null`
+is a removal.
+
+### POST /values
+
+Request: a scope, `entities`, and `keys` (all when left out). Response: each
+entity's current values, nulls left out. Every asked-for ID is a key.
 
 ```json
 { "a": { "type": "task" } }
 ```
 
-### POST /log
-
-The log, and the change feed. Request:
-`{branch, entities?, authors?, keys?, since?, until?, limit?, kind?, removed?, after?, wait?}`;
-each filter left out keeps everything. `keys` are value keys and link types; a
-link matches an entity at either end; `since` is inclusive, `until` exclusive,
-both in ms. `kind` is `"values"` or `"links"` (both when left out); `removed:
-true` keeps only clears and link removals.
-
-Response: `{events, head, reset}`. `events` are every event the branch sees that
-the filter keeps, current and superseded alike, values and links together, the
-newest first; `limit` keeps the newest. A value event is
-`{kind: "value", entity, key, value, event}` (a clear is `value: null`); a link
-event is `{kind: "link", source, destination, link_type, sort, event}` (a removal
-is `sort: null`). `head` is the branch's head seq.
-
-**The feed.** With `after: <seq>`, only the branch's own events after that seq
-are kept, oldest first (events it sees through its parents are left out), and
-`limit` keeps the oldest. `head` is the seq to pass as `after` next time: the
-last event's when `limit` cut the answer short, else the branch's head (so a
-filter that matches nothing still moves a cursor on). With `wait: <ms>` (at most
-60000) and nothing to answer, the request is held until a write through this
-server lands, or the wait runs out. `reset: true` says the cursor is past the
-head: it came from another store, so a client must read what it holds again.
-
-```json
-{ "events": [
-    { "kind": "value", "entity": "a", "key": "title", "value": "alpha", "event": { "branch": "...", "seq": 3, "timestamp": 1700000000000, "author": "u" } },
-    { "kind": "link", "source": "a", "destination": "b", "link_type": "child", "sort": null, "event": { "branch": "...", "seq": 4, "timestamp": 1700000000001, "author": "u" } }
-  ],
-  "head": 4, "reset": false }
-```
-
-### POST /value_history and /link_history
-
-The two entry points that every other read is built on. Each reads the events
-of a list of entries, `{branch, range: {start, end}}` (the shape of a parent
-entry; `end: null` is open, and a branch may appear more than once), in entry
-order and then by seq, a page at a time.
-
-`/value_history` request:
-`{entries, entities?, keys?, values?, authors?, latest?, limit, after?}`.
-`/link_history` request:
-`{entries, sources?, destinations?, link_types?, authors?, latest?, limit, after?}`.
-Each filter left out keeps everything; `values` are exact matches. With
-`latest: true`, each entry gives only the newest event per `(entity, key)` (or
-per link) in its range: on an open range, that is the current row.
-
-Response: `{events, next}`. The events have the shapes of the log's. `next`
-(`{entry, seq}`, or `null` when nothing is left) goes back as `after` for the
-next page; a full page may be followed by an empty one. `limit` must be at
-least 1 and `entries` not empty (else 400).
-
-```json
-{ "events": [
-    { "kind": "value", "entity": "a", "key": "title", "value": "alpha", "event": { "branch": "...", "seq": 3, "timestamp": 1700000000000, "author": "u" } }
-  ],
-  "next": { "entry": 0, "seq": 3 } }
-```
-
 ### POST /links
 
-Request: `{branch, entities, groups}`. A group is a
-`[link_type, direction]` pair; direction is `"outbound"` or `"inbound"`.
-Response: a map of entity ID to an array of groups, each with its links. A JSON
-object cannot key on the `(type, direction)` pair, so the groups are an array.
-
-```sh
-curl -s -X POST $URL/links -H 'content-type: application/json' \
-  -d '{"branch":"'$B'","entities":["a"],"groups":[["child","outbound"]]}'
-```
+Request: a scope, `entities`, `direction` (`"outbound"` or `"inbound"`), and
+`link_types` (all when left out). Response: each entity's live links by link
+type, sorted by sort key, then the other end's ID.
 
 ```json
-{
-  "a": [
-    { "link_type": "child", "direction": "outbound", "links": [
-      { "source": "a", "destination": "b", "link_type": "child", "sort": 1.5,
-        "event": { "branch": "...", "seq": 3, "timestamp": 1700000000000, "author": "u" } }
-    ] }
-  ]
-}
+{ "a": { "child": [{ "source": "a", "destination": "b", "link_type": "child", "sort": 1.5, "event": {} }] } }
 ```
 
 ### POST /find
 
-Request: `{branch, filter, options?}`. A filter is one of:
-
-- `{"eq": {key, value}}`, and `ne`, `lt`, `le`, `gt`, `ge` with the same shape;
-- `{"contains": {key, value}}`, `contains_ignore_case`, `prefix` (text);
-- `{"in": {key, values}}`;
-- `{"is_null": {key}}`, `{"not_null": {key}}`;
-- `{"and": [..]}`, `{"or": [..]}`, `{"not": <filter>}`;
-- `{"has_link": {link_type, direction}}`: the entity has at least one live
-  link of that type in that direction (`"outbound"` or `"inbound"`), as
-  `/links` returns it. Only `/find` takes it: a
-  `/walk` or `/prove` filter with it is refused (400).
-
-`options` is `{limit?, cursor?, order?, values?, scan_limit?}`. `order` is `"entity_id"` (the default), `"insertion"`,
-`{"value_asc": key}` or `{"value_desc": key}`. Each absent field uses the
-library default. Response: `{rows, next, scanned}`; `next` is the cursor of the
-next page, or `null`.
-
-```sh
-curl -s -X POST $URL/find -H 'content-type: application/json' \
-  -d '{"branch":"'$B'","filter":{"eq":{"key":"type","value":"task"}},"options":{"limit":100}}'
-```
-
-```json
-{ "rows": [ { "id": "a", "values": { "type": "task" } } ], "next": null, "scanned": 1 }
-```
+Request: a scope, `values` (a map from key to options, `{"type": ["task"]}`;
+empty options match any value), `authors`, `confirm`, `after`, `limit`.
+Candidates are entities with an event (the newest of each range) that sets one
+of the keys to one of its options, in entity order. With `confirm`, only those
+whose current value of every key is one of its options (not null, for empty
+options). Response: `{ids, next}`; pass `next` back as `after`.
 
 ### POST /walk
 
-Request: `{branch, start, follow, descend?, include?, collapsed?, options?}`.
-
-- `start` is a path; its last ID is the first node to visit.
-- `follow` maps an entity's type to the `[link_type, direction]` rules to
-  follow. A rule follows the links of that type and direction to entities of
-  any type. From a system, follow outbound `contains` and `verified by` links:
-  `{ "system": [["contains", "outbound"], ["verified by", "outbound"]] }`.
-  Children come link group by link group, in the order the rules first name
-  each `(link_type, direction)`, in link order within a group. The rules under
-  the key `"*"` apply to every entity, typed or not, after those of its own
-  type: `{ "*": [["notes", "outbound"]] }` follows `notes` out of anything.
-  To leave out children of some type, use `include`.
-- `descend` and `include` are filters (the same shape as [`/find`](#post-find)),
-  tested on each node's id and values. Absent means always true. `include`
-  decides if a node is in the result; `descend` decides if the walk goes below
-  it.
-- `collapsed` is a list of paths (each from `start[0]`) that the walk does not
-  go below, as if `descend` said no for them. A client uses it for the rows
-  that the user has folded.
-- `options` is `{steps?, read_ahead?: {depth?, width?}, visited?,
-  direction?}`. `direction` is `"forward"` (the default) or
-  `"backward"`: a backward walk visits the same nodes in reverse order, from
-  `start` back to `start[0]`, nearest first. It cannot use `visited`.
-  `include_ancestors: true` also emits a node that `include` refuses when a
-  node below it on the walk passes `include`, so each match comes with the
-  path to it (a tree search). Each path is emitted at most once.
-
-Response: `{paths, matched, cache, next, steps, loads}`, plus `visited` when a
-visited set is used. `paths` are the paths of the emitted nodes, in visiting
-order. `matched` has one entry per path: `true` when `include` accepted it,
-`false` for an ancestor emitted by `include_ancestors`.
-`cache` is `{nodes, links}` for the entities on those paths only: `nodes` maps
-each ID to `{id, values}`, and `links` maps each ID whose type follows rules
-to its link groups (every live link of each followed `(link_type, direction)`,
-as from `/links`). `next` is the path to resume from, or `null`.
-
-```sh
-curl -s -X POST $URL/walk -H 'content-type: application/json' -d '{
-  "branch":"'$B'","start":["a"],
-  "follow":{"task":[["child","outbound","task"]]},
-  "include":{"eq":{"key":"type","value":"task"}}}'
-```
-
-```json
-{ "paths": [ ["a"] ], "matched": [ true ],
-  "cache": { "nodes": { "a": { "id": "a", "values": { "type": "task" } } },
-             "links": { "a": [ { "link_type": "child", "direction": "outbound", "links": [] } ] } },
-  "next": null, "steps": 1, "loads": 1 }
-```
+Request: a scope, `start` (an entity), `links` (entity type to `[link_type,
+direction]` pairs; `"*"` applies to every entity, typed or not), `width`,
+`depth`, `collapse` (entities reached but not expanded), `keys` (the values
+returned; all when left out). Each round expands the frontier: the links its
+types follow are read, their other ends are reached, and those not seen or
+collapsed, cut to `width`, are the next frontier. Response: the values of every
+reached entity, and each expanded entity's links, as `{link_type, direction,
+links}` groups.
 
 ### POST /prove
 
-Request: `{branch, start, follow, descend?, include?, collapsed?, item,
-options?}`. The walk query fields are the same as for [`/walk`](#post-walk).
-The answer is whether that walk emits `item`, with the path it emits it on.
-`options` is `{max_depth?, max_nodes?}`: `max_depth` is the most links below
-the start; past `max_nodes` expanded entities the outcome is `"unknown"`.
-Response: `{outcome, stats}`. `outcome` is `{"proved": {path, links}}`,
-`"no_path"` or `"unknown"`. `path` is the walk's path to the item (the start
-path, then the steps); `links` holds the link of each step below the start.
+Request: a scope, `start`, `target`, `links` (as `/walk`) and `max_depth`.
+Response: `{path}`, a shortest path from `start` to `target` that the rules
+follow, or `null`.
 
-```sh
-curl -s -X POST $URL/prove -H 'content-type: application/json' -d '{
-  "branch":"'$B'","start":["a"],"item":"b",
-  "follow":{"task":[["child","outbound",null]]}}'
-```
+### POST /head
 
-```json
-{ "outcome": { "proved": { "path": ["a", "b"], "links": [ ... ] } },
-  "stats": { "nodes_visited": 3, "link_reads": 3, "value_reads": 4, "sql_queries": 7, "depth_reached": 1 } }
-```
+Request: `{branch, after?, wait?}`. Response: `{head}`, the branch's last seq.
+With `after` and `wait` (ms, at most a minute), the request is held until the
+head moves from `after`. A change feed holds `/head`, then reads the branch's
+own events after its cursor with a `ranges` scope.
 
 ### GET /branches
 
@@ -429,25 +317,3 @@ curl -s -X POST $URL/archive_branch -H 'content-type: application/json' \
 ```
 
 ---
-
-## Replaced endpoints
-
-Earlier versions had an endpoint for every store operation. The surface is now a
-minimal subset; the operations below have no endpoint of their own and are done
-by composing the ones above. `value`, `exists`, `branch` and `pull` stay as
-library helpers on `Store`. `value_events`, `children` and `parents` were also
-removed from the library: who set a value is the newest event in the log, and a one-group link read goes
-through `links`.
-
-| Removed route | Do this instead |
-| --- | --- |
-| `/value` | `/values`, then take the one key. |
-| `/value_events` | `/log` filtered by `entities` (and `keys` if you want), newest event per key. A clear (`value: null`) means that key has no current value, so drop it. |
-| `/children` | `/links` with one `[link_type, "outbound"]` group. |
-| `/parents` | `/links` with one `[link_type, "inbound"]` group. |
-| `/exists` | `/log` with those `entities`; an entity exists if any event mentions it (a batch needs more than `limit: 1` across all of them). |
-| `/branch` | `GET /branches`, then pick the one you want. |
-| `/pull` | `GET /branches` (the branch's current parents), then `/set_parents` with that list plus the new `ParentRef`. |
-
-`/fork` and `/merge` are **not** in this table: they are not equivalent to a
-plain `/create_branch` or a single-parent append, so they stay as endpoints.

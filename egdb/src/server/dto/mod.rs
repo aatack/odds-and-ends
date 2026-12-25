@@ -1,18 +1,12 @@
 //! Wire types for the HTTP API. These are separate from the library types:
 //! the library keeps no serde derives. Each DTO converts to or from a library
 //! type. See `API.md` for the JSON shapes.
-//!
-//! This module holds the core types (values, ops, branches, links). The query
-//! types (`find`, `walk`, `prove`) are in [`query`].
-
-pub(crate) mod query;
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
-use crate::read::LinkGroups;
 use crate::types::{
     BranchId, BranchInfo, Direction, EventRef, Link, Op, ParentRef, SeqRange, SortOrder,
     UndoOutcome, Value, WriteBatch, WriteResult,
@@ -131,27 +125,6 @@ impl From<Link> for LinkDto {
             event: l.event.into(),
         }
     }
-}
-
-/// One group of links: `{link_type, direction, links}`. A JSON object cannot
-/// key on the `(type, direction)` tuple, so groups are returned as an array.
-#[derive(Clone, Debug, Serialize)]
-pub(crate) struct LinkGroupDto {
-    pub link_type: String,
-    pub direction: DirectionDto,
-    pub links: Vec<LinkDto>,
-}
-
-/// Convert one entity's grouped links to the wire shape.
-pub(crate) fn link_groups_to_dto(groups: LinkGroups) -> Vec<LinkGroupDto> {
-    groups
-        .into_iter()
-        .map(|((link_type, direction), links)| LinkGroupDto {
-            link_type,
-            direction: direction.into(),
-            links: links.into_iter().map(LinkDto::from).collect(),
-        })
-        .collect()
 }
 
 /// The sort state of a link: `"timestamp"` (default), `{"explicit": f}` or
