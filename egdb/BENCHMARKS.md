@@ -1365,3 +1365,42 @@ Find in insertion order pages through value and link history in entity order (DE
 - Geometric mean over all 72 query × branch rows, first page and all pages: 3.3× faster than sorted, and level with the planner (1.03×).
 - Common terms are 2–3× faster than the planner: an exact match reads its rows by entity off the value index, and a common `contains` stops when the page is full.
 - Rare terms that are not exact matches are slower than the planner, which counted them first and read only their matches. A rare `contains` or prefix walks every entity once (`Zep` on `top_frozen`: 0.2 → 15.5 ms; a rare `contains`: ~20 ms at 100k, against 77 ms sorted). An `Or` of several rare `contains` (the trigram pre-filters `f1t`, `f2p`) pays that walk once per part.
+
+
+## Minimal core (commit 333b35ae)
+
+The reads rebuilt on value events and link events (README, Goals). Raw tables: `bench-data/minimal-search.md`, `bench-data/minimal-walk.md`, 100k entities, warm, release build.
+
+### Find
+
+`bench_search run ../../bench-data/search-100000.db --repeats 3 --full-repeats 1`. `find` only narrows to entities with an event setting a key to one of some values (or any value); there is no `contains`, prefix or range on the server. A type query is `find {type: [t]}` with `confirm`; a text query pages `find {name: []}` (every entity with a name), reads the names with `values`, and checks contains / prefix / fuzzy in Rust, as the browser does. CPU ms, against the entity-order section above.
+
+| branch | query | first page: entity order / now | all pages: entity order / now |
+| --- | --- | ---: | ---: |
+| base | t1 type = "task" | 2.3 / 1.4 | 101 / 78 |
+| base | t3 type = "invoice" | 0.2 / 0.2 | 0.2 / 0.2 |
+| base | c1 name contains "Zeppelin" | 20.7 / 4.1 | 20.5 / 409 |
+| base | c4 name contains "e" | 1.6 / 4.0 | 150 / 405 |
+| base | p1 name prefix "Zep" | 0.1 / 4.5 | 0.1 / 462 |
+| base | f1 fuzzy "managment" ≤ 1 | 159 / 4.7 | 257 / 495 |
+| top_open | t1 type = "task" | 2.2 / 2.7 | 112 / 135 |
+| top_frozen | c1 name contains "Zeppelin" | — / 9.3 | — / 871 |
+
+- Exact matches (type) are as fast or faster: one index range, read by entity.
+- Every text query now costs a scan of every named entity: ~0.4 s at 100k on one layer, ~0.9 s through a frozen fork, whether the term is rare or common. A first page is cheap (~4 ms for 1000 entities checked) but may hold no matches; a rare term needs all of them. The old rare `contains` (20 ms), prefix (0.1 ms) and FTS-free probe paths are gone. This is the main regression; a client-side index or an extension (trigrams as values, say) would win it back.
+
+### Walk
+
+`bench_walk 100000`: a frontier walk (`width`, `depth`) over a tree of 100k nodes, plus cross links and a frozen fork.
+
+| scenario | reached | median s | entities/s |
+| --- | ---: | ---: | ---: |
+| width 100, depth 3 | 633 | 0.003 | 242 591 |
+| width 1000, depth 5 | 13 854 | 0.071 | 194 233 |
+| whole tree | 100 000 | 1.075 | 93 020 |
+| whole tree + cross links | 100 000 | 1.143 | 87 466 |
+| whole tree, frozen fork | 100 000 | 1.146 | 87 286 |
+
+- The whole tree is about 1.4× faster than the old path-paged walk in one page (65 325 entities/s) and the frozen fork 1.6× (55 102): two reads a level instead of a read-ahead per page.
+- It answers a different question: a breadth-first frontier, not rows in path order. The browser computes the path-ordered rows from its cache, and its preload asks for a frontier of the missing row and the siblings after it.
+- Peak RSS 407 MB (was 346 MB), mostly the whole-tree result held in memory at once.
