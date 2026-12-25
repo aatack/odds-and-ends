@@ -31,19 +31,22 @@ import {
   type BranchId,
   type Direction,
   type EntityId,
+  type EventCursor,
+  type EventPage,
   type EventRef,
+  type Change,
   type Filter,
-  type FindOptions,
-  type FindOrder,
+  type FindQuery,
   type LinkPair,
   type Op,
   type Path,
   type UndoOutcome,
   type Value,
+  type ValueChange,
   type Values,
   type WriteResult,
 } from './types.js'
-import { pathKey, type WalkQuery } from './walk.js'
+import { pathKey, TreeStepper, type WalkQuery } from './walk.js'
 
 export type JotaiStore = ReturnType<typeof createStore>
 
@@ -54,8 +57,10 @@ export interface EgdbOptions {
   author: string
   /** The Jotai store to keep the atoms in. Default: a new one. */
   store?: JotaiStore
-  /** Nodes per preload walk. Default 200. */
+  /** Entities a level of a preload walk. Default 200. */
   preloadSteps?: number
+  /** Levels of a preload walk. Default 4. */
+  preloadDepth?: number
   /** Called with every failed load or write (a write's promise rejects too). */
   onError?: (error: unknown) => void
   /**
@@ -146,10 +151,11 @@ export class Egdb {
   readonly errorAtom: PrimitiveAtom<unknown>
   /** How many of this client's batches can be undone and redone. */
   readonly undoAtom: PrimitiveAtom<{ undo: number; redo: number }>
-  /** The change feed's cursor (`follow`): the last seq applied, or null while not following. `useLog` reads again as it moves. */
+  /** The change feed's cursor (`follow`): the last seq applied, or null while not following. `useEvents` reads again as it moves. */
   readonly headAtom: PrimitiveAtom<number | null>
 
   private readonly preloadSteps: number
+  private readonly preloadDepth: number
   private readonly ordered: boolean
   private readonly maxBytes: number
   private readonly readsBack: boolean
@@ -180,6 +186,7 @@ export class Egdb {
     this.author = options.author
     this.store = options.store ?? createStore()
     this.preloadSteps = options.preloadSteps ?? 200
+    this.preloadDepth = options.preloadDepth ?? 4
     this.onError = options.onError
     this.ordered = options.ordered ?? false
     this.maxBytes = options.maxBytes ?? 1_000_000
@@ -211,37 +218,36 @@ export class Egdb {
   // --- loading ---------------------------------------------------------------
 
   /**
-   * Load a stretch of a walk into the cache: `steps` nodes from `from`, in
-   * `direction`, with the query's follow map, descend filter and collapsed
-   * rows. One call per (path, direction, query) until a write lands.
+   * Load what comes after (or before) a walk's node into the cache: a server
+   * walk whose first frontier is `from`'s last entity and then the siblings
+   * after it (before it, backward) of each entity on the path, nearest first:
+   * `preloadSteps` entities wide a level (ten times that with an `include`
+   * filter, which hides most rows), `preloadDepth` levels deep, with the
+   * query's follow map and collapsed rows. The browser does the path-ordered
+   * walk itself from the cache. One call per (path, direction, query) until a write lands.
    */
   async preloadWalk(root: Path, query: WalkQuery, from: Path, direction: 'forward' | 'backward') {
     // `include` only picks rows; a preload loads the same entities with or without it.
-    // The server returns only the entities on the paths it emits, so it emits them all.
     const key = JSON.stringify([pathKey(root), queryKey({ ...query, include: undefined, includeAncestors: undefined }), pathKey(from), direction])
     if (this.preloads.has(key)) return
     this.preloads.set(key, 'running')
-    // The server never climbs above `start[0]`, so the start begins at the root's last entity.
-    const cut = root.length - 1
     const since = this.writes
     try {
-      const page = await this.client.walk(this.branch, {
-        start: from.slice(cut),
-        follow: query.follow,
-        descend: query.descend,
-        collapsed: (query.collapsed ?? [])
-          .filter((p) => p.length >= root.length && root.every((id, i) => p[i] === id))
-          .map((p) => p.slice(cut)),
-        // A filter hides most nodes, so the browser steps over many per row: load more at once.
-        options: { steps: query.include ? this.preloadSteps * 10 : this.preloadSteps, direction },
+      const width = query.include ? this.preloadSteps * 10 : this.preloadSteps
+      const walk = await this.client.walk(this.branch, {
+        start: frontierOf(this.view(), root, query, from, direction, width),
+        links: query.follow,
+        width,
+        depth: this.preloadDepth,
+        collapse: (query.collapsed ?? []).map((p) => p[p.length - 1]!),
       })
-      this.merge(loadedFromWalk(page.cache), since)
-      // The linked entities that the walk did not reach (a child type that no
-      // rule follows, or past the end of the page) are not loaded: load their
-      // values, so that the browser can tell which ones to follow.
+      this.merge(loadedFromWalk(walk), since)
+      // The linked entities that the walk did not reach (past its depth, or
+      // cut by its width) are not loaded: load their values, so that the
+      // browser can show them and follow their links.
       const view = this.view()
       const unknown = new Set<EntityId>()
-      for (const groups of Object.values(page.cache.links)) {
+      for (const groups of Object.values(walk.links)) {
         for (const group of groups) {
           for (const link of group.links) {
             const other = group.direction === 'outbound' ? link.destination : link.source
@@ -305,41 +311,58 @@ export class Egdb {
   }
 
   /**
-   * Load every entity that `filter` matches into the cache: its values and,
-   * with `groups`, those link groups. Pages through `find`, then reads the
-   * links in batches of `batch` ids. Answers the ids, in find order.
+   * One page of entities that `filter` matches, read from the server: `find`
+   * narrows to entities with a value the filter needs (see `findQueryOf`),
+   * then their values (and the link groups `groups` and a `has_link` read)
+   * are loaded and the filter is checked here. A page may hold fewer matches
+   * than `limit`, or none; `next` is null on the last.
    */
-  async loadAll(
+  private async findPage(
     filter: Filter,
+    after: EntityId | null,
+    limit: number,
     groups: readonly LinkPair[] = [],
-    options: { order?: FindOrder; include_archived?: boolean; pageSize?: number; batch?: number } = {},
-  ): Promise<EntityId[]> {
+    batch = 500,
+  ): Promise<{ ids: EntityId[]; next: EntityId | null }> {
     const since = this.writes
+    const page = await this.client.find(this.branch, findQueryOf(filter), after, limit)
+    const pairs = new Map<string, LinkPair>()
+    for (const pair of [...groups, ...hasLinksOf(filter)]) pairs.set(pair.join('\u0000'), pair)
+    const values: Record<EntityId, Values> = {}
+    const links: NonNullable<Loaded['links']> = {}
+    for (const ids of chunks(page.ids, batch)) {
+      const [v, l] = await Promise.all([
+        this.client.values(this.branch, ids),
+        pairs.size > 0 ? this.client.links(this.branch, ids, [...pairs.values()]) : undefined,
+      ])
+      Object.assign(values, v)
+      if (l) Object.assign(links, l)
+    }
+    this.merge({ values, ...(pairs.size > 0 && { links }) }, since)
+    const ids = page.ids.filter((id) => {
+      const groupsOf = links[id] ?? []
+      const test = (type: string, direction: Direction) =>
+        groupsOf.some((g) => g.link_type === type && g.direction === direction && g.links.length > 0)
+      return matches(filter, id, values[id] ?? {}, test)
+    })
+    return { ids, next: page.next }
+  }
+
+  /**
+   * Load every entity that `filter` matches into the cache: its values and,
+   * with `groups`, those link groups. Pages through `find`, reading values
+   * and links in batches of `batch` ids. Answers the ids, in the order they
+   * were first written.
+   */
+  async loadAll(filter: Filter, groups: readonly LinkPair[] = [], options: { pageSize?: number; batch?: number } = {}): Promise<EntityId[]> {
     const ids: EntityId[] = []
-    const batch = options.batch ?? 500
     try {
-      let cursor: string | null = null
+      let after: EntityId | null = null
       do {
-        const page = await this.client.find(this.branch, filter, {
-          order: options.order ?? 'insertion',
-          include_archived: options.include_archived,
-          limit: options.pageSize ?? 2000,
-          cursor,
-          values: true,
-        })
-        const values = Object.fromEntries(page.rows.map((row) => [row.id, row.values]))
-        let links: Loaded['links']
-        if (groups.length > 0) {
-          links = {}
-          const found = page.rows.map((row) => row.id)
-          for (let i = 0; i < found.length; i += batch) {
-            Object.assign(links, await this.client.links(this.branch, found.slice(i, i + batch), [...groups]))
-          }
-        }
-        this.merge({ values, links }, since)
-        for (const row of page.rows) ids.push(row.id)
-        cursor = page.next
-      } while (cursor)
+        const page: { ids: EntityId[]; next: EntityId | null } = await this.findPage(filter, after, options.pageSize ?? 2000, groups, options.batch)
+        ids.push(...page.ids)
+        after = page.next
+      } while (after)
     } catch (error) {
       this.fail(error)
       throw error
@@ -348,7 +371,7 @@ export class Egdb {
   }
 
   /**
-   * Read who set each value, and when, from the branch's log, into the loaded
+   * Read who set each value, and when, from the branch's value events, into the loaded
    * records' `set`: for `keys` (all when left out) of `entities` (every one
    * when left out), the newest event per key. Only records with loaded values
    * take them, and an event never replaces a newer one already there.
@@ -359,24 +382,22 @@ export class Egdb {
     try {
       for (const entities of batches) {
         const newest = new Map<EntityId, Map<string, { event: EventRef; cleared: boolean }>>()
-        let after = 0
-        for (;;) {
-          const page = await this.client.log(this.branch, {
-            after,
+        let after: EventCursor | null = null
+        do {
+          const page: EventPage<ValueChange> = await this.client.valueEvents(this.branch, {
             limit,
-            kind: 'values',
+            after,
+            latest: true,
             ...(options.keys && { keys: [...options.keys] }),
-            ...(entities && { entities }),
+            ...(entities && { entities: [...entities] }),
           })
           for (const e of page.events) {
-            if (e.kind !== 'value') continue
             const keys = newest.get(e.entity) ?? new Map()
             keys.set(e.key, { event: e.event, cleared: e.value === null })
             newest.set(e.entity, keys)
           }
-          if (page.events.length < limit || page.head <= after) break
-          after = page.head
-        }
+          after = page.next
+        } while (after)
         this.store.set(this.cacheAtom, (state) => {
           const base = new Map(state.base)
           for (const [id, keys] of newest) {
@@ -401,38 +422,26 @@ export class Egdb {
 
   /**
    * The loaded entities that `filter` matches, as the server's `find` would
-   * give them from what the cache holds (pending writes included): only
-   * typed ones, unless `include_archived`. Orders: by id (the default, and
-   * for `insertion`, which the cache does not know), or by a key's value
-   * (numbers, with booleans as 0 and 1, before text; only entities with the
-   * key; ties by id). No request is made: what is not loaded is not found.
+   * give them from what the cache holds (pending writes included), by id (the cache doesn't know
+   * the order they were first written). No request is made: what is not loaded is not found.
    * A `has_link` reads the loaded link groups; an entity whose group isn't
    * loaded is not found unless the rest of the filter decides.
    */
-  findLoaded(filter: Filter, options: { order?: FindOrder; include_archived?: boolean } = {}): EntityId[] {
+  findLoaded(filter: Filter): EntityId[] {
     const state = this.store.get(this.cacheAtom)
     const view = this.view()
     // Candidates: from an index of `base` when the filter pins a key's value, else all of `base`; plus
     // what the pending writes touch. Each is checked against the view below.
     const ids = new Set<EntityId>(candidatesOf(state.base, filter) ?? state.base.keys())
     for (const write of state.pending) for (const id of entitiesOf(write.ops)) ids.add(id)
-    const order = options.order ?? 'entity_id'
-    const key = typeof order === 'object' ? ('value_asc' in order ? order.value_asc : order.value_desc) : null
     const rows: { id: EntityId; values: Values }[] = []
     for (const id of ids) {
       const record = view.get(id)
       const values = record?.values
       if (!record || !values) continue
-      if (!options.include_archived && (values.type === undefined || values.type === null)) continue
-      if (key !== null && (values[key] === undefined || values[key] === null)) continue
-      if (matches(filter, id, values, linkTestOf(view, record))) rows.push({ id, values })
+      if (matches(filter, id, values, linkTestOf(record))) rows.push({ id, values })
     }
-    const byId = (a: { id: EntityId }, b: { id: EntityId }) => compareText(a.id, b.id)
-    if (key === null) rows.sort(byId)
-    else {
-      const sign = typeof order === 'object' && 'value_desc' in order ? -1 : 1
-      rows.sort((a, b) => sign * compareValues(a.values[key]!, b.values[key]!) || byId(a, b))
-    }
+    rows.sort((a, b) => compareText(a.id, b.id))
     return rows.map((r) => r.id)
   }
 
@@ -797,11 +806,12 @@ export class Egdb {
   // --- the change feed ---------------------------------------------------------
 
   /**
-   * Follow the branch's change feed: hold `/log` open after the last seq seen, and apply each event to what is loaded
-   * (values of loaded entities, loaded link groups), so writes from elsewhere show with no reads. Events on what is
-   * not loaded are passed over: a later load brings them. Entities it changes count as written (`writtenSince`), so
-   * cached finds re-check them and older loads in flight don't undo them. A cursor the server doesn't know (`reset`)
-   * reads everything held again. Network errors retry, backing off. Answers how to stop.
+   * Follow the branch's change feed: hold `/head` open past the last seq seen, then read the value and link events
+   * after it, and apply each to what is loaded (values of loaded entities, loaded link groups), so writes from
+   * elsewhere show with no reads. Events on what is not loaded are passed over: a later load brings them. Entities
+   * it changes count as written (`writtenSince`), so cached finds re-check them and older loads in flight don't undo
+   * them. A head behind the cursor (an undo) reads everything held again. Network errors retry, backing off.
+   * Answers how to stop.
    */
   follow(options: { wait?: number; limit?: number; loadNew?: readonly LinkPair[] } = {}): () => void {
     let stopped = false
@@ -813,38 +823,38 @@ export class Egdb {
       while (!stopped) {
         try {
           if (cursor === null) {
-            // `/log` without `after` returns the branch's head: seed the cursor
-            // from it (no `/branch` call; the workflows proxy is POST-only).
-            cursor = (await this.client.log(this.branch, { limit: 1 })).head
+            cursor = await this.client.head(this.branch)
             this.store.set(this.headAtom, cursor)
             continue
           }
-          const page = await this.client.log(this.branch, { after: cursor, wait, limit })
+          const head = await this.client.head(this.branch, cursor, wait)
           if (stopped) return
           failures = 0
-          if (page.reset) {
-            cursor = (await this.client.log(this.branch, { limit: 1 })).head
+          if (head < cursor) {
+            cursor = head
             await this.refresh()
-          } else if (page.events.length > 0) {
+          } else if (head > cursor) {
+            const events = await this.changesAfter(cursor, head, limit)
+            if (stopped) return
             const since = ++this.writes
             this.preloads.clear()
             let fresh: EntityId[] = []
             this.store.set(this.cacheAtom, (state) => {
-              const { base, touched } = applyChanges(state.base, page.events)
+              const { base, touched } = applyChanges(state.base, events)
               for (const id of touched) this.stamps.set(id, since)
               if (options.loadNew) {
                 // Values of entities not loaded: load them whole (a new entity,
                 // made elsewhere). The stamp makes older loads of them stand down.
                 const unknown = new Set<EntityId>()
-                for (const e of page.events) if (e.kind === 'value' && !base.get(e.entity)?.values) unknown.add(e.entity)
+                for (const e of events) if (e.kind === 'value' && !base.get(e.entity)?.values) unknown.add(e.entity)
                 for (const id of unknown) this.stamps.set(id, since)
                 fresh = [...unknown]
               }
               return { ...state, base }
             })
             if (fresh.length > 0) void this.load(fresh, options.loadNew ?? [])
-            cursor = page.head
-          } else cursor = page.head
+            cursor = head
+          }
           this.store.set(this.headAtom, cursor)
         } catch (error) {
           if (stopped) return
@@ -858,6 +868,26 @@ export class Egdb {
     return () => {
       stopped = true
     }
+  }
+
+  /** The branch's own value and link events in (after, upTo], in seq order. */
+  private async changesAfter(after: number, upTo: number, limit: number): Promise<Change[]> {
+    const scope = { ranges: [{ branch: this.branch, min: after + 1, max: upTo }] }
+    const read = async <T extends Change>(page: (after: EventCursor | null) => Promise<EventPage<T>>) => {
+      const out: T[] = []
+      let cursor: EventCursor | null = null
+      do {
+        const p: EventPage<T> = await page(cursor)
+        out.push(...p.events)
+        cursor = p.next
+      } while (cursor)
+      return out
+    }
+    const [values, links] = await Promise.all([
+      read((a) => this.client.valueEvents(scope, { limit, after: a })),
+      read((a) => this.client.linkEvents(scope, { limit, after: a })),
+    ])
+    return [...values, ...links].sort((a, b) => a.event.seq - b.event.seq)
   }
 
   // --- find --------------------------------------------------------------------
@@ -889,18 +919,10 @@ export class Egdb {
           return next
         })
       update({ loading: true })
-      const loadedSince = this.writes
       try {
-        const page = await this.client.find(this.branch, filter, {
-          ...options,
-          limit: options.pageSize ?? 200,
-          cursor: state?.next ?? undefined,
-          values: true,
-        })
-        const values = Object.fromEntries(page.rows.map((row) => [row.id, row.values]))
-        this.merge({ values }, loadedSince)
+        const page = await this.findPage(filter, state?.next ?? null, options.pageSize ?? 200)
         update({
-          ids: [...(state?.ids ?? []), ...page.rows.map((row) => row.id)],
+          ids: [...(state?.ids ?? []), ...page.ids],
           next: page.next,
           done: page.next === null,
           loading: false,
@@ -924,11 +946,75 @@ export class Egdb {
 }
 
 export interface FindQueryOptions {
-  order?: FindOrder
-  include_archived?: boolean
-  /** Rows per request to the server. Default 200. */
+  /** Entities per request to the server. Default 200. */
   pageSize?: number
-  scan_limit?: FindOptions['scan_limit']
+}
+
+/**
+ * A preload's first frontier: `from`'s last entity, then, from the bottom of
+ * the path up, the siblings after (before, backward, nearest first) each
+ * entity on it, as the cache knows them; at most `width`.
+ */
+function frontierOf(view: EntityView, root: Path, query: WalkQuery, from: Path, direction: 'forward' | 'backward', width: number): EntityId[] {
+  const stepper = new TreeStepper(view, root, query)
+  const out = [from[from.length - 1]!]
+  for (let i = from.length - 1; i >= root.length && out.length < width; i--) {
+    const kids = stepper.children(from.slice(0, i)).kids
+    const at = kids.indexOf(from[i]!)
+    if (at < 0) continue
+    out.push(...(direction === 'forward' ? kids.slice(at + 1) : kids.slice(0, at).reverse()))
+  }
+  return out.slice(0, width)
+}
+
+/**
+ * What the server's `find` can narrow `filter` to: entities with an event
+ * setting one of these keys to one of its options (any value for none). Only
+ * equality and presence narrow; `{}` reads every entity. Always a superset of
+ * the matches: the filter itself is checked after.
+ */
+export function findQueryOf(filter: Filter): FindQuery {
+  return { values: narrow(filter) ?? {} }
+}
+
+function narrow(filter: Filter): Record<string, Value[]> | null {
+  if ('eq' in filter) return filter.eq.value === null ? null : { [filter.eq.key]: [filter.eq.value] }
+  if ('in' in filter) return filter.in.values.includes(null) ? null : { [filter.in.key]: [...filter.in.values] }
+  if ('not_null' in filter) return { [filter.not_null.key]: [] }
+  for (const op of ['lt', 'le', 'gt', 'ge', 'contains', 'contains_ignore_case', 'prefix'] as const) {
+    if (op in filter) return { [(filter as unknown as Record<typeof op, { key: string }>)[op].key]: [] }
+  }
+  if ('and' in filter) {
+    // Any one part narrows; the one with fewest options is likely the rarest.
+    const parts = filter.and.map(narrow).filter((p): p is Record<string, Value[]> => p !== null)
+    const size = (p: Record<string, Value[]>) => {
+      const all = Object.values(p)
+      return all.some((o) => o.length === 0) ? Infinity : all.reduce((n, o) => n + o.length, 0)
+    }
+    return parts.sort((a, b) => size(a) - size(b))[0] ?? null
+  }
+  if ('or' in filter) {
+    const out: Record<string, Value[]> = {}
+    for (const part of filter.or) {
+      const p = narrow(part)
+      if (p === null) return null
+      for (const [key, options] of Object.entries(p)) {
+        const had = out[key]
+        out[key] = had === undefined ? [...options] : had.length === 0 || options.length === 0 ? [] : [...had, ...options]
+      }
+    }
+    return out
+  }
+  return null
+}
+
+/** The link groups a filter's `has_link`s read. */
+function hasLinksOf(filter: Filter): LinkPair[] {
+  if ('has_link' in filter) return [[filter.has_link.link_type, filter.has_link.direction]]
+  if ('and' in filter) return filter.and.flatMap(hasLinksOf)
+  if ('or' in filter) return filter.or.flatMap(hasLinksOf)
+  if ('not' in filter) return hasLinksOf(filter.not)
+  return []
 }
 
 /** A stable key for a walk query: the same query gives the same key. */
@@ -1039,14 +1125,3 @@ function chunks<T>(items: readonly T[], size: number): T[][] {
   return out
 }
 
-/** The server's value order: numbers (booleans as 0 and 1) before text (JSON as its text). */
-function compareValues(a: Value, b: Value): number {
-  const num = (v: Value) => (typeof v === 'number' ? v : typeof v === 'boolean' ? (v ? 1 : 0) : null)
-  const x = num(a)
-  const y = num(b)
-  if (x !== null && y !== null) return Math.sign(x - y)
-  if (x !== null) return -1
-  if (y !== null) return 1
-  const text = (v: Value) => (typeof v === 'string' ? v : JSON.stringify(v))
-  return compareText(text(a), text(b))
-}

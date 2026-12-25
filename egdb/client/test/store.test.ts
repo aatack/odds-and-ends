@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import { f } from '../src/filter.js'
+import { compareText, f } from '../src/filter.js'
 import { op } from '../src/ops.js'
 import { Egdb, splitOps } from '../src/store.js'
 import { UNDO_WINDOW_MS, type Filter, type LinkPair } from '../src/types.js'
@@ -80,7 +80,7 @@ describe.skipIf(!haveServer)('Egdb against egdb-server', () => {
   const fresh = (options: Partial<ConstructorParameters<typeof Egdb>[0]> = {}) =>
     new Egdb({ client: server.client, branch, author: 'test', ...options })
   const authorOf = async (entity: string) =>
-    (await server.client.log(branch, { entities: [entity], limit: 1 })).events[0]?.event.author
+    (await server.client.valueEvents(branch, { entities: [entity], order: 'seq_desc', limit: 1 })).events[0]?.event.author
 
   it('writes as another author, and undoes per author', async () => {
     const egdb = fresh()
@@ -89,7 +89,7 @@ describe.skipIf(!haveServer)('Egdb against egdb-server', () => {
     await egdb.write(op.set('au.2', 'text', 'bob'), { author: 'bob', timestamp: later })
     expect(await authorOf('au.1')).toBe('test')
     expect(await authorOf('au.2')).toBe('bob')
-    const bobs = (await server.client.log(branch, { entities: ['au.2'], limit: 1 })).events[0]!
+    const bobs = (await server.client.valueEvents(branch, { entities: ['au.2'], order: 'seq_desc', limit: 1 })).events[0]!
     expect(bobs.event.timestamp).toBe(later)
     // The default undo is the constructor's author's newest, not bob's newer one.
     expect(await egdb.undo()).not.toBeNull()
@@ -131,8 +131,8 @@ describe.skipIf(!haveServer)('Egdb against egdb-server', () => {
   it('loadAll loads every match with its link groups', async () => {
     const egdb = fresh()
     const ids = await egdb.loadAll(f.eq('type', 'list'), groups, { pageSize: 3, batch: 2 })
-    const all = await server.client.find(branch, f.eq('type', 'list'), { limit: 10_000 })
-    expect(new Set(ids)).toEqual(new Set(all.rows.map((r) => r.id)))
+    const all = await server.client.find(branch, { values: { type: ['list'] } }, null, 10_000)
+    expect(new Set(ids)).toEqual(new Set(all.ids))
     const view = egdb.view()
     for (const id of ids) {
       expect(view.get(id)?.values?.type).toBe('list')
@@ -268,24 +268,23 @@ describe.skipIf(!haveServer)('Egdb against egdb-server', () => {
   it('findLoaded gives what find would, from the cache', async () => {
     const egdb = fresh()
     await egdb.loadAll(f.notNull('type'), groups)
-    for (const [filter, order] of [
-      [f.eq('type', 'list'), undefined],
-      [f.eq('type', 'task'), { value_asc: 'text' }],
-      [f.containsIgnoreCase('text', 'ROOT.1'), { value_desc: 'text' }],
-    ] as const) {
-      const served = await server.client.find(branch, filter, { limit: 10_000, ...(order && { order }) })
-      expect(egdb.findLoaded(filter, { ...(order && { order }) })).toEqual(served.rows.map((r) => r.id))
-    }
-    // has_link reads the loaded link groups.
+    // The server's answer (find, then the filter checked on what it loads), sorted by id as findLoaded sorts.
+    const served = async (filter: Filter) => (await fresh().loadAll(filter)).sort(compareText)
     for (const filter of [
+      f.eq('type', 'list'),
+      f.eq('type', 'task'),
+      f.containsIgnoreCase('text', 'ROOT.1'),
+      f.and(f.eq('type', 'task'), f.prefix('text', 'item root.2')),
+      f.or(f.eq('type', 'list'), f.contains('text', '.3')),
+      // has_link reads the loaded link groups.
       f.hasLink('child', 'outbound'),
       f.hasLink('child', 'inbound'),
       f.and(f.eq('type', 'task'), f.not(f.hasLink('child', 'outbound'))),
       f.or(f.eq('type', 'list'), f.hasLink('child', 'inbound')),
     ]) {
-      const served = await server.client.find(branch, filter, { limit: 10_000 })
-      expect(served.rows.length).toBeGreaterThan(0)
-      expect(egdb.findLoaded(filter)).toEqual(served.rows.map((r) => r.id))
+      const ids = await served(filter)
+      expect(ids.length).toBeGreaterThan(0)
+      expect(egdb.findLoaded(filter)).toEqual(ids)
     }
     const [leaf] = egdb.findLoaded(f.and(f.notNull('type'), f.not(f.hasLink('child', 'outbound'))))
     void egdb.write([op.link(leaf!, 'fl.2', 'child'), op.set('fl.2', 'type', 'task')])
@@ -297,7 +296,6 @@ describe.skipIf(!haveServer)('Egdb against egdb-server', () => {
     expect(fresh2.findLoaded(f.eq('type', 'list'))).toEqual([])
     void egdb.write(op.set('fl.1', 'type', 'odd'))
     expect(egdb.findLoaded(f.eq('type', 'odd'))).toEqual(['fl.1'])
-    expect(egdb.findLoaded(f.eq('type', 'odd'), { include_archived: true })).toEqual(['fl.1'])
   })
 
   it('batch shows its writes at once and sends them as one write, undone whole', async () => {

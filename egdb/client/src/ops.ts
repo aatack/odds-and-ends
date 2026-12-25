@@ -1,7 +1,6 @@
 // Builders for write ops, so that writes read as
 // `write([op.set('a', 'text', 'Hello'), op.link('root', 'a', 'child')])`.
 
-import { TYPE_KEY } from './cache.js'
 import type { EntityId, Op, Sort, Value } from './types.js'
 
 export const op = {
@@ -15,8 +14,6 @@ export const op = {
   unlink: (source: EntityId, destination: EntityId, linkType: string): Op => ({
     link: { source, destination, link_type: linkType, sort: 'removed' },
   }),
-  /** Archive an entity: its type becomes null, and links stop showing it. */
-  archive: (entity: EntityId): Op => ({ set: { entity, key: TYPE_KEY, value: null } }),
 }
 
 /** A sort key between two neighbours' keys, to put a link between them. */

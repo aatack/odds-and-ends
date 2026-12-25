@@ -45,7 +45,7 @@ export function walk(graph: Graph, root: string, opts: WalkOptions): TreeRow[] {
   return computeWindow(viewOf(graph, opts.follow), {
     root: [root],
     query: {
-      follow: { [WILDCARD]: opts.follow.map((t) => [t, 'outbound', null] as const) },
+      follow: { [WILDCARD]: opts.follow.map((t) => [t, 'outbound'] as const) },
       descend: opts.descend,
       include: opts.include,
       includeAncestors: opts.includeAncestors,

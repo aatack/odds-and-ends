@@ -1,5 +1,5 @@
 //! A thin HTTP wrapper over a minimal subset of the public API: JSON in,
-//! JSON out, 15 endpoints, no business logic. Behind the `server` cargo feature.
+//! JSON out, 18 endpoints, no business logic. Behind the `server` cargo feature.
 //!
 //! An embedder opens a [`Store`], registers any write middleware, then builds
 //! a router with [`router`] or serves it with [`serve`]. The store is not
@@ -9,7 +9,7 @@
 mod dto;
 mod error;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 
@@ -19,22 +19,17 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{middleware, Json, Router};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio::net::TcpListener;
 
 use crate::error::Result;
 use crate::store::Store;
-use crate::types::{BranchId, Direction, ParentRef, Seq, WriteBatch};
-use crate::{Change, Filter, FindOptions, Follow, LogFilter, LogKind, ProveOptions, WalkOptions};
-use dto::query::{
-    node_predicate, FilterDto, FindDto, FindOptionsDto, FollowDto, ProveDto, ProveOptionsDto,
-    WalkDto, WalkOptionsDto,
-};
+use crate::types::{Direction, ParentRef, Seq, WriteBatch};
+use crate::{Cursor, EventOrder, FindQuery, LinkFilter, Range, Rules, Scope, ValueFilter, WalkQuery};
 use dto::{
-    link_groups_to_dto, parse_branch, value_map_to_json, value_to_json, BranchInfoDto,
-    DirectionDto, EventRefDto, LinkGroupDto, ParentRefDto, UndoOutcomeDto, WriteBatchDto,
-    WriteResultDto,
+    parse_branch, value_from_json, value_map_to_json, value_to_json, BranchInfoDto, DirectionDto, EventRefDto,
+    LinkDto, ParentRefDto, UndoOutcomeDto, WriteBatchDto, WriteResultDto,
 };
 use error::{ApiError, ApiJson};
 
@@ -53,7 +48,7 @@ pub struct Config {
 struct AppState {
     store: SharedStore,
     token: Option<String>,
-    /// Bumped after every call that may add events: `/log` held open (`wait`) wakes on it.
+    /// Bumped after every call that may add events: `/head` held open (`wait`) wakes on it.
     written: Arc<tokio::sync::watch::Sender<u64>>,
 }
 
@@ -79,12 +74,14 @@ pub fn router_with(store: SharedStore, config: Config) -> Router {
     let protected = Router::new()
         .route("/write", post(write))
         .route("/undo", post(undo))
+        .route("/value_events", post(value_events))
+        .route("/link_events", post(link_events))
         .route("/values", post(values))
-        .route("/log", post(log))
         .route("/links", post(links))
         .route("/find", post(find))
         .route("/walk", post(walk))
         .route("/prove", post(prove))
+        .route("/head", post(head))
         .route("/branches", get(branches))
         .route("/create_branch", post(create_branch))
         .route("/fork", post(fork))
@@ -200,270 +197,335 @@ async fn undo(
     Ok(Json(outcome.map(UndoOutcomeDto::from)))
 }
 
-// --- the log ---------------------------------------------------------------
+// --- reads ------------------------------------------------------------------
 
+/// What a read covers: `branch` (and `at`, a time), or `ranges`.
 #[derive(Deserialize)]
-struct LogReq {
-    branch: String,
-    entities: Option<Vec<String>>,
-    authors: Option<Vec<String>>,
-    keys: Option<Vec<String>>,
-    since: Option<i64>,
-    until: Option<i64>,
-    limit: Option<usize>,
-    /// `"values"` or `"links"`; both when left out.
-    kind: Option<String>,
-    #[serde(default)]
-    removed: bool,
-    after: Option<i64>,
-    /// With `after`: when nothing is after it, hold the request this many
-    /// milliseconds (at most a minute) for a write to land.
-    wait: Option<u64>,
+struct ScopeDto {
+    branch: Option<String>,
+    at: Option<i64>,
+    ranges: Option<Vec<RangeDto>>,
 }
 
-impl LogReq {
-    fn filter(self) -> std::result::Result<(BranchId, LogFilter, u64), ApiError> {
-        let id = parse_branch(&self.branch)?;
-        let kind = match self.kind.as_deref() {
-            None => None,
-            Some("values") => Some(LogKind::Values),
-            Some("links") => Some(LogKind::Links),
-            Some(other) => {
-                return Err(ApiError(StatusCode::BAD_REQUEST, "invalid", format!("kind is values or links, not {other}")))
-            }
-        };
-        let wait = if self.after.is_some() { self.wait.unwrap_or(0).min(60_000) } else { 0 };
-        let filter = LogFilter {
-            entities: self.entities,
-            authors: self.authors,
-            keys: self.keys,
-            since: self.since,
-            until: self.until,
-            limit: self.limit,
-            kind,
-            removed: self.removed,
-            after: self.after,
-        };
-        Ok((id, filter, wait))
+#[derive(Deserialize)]
+struct RangeDto {
+    branch: String,
+    min: Option<Seq>,
+    max: Option<Seq>,
+}
+
+impl ScopeDto {
+    fn scope(self) -> std::result::Result<Scope, ApiError> {
+        match (self.branch, self.ranges) {
+            (Some(b), None) => Ok(Scope::Branch { branch: parse_branch(&b)?, at: self.at }),
+            (None, Some(rs)) => Ok(Scope::Ranges(
+                rs.into_iter()
+                    .map(|r| Ok(Range { branch: parse_branch(&r.branch)?, min: r.min, max: r.max }))
+                    .collect::<Result<_>>()?,
+            )),
+            _ => Err(ApiError::invalid("give either branch (and at) or ranges")),
+        }
     }
 }
 
-/// The log: `{ events, head, reset }`. Each event is `{ kind: "value", entity,
-/// key, value, event }` or `{ kind: "link", source, destination, link_type,
-/// sort, event }`. With `after` and `wait`, an empty answer waits for writes.
-async fn log(State(state): State<AppState>, ApiJson(body): ApiJson<LogReq>) -> ApiResult<serde_json::Value> {
-    let (id, filter, wait) = body.filter()?;
-    let deadline = tokio::time::Instant::now() + std::time::Duration::from_millis(wait);
-    let mut written = state.written.subscribe();
-    let log = loop {
-        written.mark_unchanged();
-        let f = filter.clone();
-        let log = on_store(&state, move |s| s.log(id, &f)).await?;
-        if !log.events.is_empty() || log.reset || tokio::time::Instant::now() >= deadline {
-            break log;
-        }
-        // Nothing yet: wait for a write (one since the read above counts), or the deadline.
-        match tokio::time::timeout_at(deadline, written.changed()).await {
-            Ok(Ok(())) => continue,
-            _ => break log,
-        }
-    };
-    let events: Vec<serde_json::Value> = log
-        .events
-        .into_iter()
-        .map(|c| match c {
-            Change::Value(c) => json!({ "kind": "value", "entity": c.entity, "key": c.key, "value": value_to_json(&c.value), "event": EventRefDto::from(c.event) }),
-            Change::Link(c) => json!({ "kind": "link", "source": c.source, "destination": c.destination, "link_type": c.link_type, "sort": c.sort, "event": EventRefDto::from(c.event) }),
-        })
-        .collect();
-    Ok(Json(json!({ "events": events, "head": log.head, "reset": log.reset })))
+#[derive(Deserialize, Serialize)]
+#[serde(untagged)]
+enum CursorDto {
+    Seq { range: usize, seq: Seq },
+    Entity { entity: String },
 }
 
-// --- value and link reads -------------------------------------------------
+impl From<CursorDto> for Cursor {
+    fn from(c: CursorDto) -> Self {
+        match c {
+            CursorDto::Seq { range, seq } => Cursor::Seq { range, seq },
+            CursorDto::Entity { entity } => Cursor::Entity(entity),
+        }
+    }
+}
+
+impl From<Cursor> for CursorDto {
+    fn from(c: Cursor) -> Self {
+        match c {
+            Cursor::Seq { range, seq } => CursorDto::Seq { range, seq },
+            Cursor::Entity(entity) => CursorDto::Entity { entity },
+        }
+    }
+}
+
+#[derive(Deserialize, Default, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+enum OrderDto {
+    #[default]
+    Seq,
+    SeqDesc,
+    Entity,
+}
+
+impl From<OrderDto> for EventOrder {
+    fn from(o: OrderDto) -> Self {
+        match o {
+            OrderDto::Seq => EventOrder::Seq,
+            OrderDto::SeqDesc => EventOrder::SeqDesc,
+            OrderDto::Entity => EventOrder::Entity,
+        }
+    }
+}
 
 #[derive(Deserialize)]
-struct EntitiesReq {
-    branch: String,
+struct ValueEventsReq {
+    #[serde(flatten)]
+    scope: ScopeDto,
+    entities: Option<Vec<String>>,
+    keys: Option<Vec<String>>,
+    values: Option<Vec<serde_json::Value>>,
+    authors: Option<Vec<String>>,
+    #[serde(default)]
+    latest: bool,
+    #[serde(default)]
+    order: OrderDto,
+    after: Option<CursorDto>,
+    limit: usize,
+}
+
+async fn value_events(
+    State(state): State<AppState>,
+    ApiJson(body): ApiJson<ValueEventsReq>,
+) -> ApiResult<serde_json::Value> {
+    let scope = body.scope.scope()?;
+    let filter = ValueFilter {
+        entities: body.entities,
+        keys: body.keys,
+        values: body.values.map(|vs| vs.into_iter().map(value_from_json).collect()),
+        authors: body.authors,
+        latest: body.latest,
+    };
+    let (order, after, limit) = (body.order.into(), body.after.map(Cursor::from), body.limit);
+    let page = on_store(&state, move |s| s.value_events_page(&scope, &filter, order, after.as_ref(), limit)).await?;
+    let events: Vec<serde_json::Value> = page
+        .events
+        .into_iter()
+        .map(|c| json!({ "entity": c.entity, "key": c.key, "value": value_to_json(&c.value), "event": EventRefDto::from(c.event) }))
+        .collect();
+    Ok(Json(json!({ "events": events, "next": page.next.map(CursorDto::from) })))
+}
+
+#[derive(Deserialize)]
+struct LinkEventsReq {
+    #[serde(flatten)]
+    scope: ScopeDto,
+    sources: Option<Vec<String>>,
+    destinations: Option<Vec<String>>,
+    link_types: Option<Vec<String>>,
+    authors: Option<Vec<String>>,
+    #[serde(default)]
+    latest: bool,
+    #[serde(default)]
+    order: OrderDto,
+    after: Option<CursorDto>,
+    limit: usize,
+}
+
+async fn link_events(
+    State(state): State<AppState>,
+    ApiJson(body): ApiJson<LinkEventsReq>,
+) -> ApiResult<serde_json::Value> {
+    let scope = body.scope.scope()?;
+    let filter = LinkFilter {
+        sources: body.sources,
+        destinations: body.destinations,
+        link_types: body.link_types,
+        authors: body.authors,
+        latest: body.latest,
+    };
+    let (order, after, limit) = (body.order.into(), body.after.map(Cursor::from), body.limit);
+    let page = on_store(&state, move |s| s.link_events_page(&scope, &filter, order, after.as_ref(), limit)).await?;
+    let events: Vec<serde_json::Value> = page
+        .events
+        .into_iter()
+        .map(|c| {
+            json!({ "source": c.source, "destination": c.destination, "link_type": c.link_type, "sort": c.sort, "event": EventRefDto::from(c.event) })
+        })
+        .collect();
+    Ok(Json(json!({ "events": events, "next": page.next.map(CursorDto::from) })))
+}
+
+#[derive(Deserialize)]
+struct ValuesReq {
+    #[serde(flatten)]
+    scope: ScopeDto,
     entities: Vec<String>,
+    keys: Option<Vec<String>>,
 }
 
 async fn values(
     State(state): State<AppState>,
-    ApiJson(body): ApiJson<EntitiesReq>,
+    ApiJson(body): ApiJson<ValuesReq>,
 ) -> ApiResult<serde_json::Value> {
-    let id = parse_branch(&body.branch)?;
-    let entities = body.entities;
+    let scope = body.scope.scope()?;
+    let (entities, keys) = (body.entities, body.keys);
     let map = on_store(&state, move |s| {
         let refs: Vec<&str> = entities.iter().map(String::as_str).collect();
-        s.values(id, &refs)
+        s.values(&scope, &refs, keys.as_deref())
     })
     .await?;
-    let obj: serde_json::Map<String, serde_json::Value> = map
-        .iter()
-        .map(|(id, vals)| (id.clone(), value_map_to_json(vals)))
-        .collect();
-    Ok(Json(serde_json::Value::Object(obj)))
+    Ok(Json(values_json(map)))
+}
+
+fn values_json(map: HashMap<String, BTreeMap<String, crate::Value>>) -> serde_json::Value {
+    serde_json::Value::Object(map.iter().map(|(id, vals)| (id.clone(), value_map_to_json(vals))).collect())
 }
 
 #[derive(Deserialize)]
 struct LinksReq {
-    branch: String,
+    #[serde(flatten)]
+    scope: ScopeDto,
     entities: Vec<String>,
-    groups: Vec<(String, DirectionDto)>,
-    /// When true, include links whose endpoints are archived. Default false.
-    #[serde(default)]
-    include_archived: bool,
+    direction: DirectionDto,
+    link_types: Option<Vec<String>>,
 }
 
 async fn links(
     State(state): State<AppState>,
     ApiJson(body): ApiJson<LinksReq>,
-) -> ApiResult<HashMap<String, Vec<LinkGroupDto>>> {
-    let id = parse_branch(&body.branch)?;
-    let entities = body.entities;
-    let include_archived = body.include_archived;
-    let groups: Vec<(String, Direction)> = body
-        .groups
-        .into_iter()
-        .map(|(t, d)| (t, d.into()))
-        .collect();
+) -> ApiResult<HashMap<String, BTreeMap<String, Vec<LinkDto>>>> {
+    let scope = body.scope.scope()?;
+    let (entities, direction, types) = (body.entities, Direction::from(body.direction), body.link_types);
     let map = on_store(&state, move |s| {
-        let erefs: Vec<&str> = entities.iter().map(String::as_str).collect();
-        let grefs: Vec<(&str, Direction)> = groups.iter().map(|(t, d)| (t.as_str(), *d)).collect();
-        if include_archived {
-            s.links_including_archived(id, &erefs, &grefs)
-        } else {
-            s.links(id, &erefs, &grefs)
-        }
+        let refs: Vec<&str> = entities.iter().map(String::as_str).collect();
+        s.links(&scope, &refs, direction, types.as_deref())
     })
     .await?;
-    let out = map
-        .into_iter()
-        .map(|(id, groups)| (id, link_groups_to_dto(groups)))
-        .collect();
-    Ok(Json(out))
+    Ok(Json(
+        map.into_iter()
+            .map(|(id, groups)| (id, groups.into_iter().map(|(t, ls)| (t, ls.into_iter().map(LinkDto::from).collect())).collect()))
+            .collect(),
+    ))
 }
-
-// --- find / walk / prove --------------------------------------------------
 
 #[derive(Deserialize)]
 struct FindReq {
-    branch: String,
-    filter: FilterDto,
+    #[serde(flatten)]
+    scope: ScopeDto,
     #[serde(default)]
-    options: Option<FindOptionsDto>,
+    values: BTreeMap<String, Vec<serde_json::Value>>,
+    authors: Option<Vec<String>>,
+    #[serde(default)]
+    confirm: bool,
+    after: Option<String>,
+    limit: usize,
 }
 
 async fn find(
     State(state): State<AppState>,
     ApiJson(body): ApiJson<FindReq>,
-) -> ApiResult<FindDto> {
-    let id = parse_branch(&body.branch)?;
-    let filter: Filter = body.filter.into();
-    let options: FindOptions = body.options.unwrap_or_default().into();
-    let page = on_store(&state, move |s| s.find(id, &filter, options)).await?;
-    Ok(Json(page.into()))
+) -> ApiResult<serde_json::Value> {
+    let scope = body.scope.scope()?;
+    let query = FindQuery {
+        values: body.values.into_iter().map(|(k, vs)| (k, vs.into_iter().map(value_from_json).collect())).collect(),
+        authors: body.authors,
+        confirm: body.confirm,
+    };
+    let (after, limit) = (body.after, body.limit);
+    let page = on_store(&state, move |s| s.find(&scope, &query, after.as_deref(), limit)).await?;
+    Ok(Json(json!({ "ids": page.ids, "next": page.next })))
 }
 
-/// `walk` and `prove` filter on values only: `has_link` is for `find`.
-fn values_only(descend: &Option<Filter>, include: &Option<Filter>) -> Result<(), ApiError> {
-    if [descend, include].into_iter().flatten().any(Filter::reads_links) {
-        return Err(crate::Error::Invalid(
-            "has_link works only in find, not in a walk's descend or include".into(),
-        )
-        .into());
-    }
-    Ok(())
+type RulesDto = BTreeMap<String, Vec<(String, DirectionDto)>>;
+
+fn rules(r: RulesDto) -> Rules {
+    r.into_iter().map(|(t, v)| (t, v.into_iter().map(|(l, d)| (l, d.into())).collect())).collect()
 }
 
 #[derive(Deserialize)]
 struct WalkReq {
-    branch: String,
+    #[serde(flatten)]
+    scope: ScopeDto,
     start: Vec<String>,
-    follow: FollowDto,
+    links: RulesDto,
+    width: usize,
+    depth: usize,
     #[serde(default)]
-    descend: Option<FilterDto>,
-    #[serde(default)]
-    include: Option<FilterDto>,
-    /// Paths that the walk does not go below, as if `descend` said no.
-    #[serde(default)]
-    collapsed: Vec<Vec<String>>,
-    #[serde(default)]
-    options: Option<WalkOptionsDto>,
+    collapse: Vec<String>,
+    keys: Option<Vec<String>>,
 }
 
 async fn walk(
     State(state): State<AppState>,
     ApiJson(body): ApiJson<WalkReq>,
-) -> ApiResult<WalkDto> {
-    let id = parse_branch(&body.branch)?;
-    let start = body.start;
-    let follow: Follow = body.follow.into();
-    let descend = body.descend.map(Filter::from);
-    let include = body.include.map(Filter::from);
-    values_only(&descend, &include)?;
-    let collapsed = body.collapsed.into_iter().collect();
-    let options: WalkOptions = body.options.unwrap_or_default().into();
-    let result = on_store(&state, move |s| {
-        let refs: Vec<&str> = start.iter().map(String::as_str).collect();
-        s.walk(
-            id,
-            &refs,
-            &follow,
-            node_predicate(descend, collapsed),
-            node_predicate(include, Default::default()),
-            options,
-        )
-    })
-    .await?;
-    Ok(Json(result.into()))
+) -> ApiResult<serde_json::Value> {
+    let scope = body.scope.scope()?;
+    let query = WalkQuery {
+        start: body.start,
+        links: rules(body.links),
+        width: body.width,
+        depth: body.depth,
+        collapse: body.collapse,
+        keys: body.keys,
+    };
+    let result = on_store(&state, move |s| s.walk(&scope, &query)).await?;
+    let links: serde_json::Map<String, serde_json::Value> = result
+        .links
+        .into_iter()
+        .map(|(id, groups)| {
+            let groups: Vec<serde_json::Value> = groups
+                .into_iter()
+                .map(|((t, d), ls)| {
+                    json!({ "link_type": t, "direction": DirectionDto::from(d), "links": ls.into_iter().map(LinkDto::from).collect::<Vec<_>>() })
+                })
+                .collect();
+            (id, serde_json::Value::Array(groups))
+        })
+        .collect();
+    Ok(Json(json!({ "values": values_json(result.values), "links": links })))
 }
 
 #[derive(Deserialize)]
 struct ProveReq {
-    branch: String,
-    /// The walk query: as in `/walk`.
-    start: Vec<String>,
-    follow: FollowDto,
-    #[serde(default)]
-    descend: Option<FilterDto>,
-    #[serde(default)]
-    include: Option<FilterDto>,
-    #[serde(default)]
-    collapsed: Vec<Vec<String>>,
-    /// The entity to prove the walk emits.
-    item: String,
-    #[serde(default)]
-    options: Option<ProveOptionsDto>,
+    #[serde(flatten)]
+    scope: ScopeDto,
+    start: String,
+    target: String,
+    links: RulesDto,
+    max_depth: usize,
 }
 
 async fn prove(
     State(state): State<AppState>,
     ApiJson(body): ApiJson<ProveReq>,
-) -> ApiResult<ProveDto> {
+) -> ApiResult<serde_json::Value> {
+    let scope = body.scope.scope()?;
+    let (start, target, links, depth) = (body.start, body.target, rules(body.links), body.max_depth);
+    let path = on_store(&state, move |s| s.prove(&scope, &start, &target, &links, depth)).await?;
+    Ok(Json(json!({ "path": path })))
+}
+
+#[derive(Deserialize)]
+struct HeadReq {
+    branch: String,
+    /// Hold the request until the head is past this, for at most `wait` ms
+    /// (a minute at most).
+    after: Option<Seq>,
+    wait: Option<u64>,
+}
+
+async fn head(
+    State(state): State<AppState>,
+    ApiJson(body): ApiJson<HeadReq>,
+) -> ApiResult<serde_json::Value> {
     let id = parse_branch(&body.branch)?;
-    let start = body.start;
-    let item = body.item;
-    let follow: Follow = body.follow.into();
-    let descend = body.descend.map(Filter::from);
-    let include = body.include.map(Filter::from);
-    values_only(&descend, &include)?;
-    let collapsed = body.collapsed.into_iter().collect();
-    let options: ProveOptions = body.options.unwrap_or_default().into();
-    let result = on_store(&state, move |s| {
-        let refs: Vec<&str> = start.iter().map(String::as_str).collect();
-        s.prove(
-            id,
-            &refs,
-            &item,
-            &follow,
-            node_predicate(descend, collapsed),
-            node_predicate(include, Default::default()),
-            options,
-        )
-    })
-    .await?;
-    Ok(Json(result.into()))
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_millis(body.wait.unwrap_or(0).min(60_000));
+    let mut written = state.written.subscribe();
+    loop {
+        written.mark_unchanged();
+        let head = on_store(&state, move |s| s.branch(id)).await?.head;
+        if body.after.is_none_or(|a| head != a) {
+            return Ok(Json(json!({ "head": head })));
+        }
+        if tokio::time::timeout_at(deadline, written.changed()).await.is_err() {
+            return Ok(Json(json!({ "head": head })));
+        }
+    }
 }
 
 // --- branches -------------------------------------------------------------

@@ -1,5 +1,7 @@
 # egdb: design
 
+> **Rebuilt.** The reads are now two functions, value events and link events, with `values`, `links`, `find`, `walk` and `prove` built on them (README.md, "Goals"; API.md). The sections here on the log, find, walk and prove, and on `exists`, describe the design before that rebuild. The storage, writes, branches, views and undo sections still hold.
+
 Status: draft 3, for review.
 Drafts 2 and 3 add Alexander's decisions of 2026-10-12 and 2026-10-13.
 This document is the design.
@@ -54,7 +56,7 @@ If the two are different, Appendix A is correct.
 12. **R12 [RULE]. Entities.**
     - There are no events that create or delete an entity.
     - An entity exists canonically when it has events.
-    - Deletion is archiving.
+    - There is no delete and no restore.
 13. **R13 [RULE]. Fields.**
     - There are no events that clear a field.
     - To clear a field, write null.
@@ -81,9 +83,9 @@ Later rules (2026-10-12). These rules replace parts of the rules above and of dr
 
 19. **R19 [RULE]. Undo removes events.** Undo deletes the events from the current tables. It has a time limit of five minutes. Normal reads must never load history.
 20. **R20 [RULE]. Order across branches.** Order by parent branch first, in parent-list order. Then order by seq in each branch. A later entry in the list wins. The branch's own events are last, so they always win.
-21. **R21 [RULE]. Archived entities.** To archive an entity, set its `type` to null. To restore it, the caller supplies the old type. An index must make "all entities of type X" fast.
+21. **R21 [RULE]. Type is a value.** `type` names the kind of an entity. It is a normal value: it can be null or never set, and nothing else follows from that. An index must make "all entities of type X" fast.
 22. **R22 [RULE]. One sort column.** A link row stores one nullable float, `sort`. The write API keeps the three states. Before a write, the default becomes the event's timestamp in ms. Null means removed.
-23. **R23 [RULE]. Hide entities with no type.** `children`, `parents`, `links`, `walk` and `find` apply an implicit filter. They return only entities whose winning `type` value is not null.
+23. **R23 [RULE]. No implicit filter.** `links`, `walk`, `prove` and `find` hide no entity, whatever its `type`. A caller that wants to leave some out filters them itself.
 24. **R24 [RULE]. Do not copy events.** Do not copy events unless there is a very good reason. Use parent ranges to show events of other branches. Keep one copy of each event.
 25. **R25 [RULE]. One roll-up for every read.** Every read can roll up historical events. A read points at the current table most of the time, so it rolls up few events. A read that is not at the head of a branch loads events from both tables. It rolls them up with the same logic. No other logic is necessary.
 26. **R26 [RULE]. Flatten the parent chain first.** Before a read loads events, the store resolves the branch's parent chain into one flat list. The store dedupes branches. Each branch takes the greatest sequence range that is covered. Each branch then appears where it first appeared in the list. (This replaces the earlier C3 rule.)
@@ -92,7 +94,7 @@ Later rules (2026-10-12). These rules replace parts of the rules above and of dr
     - A branch that the list reaches low and high stays at its first (low) position.
     - The greatest range spans the gaps between appearances.
 29. **R29 [RULE]. Batch reads.** Every low-level read takes a batch of entity IDs. It returns the results by ID. `values` returns all values of each entity.
-30. **R30 [RULE]. Walk.** `walk` takes a starting path, a map from the source entity's type to the links to follow (each a link type, a direction and a child type), a "continue" predicate, an "include" predicate and a step limit. It returns the paths of the emitted nodes, the cache of the entities on those paths, and the path of the next node to visit (`None` when exhausted). It never allows cycles: a node already on the current path is skipped completely. Option: a global visited set.
+30. **R30 [RULE]. Walk.** `walk` takes a starting path, a map from the source entity's type to the links to follow (each a link type and a direction, to children of any type), a "continue" predicate, an "include" predicate and a step limit. It returns the paths of the emitted nodes, the cache of the entities on those paths, and the path of the next node to visit (`None` when exhausted). It never allows cycles: a node already on the current path is skipped completely. Option: a global visited set.
 31. **R31 [RULE]. Read-ahead.** On a cache miss, `walk` loads the needed entities plus about two layers of their followed links, in batches. The cache lives for one walk.
 
 ---
@@ -169,7 +171,7 @@ These are the types in `egdb` (`src/types.rs`).
 ```rust
 pub type Seq = i64;            // per-branch sequence ID, starts at 1
 pub type Timestamp = i64;      // Unix ms
-pub const TYPE_KEY: &str = "type";   // null type = archived (R21)
+pub const TYPE_KEY: &str = "type";   // keys the walk's follow map (R21)
 pub const UNDO_WINDOW_MS: Timestamp = 5 * 60 * 1000;
 
 pub struct BranchId(pub Uuid); // UUIDv7, fixed at creation (R9)
@@ -348,7 +350,7 @@ CREATE INDEX link_history_superseded ON link_history(bid, superseded_by);  -- un
 | PK `link_current (bid, source, link_type, destination)` | Outbound links of one type (prefix). One link. Supersede. |
 | `link_current_in (bid, destination, link_type)` | Inbound links (parents). |
 | `UNIQUE (bid, seq)` on current tables, PK `(bid, seq)` on history | R1 uniqueness. The events of one batch (undo). |
-| `value_current_value (bid, key, value, eid, seq)` | Find by value. `seq` (schema V3) lets a value-order scan tell the winning row from the index alone. "All entities of type X" (R21): a null type does not match, so archived entities drop out. |
+| `value_current_value (bid, key, value, eid, seq)` | Find by value. `seq` (schema V3) lets a value-order scan tell the winning row from the index alone. "All entities of type X" (R21). |
 | `value_history_target (bid, eid, key, seq)` | Bounded roll-up of values (section 8.3). The same lookup as the current PK, plus seq. |
 | `value_history_value (bid, key, value, eid, seq, superseded_by)` | `find` in a bounded range. `superseded_by` (added in schema V2) lets the "still the winner at the range end" check use the index alone. |
 | `link_history_target (bid, source, link_type, destination, seq)` | Bounded roll-up of outbound links. |
@@ -448,14 +450,14 @@ Every read does the same three steps.
 3. **Top layer.** The branch's own events that no entry covers are the last layer. They always win (R20).
 4. The store does not check for a consistent order. Every parent graph gives a valid flat list.
 
-**Step 2. Load events per layer.** Each interval of a layer has one event source:
+**Step 2. Load events per layer.** Each interval of a layer is an *entry* of value history or link history (`history.rs`), read with `latest`:
 
 | Interval | Event source |
 | --- | --- |
 | Open (no upper bound) | The current table only. The current row is the newest event of its target, so it is in the interval if any event is. |
 | Bounded (frozen, or "as of") | The current table `UNION ALL` the history table, filtered to the interval. |
 
-The choice of source is the only difference between the two paths.
+The choice of source is the only difference between the two paths. Every read is built on these two functions; without `latest`, they give every event in the range (the log).
 
 **Step 3. Roll up.** One function (`roll_up`) takes the events of all layers. For each target, it keeps the event with the largest `(layer, seq)` (section 8.2). Values and links use the same function.
 
@@ -510,22 +512,13 @@ Results of this rule:
 - A stored row does not record if its key came from the default or from an explicit value. This is acceptable.
 - If you add a link again with the default, it gets the timestamp of that new event. It thus moves to the end of the default order.
 
-6. **Filter by type (R23) [CHOSEN, I16].** Drop each link whose other entity has no winning `type`, or has a null `type`.
-   - The store reads the `type` of each other entity once. It uses the primary key of `value_current`, one point search for each layer.
-   - An entity that never had a `type` is hidden too. This is the literal meaning of "type is not null".
-   - The filter applies to the other entity only. The entity that you ask about can have no type.
-
-Shortcut:
-
-- `links_including_archived(..)` is `links` without the filter. Use it for repair tools and tests.
+6. **No filter (R23).** Every live link is returned, whatever the type of the other entity.
 
 ### 8.5 Other reads
 
 - `values(branch, entities)`: all keys of each entity. Null values are not returned.
 - `value(branch, entity, key)`: one key of one entity. It is a thin helper. Null and "never set" both give `None`.
 - `exists(branch, entities)`: true when the view has an event for the entity. The event can be a value event, or a link event at either end, in any state.
-- `is_archived(branch, entities)`: true when the winning `type` event of the entity is null. An entity that never had a type is not archived.
-- There is no archive call: to archive an entity, write `type = null`; to restore it, write the type again. The caller supplies the type, because the store does not read history to find it (R21).
 
 ### 8.6 Batch reads (R29)
 
@@ -670,9 +663,7 @@ pub type LinkGroups = BTreeMap<(String, Direction), Vec<Link>>;
 
 fn values(&self, branch: BranchId, entities: &[&str]) -> Result<HashMap<String, BTreeMap<String, Value>>>;
 fn links(&self, branch: BranchId, entities: &[&str], groups: &[(&str, Direction)]) -> Result<HashMap<String, LinkGroups>>;
-fn links_including_archived(&self, branch: BranchId, entities: &[&str], groups: &[(&str, Direction)]) -> Result<HashMap<String, LinkGroups>>;
 fn exists(&self, branch: BranchId, entities: &[&str]) -> Result<HashMap<String, bool>>;
-fn is_archived(&self, branch: BranchId, entities: &[&str]) -> Result<HashMap<String, bool>>;
 ```
 
 A thin helper for one entity [CHOSEN]. It calls the batch read:
@@ -691,7 +682,7 @@ Other reads: `branch`, `branches`.
 
 ```rust
 pub type Follow = HashMap<String, Vec<FollowRule>>; // source entity's `type` -> rules
-pub struct FollowRule { pub link_type: String, pub direction: Direction, pub child_type: Option<String> } // None = any
+pub struct FollowRule { pub link_type: String, pub direction: Direction }
 pub struct WalkNode { pub id: String, pub values: BTreeMap<String, Value> }
 pub struct ReadAhead { pub depth: usize, pub width: usize }             // default 2, 32
 pub enum WalkDirection { Forward /* default */, Backward }
@@ -716,8 +707,8 @@ The rules [CHOSEN, I19]:
 
 1. **Start path.** The last ID of `start` is the first node to visit. The earlier IDs are its ancestors. The walk never goes above `start[0]`.
 2. **Order.** The walk is depth-first. The next path is the first child. If there is no child, it is the next sibling of the deepest ancestor that has one.
-3. **Children.** The store reads the `type` of the node. It follows the rules of that type in `follow`. A rule `(link type, direction, child type)` follows the live links of that type and direction to entities whose `type` is the child type; a linked entity of another type is not a child. A child type of `None` is the wildcard: any typed child. The children come link group by link group, in the order that the rules first name each `(link type, direction)`, and each group keeps its sort order: two rules on one group with different child types give one list, in link order (so manually sorted children stay in order). A child reached twice is kept once, at its first place. A type with no entry follows nothing. The rules under the key `*` (`WILDCARD`) apply to every typed entity, after the rules of its own type; an entity of type `*` gets them once (Q17, revised). The rules under `*` also apply to an entity whose type is not text. The types of linked entities that the walk has not loaded are read in one batch per load round.
-4. **Filter.** Links use the archived filter of `links` (R23). The start node is visited even if it has no type.
+3. **Children.** The store reads the `type` of the node. It follows the rules of that type in `follow`. A rule `(link type, direction)` follows the live links of that type and direction, to entities of any type. The children come link group by link group, in the order that the rules first name each `(link type, direction)`, and each group keeps its sort order (so manually sorted children stay in order). A child reached twice is kept once, at its first place. A type with no entry follows nothing. The rules under the key `*` (`WILDCARD`) apply to every entity, after the rules of its own type: an untyped entity, or one whose type is not text, gets only them; an entity of type `*` gets them once (Q17, revised). To leave out children of some type, use `include` (or `descend`).
+4. **No filter (R23).** Every linked entity is reached, whatever its type.
 5. **Steps.** Each visited node is one step. The start node is a step too, and `include` can emit it. A node that `include` refuses still costs a step.
 6. **Predicates.** `include` decides if the node is emitted. `descend` decides if the walk goes below it. Both get the path and the node's values. They do not get links. Each runs once for each path. A resumed walk also runs `descend` on the ancestors of the start, to find their later children.
 7. **Paths.** The result is the list of the paths of the emitted nodes. The same entity on two paths gives two paths. The values of each are in the cache (rule 11).
@@ -751,7 +742,7 @@ pub enum Filter {
     Contains(String, String), ContainsIgnoreCase(String, String), Prefix(String, String),
     In(String, Vec<Value>), IsNull(String), NotNull(String),
     And(Vec<Filter>), Or(Vec<Filter>), Not(Box<Filter>),
-    HasLink(String, Direction),   // a live link of this type and direction, to a typed entity
+    HasLink(String, Direction),   // a live link of this type and direction
     Custom(Predicate),   // Arc<dyn Fn(&str, &BTreeMap<String, Value>) -> bool + Send + Sync>
 }
 pub enum FindOrder { EntityId /* default */, Insertion, ValueAsc(String), ValueDesc(String) }
@@ -759,7 +750,6 @@ pub struct FindOptions { pub limit: usize,              // default 1000 rows
                          pub cursor: Option<String>,    // `next` of the previous page
                          pub order: FindOrder,
                          pub values: bool,              // default true: all values; false = ids only
-                         pub include_archived: bool,    // default false (R23)
                          pub scan_limit: usize }        // default unlimited: candidates per call
 pub struct FindRow { pub id: String, pub values: BTreeMap<String, Value> }
 pub struct Find { pub rows: Vec<FindRow>, pub next: Option<String>, pub scanned: usize }
@@ -775,20 +765,20 @@ fn find(&self, branch: BranchId, filter: &Filter, options: FindOptions) -> Resul
 2. **Eq is typed.** `Int(1)`, `Float(1.0)` and `Bool(true)` are all different. `Eq(k, Null)` is `IsNull(k)`. `In` is an `Or` of `Eq`.
 3. **Ranges.** A number bound (`Int` or `Float`) compares with `Int` and `Float` values only, exactly (no rounding of large `i64`). A `Text` bound compares with `Text` values only, in byte order (SQLite `BINARY`). Other bound types are `Error::Invalid`. `Bool` and `Json` values never match a range.
 4. **Text.** `Contains` and `Prefix` match `Text` values only. They are case-sensitive: a substring (or prefix) test on the UTF-8 bytes. `ContainsIgnoreCase` folds ASCII letters only: `A`-`Z` become `a`-`z` in the value and in the needle, then the same byte substring test. Every other character must match exactly: no Unicode case folding and no normalisation. So `Ä` does not match `ä`, `ß` and `ẞ` do not match `ss`, Turkish `İ` and `ı` match only themselves (`I` and `i` match each other), `É` does not match `é`, `é` (U+00E9) does not match `e` + U+0301, the ligature `ﬁ` does not match `fi`, and the Kelvin sign does not match `k`. A NUL byte in a value is an ordinary byte. These were also the semantics of the old SQL (`instr(lower(value), needle)`: SQLite's `lower()` without ICU folds ASCII only); `find_tests::contains_ignore_case_folds_ascii_only_on_every_path` checks them. Full Unicode folding would need a folded copy of the value in the index (see BENCHMARKS.md, trigram prototype).
-5. **Links.** `HasLink(t, d)` is true when the entity has at least one live link of type `t` in direction `d` whose other end has a type: a link that `links` returns (R23). Only `find` reads links; the server refuses `has_link` in a walk's `descend` or `include`, and egdb-client's `matches` throws for it without a link source. In the browser (`findLoaded`, `useFind`'s local corrections), it reads the cache's loaded link groups; when a group isn't loaded, the filter can't tell, with three-valued logic (`and` is false if any part is false, `or` true if any part is true), and the server's answer stands.
-6. **Archived (R23).** By default, an entity matches only if its winning `type` is not null. With `include_archived`, every entity with at least one event in the view is a candidate (the same as `links_including_archived`).
+5. **Links.** `HasLink(t, d)` is true when the entity has at least one live link of type `t` in direction `d`: a link that `links` returns. Only `find` reads links; the server refuses `has_link` in a walk's `descend` or `include`, and egdb-client's `matches` throws for it without a link source. In the browser (`findLoaded`, `useFind`'s local corrections), it reads the cache's loaded link groups; when a group isn't loaded, the filter can't tell, with three-valued logic (`and` is false if any part is false, `or` true if any part is true), and the server's answer stands.
+6. **No implicit filter (R23).** Every entity with at least one event in the view is a candidate, whatever its `type`.
 7. **Order and paging.** `EntityId` sorts by the external id (byte order). `Insertion` sorts by the store's internal entity number (first write anywhere in the store). `next` is the id of the last row when the page is full, `None` when nothing is left. Pass it back as `cursor`. `ValueAsc(key)` and `ValueDesc(key)` sort by the final value of `key`: numbers (`Int`, `Float`, `Bool` as 0/1) by value before text (`Text`, `Json` as its text) by bytes, ties by the internal entity number (reversed for `ValueDesc`). They add `NotNull(key)` to the filter. Their cursor is opaque (the last row's value and id). Pages are stateless and stable: a store that does not change gives the same rows, and the pages put together are the result of one big call. `scan_limit` caps the candidates checked by one call. When it stops a page early, `next` is the last candidate checked.
 8. `limit = 0` is `Error::Invalid`.
 
-**Plan.** These steps are the optimisations (BENCHMARKS.md, "Find").
+**Plan.** Find is built on value and link history (BENCHMARKS.md, "History entry points").
 
-1. **Candidates from the value index.** `Eq`, `In`, ranges, `Prefix`, `Contains` and `NotNull` turn into a range of `value_current_value (bid, key, value, eid)` for each layer. For a bounded range, the same range of `value_history_value (bid, key, value, eid, seq, superseded_by)` with `seq BETWEEN lo AND hi AND superseded_by > hi` is added; schema V2 put `superseded_by` in that index so the check needs no table lookup. `Eq` is one index seek, so it is the fastest path.
+1. **Candidates from history.** `Eq`, `In`, ranges, `Prefix`, `Contains` and `NotNull` are one value history read of the key with `latest`, with the condition on the value pushed into SQL (`value_current_value`, and `value_history_value` with `superseded_by > hi` for a bounded range). `HasLink` is one link history read of the type with `latest`, keeping links that are not removals. The candidates are the entities of those events.
 2. **Ranges without a schema change.** In an `ANY` column, SQLite sorts numbers (INTEGER and REAL compared by value) before text. A number range adds `value < ''`, a text range adds `value >= ''`. So no type column is needed in the index.
-3. **Contains** is `instr(value, ?)` on the index range `value >= ''` of the key. `ContainsIgnoreCase` is `egdb_contains(value, ?, 1)`, a Rust SQL function registered on every connection, which folds ASCII while it compares (`instr(lower(value), ?)` copied every value first: 1.3–1.6× slower; `LIKE` is faster still but stops at a NUL byte in the value). No FTS index (see BENCHMARKS.md).
-4. **And** estimates the candidates of each term (up to 2048) in rank order (`Eq` first). The first term under 2048 is used alone, and the other terms are checked after the roll-up. If all terms are large, the two first are intersected in SQL (measured faster than the smallest large term alone). **Or** is a union, if every part has an index plan. `HasLink` plans from the link tables: the distinct `source` (outbound) or `destination` (inbound) of the link rows of that type that do not remove a link, in each layer (with the same history arm as a value term). No index leads with the link type, so this reads every link row of the branch; as a probe it is one seek of the primary key (outbound) or `link_current_in` (inbound). The check reads the candidates' links with the same roll-up as `links`. Other filters (`Not`, `Ne`, `IsNull`, `Custom`) have no plan.
-5. **No plan.** The store reads the entity dictionary in page order and checks each entity after the roll-up. With the default archived filter this is also the plan of a lone `type` filter that has no index term.
-6. **Keyset pages.** Candidates come after the cursor, in chunks of `limit` (min 64, max 2048). A sparse plan sorts all its candidates in SQL on every query, so when the check can reject candidates (several layers or history: a name overridden in a child layer; or a filter that is more than its one indexed term, such as an `And` or a `Custom` behind a pre-filter) it fetches two chunks at once (max 4096) and keeps the second for the next chunk of the same call: a page that rejects candidates then costs one scan, not two. One indexed term on one current layer fetches one chunk, since it rejects almost nothing. The extra candidates are dropped when the page is full; the cursor is still the last row returned. A plan is *dense* when its estimated candidates reach `sqrt(limit × entities)` (10 000 for pages of 1000 in 100 000 entities): the cost of sorting all candidates on each page equals the cost of reading `limit / density` entities. A lone `Eq` is dense only from `sqrt(6 × limit × entities)` (24 495 in the same store): its candidates are one index seek per layer, cheaper to sort than a range or an `instr` scan, and the sorted plan measured faster up to about 2.5× the general cap (BENCHMARKS.md, "Search"). Sparse candidates are sorted in SQL. Dense ones are read in dictionary order: with an `EXISTS` probe of each entity when the view reads no history (no frozen range) or the plan is one `Eq`, else by checking every entity after the roll-up (a probe that must also search history costs more than the roll-up). The estimate counts the current rows of each layer separately (each count streams from the index and stops at the cap) and never decides a result.
-7. **Value order.** A sparse filter collects all its candidates, rolls them up and sorts them by `(value, eid)` in memory on each page. A dense filter reads the rows of the order key in `(value, eid)` order from `value_current_value` (and `value_history_value` for frozen ranges) of every layer, merged by SQLite, and emits an entity at the row that holds its final value. A bound of the filter on the order key (for example `score > 50`) limits that scan. Schema V3 put `seq` in `value_current_value`, so the "is this row the winner" check of the merge needs no table lookup.
+3. **Contains** is `egdb_contains(value, ?, fold)` on the range `value >= ''` of the key: a Rust SQL function registered on every connection, which folds ASCII while it compares (case-sensitive with `fold = 0`). No FTS index (see BENCHMARKS.md).
+4. **And** intersects the candidates of its parts that have a plan; **Or** unites them, if every part has one. Other filters (`Not`, `Ne`, `IsNull`, `Custom`) have no plan.
+5. **No plan.** Every entity of the dictionary is a candidate.
+6. **Keyset pages, insertion order.** Candidates come a chunk at a time from history in entity order, after the cursor: value history by `eid` (`value_current_value` and `value_history_value` for an exact match on one key, which hold its rows by `eid`; otherwise the primary key of `value_current` and `value_history_target`, checking each row), link history by source or destination (their primary keys and `_in` indexes). Each table of each entry is read up to a chunk and the reads are merged; a page holds whole entities. `And` reads only its part ranked first (exact match, then link, then `Or`, then the rest); `Or` merges its parts. Chunks are checked until the page is full.
+7. **Keyset pages, other orders.** All candidates are sorted in memory on each page (by external id, entity number, or `(value, eid)` for value order, after a roll-up of the order key), those up to the cursor are skipped, and the rest are checked in chunks of `limit` (min 64, max 2048) until the page is full. `scan_limit` caps the candidates checked.
 8. **Batched roll-up.** Each chunk is rolled up in one `values` read for each layer. With `values = false`, only the keys of the filter are read.
 
 
@@ -816,10 +806,10 @@ fn prove(&self, branch: BranchId, start: &[&str], item: &str, follow: &Follow,
 
 **Semantics.**
 
-1. **Same query as walk.** `Proved` means that `walk` with the same `start`, `follow`, `descend` and `include` emits the item on `proof.path`. Every rule of 11.1 applies: steps follow the rules of the parent's type to children of the rule's child type (or any type, for the wildcard); links to archived or untyped entities are not followed; a node already on the path is not visited again; `descend` must accept every node above the item on the path, the start and its ancestors' paths included, and `include` must accept the item. The item may be the start (a path with no links). Paging (`steps`, `next`), the visited set and the direction do not change which paths exist, so they are not options.
-2. **Backward, then forward.** The search reads the item's ancestors one layer at a time: a layered BFS over the reversed rules, one batch link read and one batch type read per layer. A candidate parent `u`, found by a rule's link reversed, counts only if a rule of `type(u)` has that link type and direction and accepts the child's type. Each ancestor gets its exact distance to the item. When the start is among the ancestors, a forward depth-first search runs from the start with the walk's loader (`Walker`: its cache, read-ahead and child-type checks) and the predicates, and goes only into ancestors, within `max_depth`. If it finds no path, the backward search reads the next layer and the forward search runs again on the larger set, until the layers run out. Why: the predicates depend on the whole path from the start, so the backward search cannot test them; the forward search can, and the ancestors keep it small. Stopping the backward search as soon as it reaches the start keeps short proofs cheap.
+1. **Same query as walk.** `Proved` means that `walk` with the same `start`, `follow`, `descend` and `include` emits the item on `proof.path`. Every rule of 11.1 applies: steps follow the rules of the parent's type to children of any type; a node already on the path is not visited again; `descend` must accept every node above the item on the path, the start and its ancestors' paths included, and `include` must accept the item. The item may be the start (a path with no links). Paging (`steps`, `next`), the visited set and the direction do not change which paths exist, so they are not options.
+2. **Backward, then forward.** The search reads the item's ancestors one layer at a time: a layered BFS over the reversed rules, one batch link read and one batch type read per layer. A candidate parent `u`, found by a rule's link reversed, counts only if a rule of `type(u)` (or a `*` rule) has that link type and direction. Each ancestor gets its exact distance to the item. When the start is among the ancestors, a forward depth-first search runs from the start with the walk's loader (`Walker`: its cache and read-ahead) and the predicates, and goes only into ancestors, within `max_depth`. If it finds no path, the backward search reads the next layer and the forward search runs again on the larger set, until the layers run out. Why: the predicates depend on the whole path from the start, so the backward search cannot test them; the forward search can, and the ancestors keep it small. Stopping the backward search as soon as it reaches the start keeps short proofs cheap.
 3. **Complete.** The forward search is the walk restricted to entities that can reach the item, so a walk that emits the item gives `Proved`, and `NoPath` means the walk does not emit it (within `max_depth`). The proof is one of the walk's paths to the item, short paths first; it is not always the walk's first one.
-4. **Edge cases.** An unknown start is visited, as by the walk, so it proves only itself. An empty start gives `NoPath`. An item with no (non-null) type has no ancestors, so only `item == start` can prove it.
+4. **Edge cases.** An unknown start is visited, as by the walk, so it proves only itself. An empty start gives `NoPath`. An item with no type is reached like any other.
 5. **Views.** The view is resolved once per call. All reads are the shared batch reads and the shared roll-up, so prove works on every view, as in every other read.
 6. **Limits.** `max_depth`: paths with more links below the start are not found; the forward search uses the distances to prune. `max_nodes`: the most entities that the two phases may expand, in total. When the budget stops the search before it decides, the answer is `Unknown`, which is different from `NoPath`.
 7. **Cost.** The forward search tries simple paths, so with path-dependent predicates on a graph with many paths between the start and the item it can repeat work; `max_nodes` bounds it.
@@ -861,7 +851,7 @@ The earlier version took a set of roots and a pair-only relationship map, and ha
 | I3 | R3: self entries | A branch always sees all of its own events. An entry that names the branch itself puts those events at that place in the stack. Uncovered own events are on top. `merge` uses this to put merged work over `into`'s earlier events. |
 | I4 | R4: "stacking" | The view is the stack of entries. A later entry wins (R20). Normalisation removes the parts of earlier entries that later entries cover. |
 | I5 | R8, R19: undo | User = the `author` string. Unit = a write batch. Window = the batch's store-clock time, 5 min. Undo removes the batch's events and moves the replaced rows back from history. It refuses when a later event replaced a target, or when another branch froze the batch. Seqs are not used again. Repeated undo steps back. |
-| I6 | R12, R21: archiving an entity | **Replaced by R21.** Archive = `type = null`. Restore = write the type again; the caller supplies it. A partial index on live text types serves "entities of type X". `children` and `values` do not hide archived entities. |
+| I6 | R12, R21: delete and restore | Neither exists. `type` is a normal value. A partial index on live text types serves "entities of type X". |
 | I7 | R6, R10: archived branches | Archiving is a flag. An archived branch refuses writes and undo. Users can read it and can restore it. |
 | I8 | R15: "defaults inbound/outbound" | The direction defaults: `children` reads outbound links (entity = source), and `parents` reads inbound links (entity = destination). `links` takes explicit `(type, direction)` pairs. |
 | I9 | R14, R16, R22: "timestamp-at-add" and mixed sorting | The store writes the default as the event's timestamp in ms, in the one `sort` column. If you write `Timestamp` again, the link gets the new time. Explicit floats and default timestamps are on one numeric axis, ascending. Ties sort by the other entity's ID. |
@@ -872,9 +862,9 @@ The earlier version took a set of roots and a pair-only relationship map, and ha
 | I14 | R8: undo and archives | Undo on an archived branch is refused (I7). |
 | I17 | R26: order and cycles | Expansion is depth-first in stack order (parents before the branch, list order, lowest priority first). "First appeared" means the lowest position in that order. There is no order error. A cycle through open entries is cut where the branch repeats on the path. |
 | I18 | R26, R27: same branch twice | One entry per branch, at its first position. Range = lowest start to highest end. Open beats frozen. |
-| I19 | R30: walk details | See section 11.1: start counts as a step and can be emitted, predicates see values only, a `*` follow key for every typed entity (Q17), skipped nodes cost no step. |
-| I20 | `find` (11.2) | Typed `Eq`, numbers and text compared within their kind, case-sensitive text, two-valued null, archived hidden, keyset pages by id. |
-| I16 | R23: entities with no type | Hidden, the same as archived entities. The filter checks the other end of each link. `links_including_archived` skips the filter. |
+| I19 | R30: walk details | See section 11.1: start counts as a step and can be emitted, predicates see values only, rules by link type only, a `*` follow key for every entity (Q17), skipped nodes cost no step. |
+| I20 | `find` (11.2) | Typed `Eq`, numbers and text compared within their kind, case-sensitive text, two-valued null, no implicit filter, keyset pages by id. |
+| I16 | R23: entities with no type | Read like any other entity. |
 | I15 | R4: live merges | `merge` is a frozen snapshot. To follow a branch live, use `pull` with an open range. |
 | I21 | Prove (11.3) | Takes a walk query and an item: proved when the walk emits the item. Backward layers of ancestors from the item, then a forward search from the start through them with the walk's predicates, repeated until a proof or no more layers. A budget gives `Unknown`, never a false `NoPath`. |
 | I22 | Write middleware (8.1.1) | A hook transforms a batch's ops inside the write transaction, after the branch check and the timestamp resolution and before validation. It may change, drop or add ops, or reject the batch. Only `write` runs it. Middleware cannot read the store. Registration is per store handle, in order. A batch dropped to empty writes nothing and returns an empty range. |
@@ -892,12 +882,12 @@ Resolved from draft 1:
 - **Q10** (undo scope): R8.
 - **Q12** (callers): standalone. Clients use the HTTP API (section 15).
 - **Q16** (first appearance and wide ranges): **resolved by R28.**
-- **Q17** (follow wildcard): **resolved: a `*` key.** First resolved as no wildcard (Alexander, 2026-10-14). Revised (aatack, 2026-11-19): the rules under `*` apply to every typed entity after its own type's, so a client can walk types it does not know (the workflows app's notes tree). Without a `*` key, a walk is unchanged.
+- **Q17** (follow wildcard): **resolved: a `*` key.** First resolved as no wildcard (Alexander, 2026-10-14). Revised (aatack, 2026-11-19): the rules under `*` apply to every entity after its own type's, so a client can walk types it does not know (the workflows app's notes tree). Without a `*` key, a walk is unchanged.
 - **Q14 of draft 3** (history in frozen reads): **resolved by R25.** All reads use one roll-up. A bounded interval reads current and history.
 - **Q14** (timestamps): yes. They give the default sort (R14). They no longer order events across branches (R20).
 - **Q1 of draft 2** (explicit default, R17): **resolved by R22.** The API keeps `SortOrder::Timestamp`. The store writes it as a float. The database thus has no "default" null: null means removed.
 - **Q8 of draft 2** (clock skew across branches): **resolved by R20.** Timestamps no longer order events. Skew can only change default sort keys.
-- **Q6 of draft 2** (archived entities): **resolved by R21 and R23.** Archive = null type. Link reads, `walk` and `find` hide entities with no type.
+- **Q6 of draft 2** (deleted entities): **resolved by R21 and R23.** There is no delete; no read hides an entity.
 - **Q1 of draft 3** (merge order): **confirmed.** `merge` leaves out `from`'s stale copy of `into`. R24 records the guiding rule.
 
 Still open:
@@ -906,7 +896,6 @@ Still open:
 
 - **Q3. Interpretations.** Do I2 to I18 match the intent? I2 (open entries chain, frozen entries do not) is the most important.
 - **Q13. Undo after a fork.** A fork or a merge freezes a range, so it blocks undo of earlier batches. Must undo be allowed and the frozen follower lose the events? Or must open forks be used?
-- **Q15. Archived type.** Must a restore find the old type itself? It would then read history, against R19.
 - **Q4. Mixed sort keys.** Small explicit floats sort before all default (timestamp) links. Is this correct? Or must explicit links and default links be separate groups?
 - **Q5. Redo.** Is redo necessary? Must undo of a batch that is not the latest be permitted?
 - **Q7. Deep frozen chains.** Is a cache necessary for each branch view? An example is a materialised current table for a branch that has many frozen parents.
@@ -927,8 +916,7 @@ Still open:
 
 An optional HTTP API wraps the store. It is behind the `server` cargo feature, so the library has no web dependencies by default.
 
-- It is a thin wrapper. The HTTP surface is a minimal subset of the store API (15 endpoints), not one endpoint per public store operation. Library helpers that still exist (`value`, `links_including_archived`, `exists`, `is_archived`, `branch`, `pull`, …) stay on `Store`; the removed routes are reached by composing the ones that remain (see `API.md` "Replaced endpoints"). `archive_entity`, `restore_entity`, `value_events`, `children` and `parents` were also removed from the library. Each endpoint still parses JSON, calls store methods, and returns JSON, holding no rules of its own.
-- `include_archived` on `/links` is a small flag on the request (default `false`, routing to `links` vs `links_including_archived`), not a separate route.
+- It is a thin wrapper. The HTTP surface is a minimal subset of the store API (15 endpoints), not one endpoint per public store operation. Library helpers that still exist (`value`, `exists`, `branch`, `pull`, …) stay on `Store`; the removed routes are reached by composing the ones that remain (see `API.md` "Replaced endpoints"). `value_events`, `children` and `parents` were also removed from the library. Each endpoint still parses JSON, calls store methods, and returns JSON, holding no rules of its own.
 - `/fork` and `/merge` stay as endpoints because they are not equivalent to a plain `/create_branch` or a single-parent append: `fork` freezes `from`'s whole current view, and `merge` freezes `into`'s tail, appends `from`'s frozen view, and drops `from` entries that name `into`. `pull` (append one parent) has no endpoint; a client reads the current parents and calls `/set_parents`.
 - The default bind address is loopback (`127.0.0.1`). A bearer token can protect it.
 - The store is not thread safe, so the server keeps it behind one mutex and runs each call on a blocking task. Calls do not run in parallel.

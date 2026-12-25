@@ -15,8 +15,8 @@
 import type { Direction, EntityId, Filter, Value, Values } from './types.js'
 
 /**
- * Whether the entity has a live link of the type and direction (to an entity
- * with a type), or `undefined` when that link group isn't loaded.
+ * Whether the entity has a live link of the type and direction, or
+ * `undefined` when that link group isn't loaded.
  */
 export type LinkTest = (linkType: string, direction: Direction) => boolean | undefined
 

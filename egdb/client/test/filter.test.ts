@@ -52,11 +52,9 @@ describe('localize', () => {
   })
   const filter = f.eq('type', 'task')
 
-  it('drops written rows that no longer match and adds new matches in order', () => {
+  it('drops written rows that no longer match and adds new matches at the end', () => {
     expect(localize(view, { ids: ['a', 'b', 'c'], done: true, filter, written: new Set(['c', 'd']) })).toEqual(['a', 'b', 'd'])
-    expect(
-      localize(view, { ids: ['b', 'a'], done: true, filter, order: { value_desc: 'score' }, written: new Set(['d']) }),
-    ).toEqual(['b', 'd', 'a'])
+    expect(localize(view, { ids: ['b', 'a'], done: true, filter, written: new Set(['d']) })).toEqual(['b', 'a', 'd'])
   })
 
   it('leaves a match past the last fetched row to the next page', () => {
@@ -67,8 +65,8 @@ describe('localize', () => {
     const none = new Set<string>()
     // No page yet: the cache's matches, as they are.
     expect(localize(view, { ids: [], done: false, filter, written: none, loaded: ['a', 'b', 'd'] })).toEqual(['a', 'b', 'd'])
-    // Past the last row fetched, a cached match shows in order; before it, the server's answer stands.
-    expect(localize(view, { ids: ['b'], done: false, filter, written: none, loaded: ['a', 'd'] })).toEqual(['b', 'd'])
+    // Before the last page, a cached match the server hasn't listed shows at the end.
+    expect(localize(view, { ids: ['b'], done: false, filter, written: none, loaded: ['a', 'd'] })).toEqual(['b', 'a', 'd'])
     // Once done, only the server's answer and local writes.
     expect(localize(view, { ids: ['b'], done: true, filter, written: none, loaded: ['a', 'd'] })).toEqual(['b'])
     // A cached id that the cache itself doesn't match is left out.
@@ -84,21 +82,21 @@ describe('localize', () => {
     ]
     const base = new Map([
       rec('u', { type: 'user' }),
-      rec('gone', {}), // known to have no type
+      rec('gone', {}), // has no type, and a link to it still counts
       rec('a', { type: 'topic' }, { [out]: [link('a', 'u')] }), // listed, still has one
       rec('b', { type: 'topic' }, { [out]: [] }), // listed, lost it here
       rec('c', { type: 'topic' }, { [out]: [link('c', 'u')] }), // gained one here
       rec('d', { type: 'topic' }), // group not loaded, listed
       rec('e', { type: 'topic' }), // group not loaded, not listed
-      rec('g', { type: 'topic' }, { [out]: [link('g', 'gone')] }), // only to an untyped entity
+      rec('g', { type: 'topic' }, { [out]: [link('g', 'gone')] }), // only to an untyped entity: still a link
       rec('n', { type: 'topic' }, {}, true), // new here: no links
     ])
     const view = viewOf({ base, pending: [] })
     const has = f.hasLink('assignees', 'outbound')
     const written = new Set(['a', 'b', 'c', 'd', 'e', 'g', 'n'])
-    expect(localize(view, { ids: ['a', 'b', 'd'], done: true, filter: has, written })).toEqual(['a', 'c', 'd'])
-    expect(localize(view, { ids: ['g'], done: true, filter: has, written })).toEqual(['a', 'c'])
+    expect(localize(view, { ids: ['a', 'b', 'd'], done: true, filter: has, written })).toEqual(['a', 'd', 'c', 'g'])
+    expect(localize(view, { ids: ['g'], done: true, filter: has, written })).toEqual(['g', 'a', 'c'])
     const without = f.and(f.eq('type', 'topic'), f.not(has))
-    expect(localize(view, { ids: ['e'], done: true, filter: without, written })).toEqual(['b', 'e', 'g', 'n'])
+    expect(localize(view, { ids: ['e'], done: true, filter: without, written })).toEqual(['e', 'b', 'n'])
   })
 })

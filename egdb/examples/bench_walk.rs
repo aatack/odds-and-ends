@@ -24,10 +24,10 @@
 //! For each size it builds a file-backed store (WAL): mostly a tree (each
 //! node has 2..=15 children, filled breadth-first), a few typed values per
 //! node, and cross links of another link type on a share of the nodes. Then
-//! it times walks in several scenarios. The generator streams batches and
+//! it times frontier walks from the root in several scenarios. The generator streams batches and
 //! keeps only O(N) small integers, so 1M and 10M nodes are possible.
 
-use std::collections::{HashMap, HashSet};
+
 use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -67,10 +67,7 @@ fn io_counters() -> (u64, u64) {
     (rb, majflt)
 }
 
-use egdb::{
-    BranchId, Direction, Follow, FollowRule, Op, ReadAhead, SortOrder, Store, Walk, WalkOptions,
-    WriteBatch, TYPE_KEY,
-};
+use egdb::{BranchId, Direction, Op, Rules, Scope, SortOrder, Store, WalkQuery, WriteBatch, TYPE_KEY};
 
 const TYPES: [&str; 4] = ["list", "task", "note", "section"];
 const BATCH_OPS: usize = 2_000;
@@ -281,68 +278,29 @@ fn tune(store: &Store, cache_kib: Option<i64>) {
     }
 }
 
-fn follow(cross: bool) -> Follow {
-    let mut links = vec!["child"];
+fn rules(cross: bool) -> Rules {
+    let mut links = vec![("child".to_owned(), Direction::Outbound)];
     if cross {
-        links.push("ref");
+        links.push(("ref".to_owned(), Direction::Outbound));
     }
-    let pairs: Vec<FollowRule> = links
-        .iter()
-        .flat_map(|l| {
-            TYPES
-                .iter()
-                .map(|t| FollowRule::new(*l, Direction::Outbound, *t))
-        })
-        .collect();
-    TYPES
-        .iter()
-        .map(|t| ((*t).to_owned(), pairs.clone()))
-        .collect::<HashMap<_, _>>()
+    TYPES.iter().map(|t| ((*t).to_owned(), links.clone())).collect()
 }
 
 struct Scenario {
     name: &'static str,
-    page: Option<usize>,
+    width: usize,
+    depth: usize,
     cross: bool,
-    visited: bool,
-    read_ahead: ReadAhead,
     fork: bool,
 }
 
-/// Walk to the end, page by page. Returns (entities visited, loads).
+/// One frontier walk from the root. Returns (entities reached, links read).
 fn run(b: &Built, s: &Scenario) -> (usize, usize) {
-    let follow = follow(s.cross);
     let branch = if s.fork { b.fork } else { b.main };
-    let mut start = vec![id(0)];
-    let mut visited_set = s.visited.then(HashSet::new);
-    let (mut steps, mut loads) = (0, 0);
-    loop {
-        let refs: Vec<&str> = start.iter().map(String::as_str).collect();
-        let w: Walk = b
-            .store
-            .walk(
-                branch,
-                &refs,
-                &follow,
-                |_, _| true,
-                |_, _| true,
-                WalkOptions {
-                    steps: s.page.unwrap_or(usize::MAX),
-                    read_ahead: s.read_ahead,
-                    visited: visited_set.take(),
-                    ..WalkOptions::default()
-                },
-            )
-            .expect("walk");
-        steps += w.steps;
-        loads += w.loads;
-        visited_set = w.visited;
-        std::hint::black_box(&w.paths);
-        match w.next {
-            Some(n) => start = n,
-            None => return (steps, loads),
-        }
-    }
+    let q = WalkQuery { start: vec![id(0)], links: rules(s.cross), width: s.width, depth: s.depth, collapse: vec![], keys: None };
+    let w = b.store.walk(&Scope::branch(branch), &q).expect("walk");
+    let links = w.links.values().flat_map(|g| g.values()).map(Vec::len).sum();
+    (w.values.len(), links)
 }
 
 fn main() {
@@ -387,75 +345,17 @@ fn main() {
     );
     std::fs::create_dir_all(&dir).expect("data dir");
 
-    let off = ReadAhead {
-        depth: 0,
-        width: 32,
-    };
-    let def = ReadAhead::default();
     let scenarios = [
-        Scenario {
-            name: "tree, page 100",
-            page: Some(100),
-            cross: false,
-            visited: false,
-            read_ahead: def,
-            fork: false,
-        },
-        Scenario {
-            name: "tree, page 1000",
-            page: Some(1000),
-            cross: false,
-            visited: false,
-            read_ahead: def,
-            fork: false,
-        },
-        Scenario {
-            name: "tree, one page",
-            page: None,
-            cross: false,
-            visited: false,
-            read_ahead: def,
-            fork: false,
-        },
-        Scenario {
-            name: "tree, page 1000, read-ahead off",
-            page: Some(1000),
-            cross: false,
-            visited: false,
-            read_ahead: off,
-            fork: false,
-        },
-        Scenario {
-            name: "tree, page 1000, read-ahead width 256",
-            page: Some(1000),
-            cross: false,
-            visited: false,
-            read_ahead: ReadAhead {
-                depth: 2,
-                width: 256,
-            },
-            fork: false,
-        },
-        Scenario {
-            name: "tree+cross, page 1000, visited set",
-            page: Some(1000),
-            cross: true,
-            visited: true,
-            read_ahead: def,
-            fork: false,
-        },
-        Scenario {
-            name: "tree, page 1000, frozen fork",
-            page: Some(1000),
-            cross: false,
-            visited: false,
-            read_ahead: def,
-            fork: true,
-        },
+        Scenario { name: "width 100, depth 3", width: 100, depth: 3, cross: false, fork: false },
+        Scenario { name: "width 1000, depth 5", width: 1000, depth: 5, cross: false, fork: false },
+        Scenario { name: "whole tree", width: usize::MAX, depth: usize::MAX, cross: false, fork: false },
+        Scenario { name: "whole tree + cross links", width: usize::MAX, depth: usize::MAX, cross: true, fork: false },
+        Scenario { name: "width 1000, depth 5, frozen fork", width: 1000, depth: 5, cross: false, fork: true },
+        Scenario { name: "whole tree, frozen fork", width: usize::MAX, depth: usize::MAX, cross: false, fork: true },
     ];
 
     println!(
-        "| nodes | scenario | visited | median s | entities/s | loads per 1k | MB read per run | major faults per run |"
+        "| nodes | scenario | reached | median s | entities/s | links read | MB read per run | major faults per run |"
     );
     println!("| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |");
     let mut builds = Vec::new();
@@ -504,7 +404,7 @@ fn main() {
                 s.name,
                 last.0,
                 last.0 as f64 / median,
-                last.1 as f64 * 1000.0 / last.0 as f64,
+                last.1,
                 read as f64 / RUNS as f64 / 1e6,
                 faults / RUNS as u64
             );

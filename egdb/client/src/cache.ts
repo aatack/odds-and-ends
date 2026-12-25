@@ -23,7 +23,7 @@ import type {
   LinkGroup,
   Op,
   Values,
-  WalkCache,
+  WalkResult,
 } from './types.js'
 
 export const TYPE_KEY = 'type'
@@ -101,25 +101,15 @@ export function viewOf(state: CacheState): EntityView {
   return { get: read }
 }
 
-/** Whether a record's entity is visible through links: it has a type. */
-export function isTyped(values: Values): boolean {
-  return values[TYPE_KEY] !== undefined && values[TYPE_KEY] !== null
-}
-
 /**
  * `has_link` over what the view holds of an entity: a loaded link group (a
- * new local entity's absent groups count as empty) has a link to an entity
- * not known to be untyped, as the server counts only links to typed
- * entities. A group that isn't loaded gives `undefined`.
+ * new local entity's absent groups count as empty) has a link. A group that
+ * isn't loaded gives `undefined`.
  */
-export function linkTestOf(view: EntityView, record: EntityRecord): LinkTest {
+export function linkTestOf(record: EntityRecord): LinkTest {
   return (linkType, direction) => {
     const links = record.links[groupKey(linkType, direction)] ?? (record.local ? [] : undefined)
-    if (!links) return undefined
-    return links.some((l) => {
-      const far = view.get(otherEnd(l, direction))?.values
-      return far === undefined || isTyped(far)
-    })
+    return links && links.length > 0
   }
 }
 
@@ -329,10 +319,7 @@ export function applyChanges(
       const links = record?.links[group]
       if (!record || !links) continue
       const rest = links.filter((l) => otherEnd(l, direction) !== other)
-      // The server shows a link only to an entity with a type: one known to have none stays out.
-      const far = next.get(other)?.values
-      const hidden = far !== undefined && !isTyped(far)
-      const kept = sort === null || hidden ? rest : sortLinks([...rest, { source, destination, link_type, sort, event }], direction)
+      const kept = sort === null ? rest : sortLinks([...rest, { source, destination, link_type, sort, event }], direction)
       next.set(id, { ...record, links: { ...record.links, [group]: kept } })
       touched.add(id)
     }
@@ -348,10 +335,8 @@ export interface Loaded {
   links?: Record<EntityId, readonly LinkGroup[]>
 }
 
-export function loadedFromWalk(cache: WalkCache): Loaded {
-  const values: Record<EntityId, Values> = {}
-  for (const [id, node] of Object.entries(cache.nodes)) values[id] = node.values
-  return { values, links: cache.links }
+export function loadedFromWalk(walk: WalkResult): Loaded {
+  return { values: walk.values, links: walk.links }
 }
 
 /**
@@ -386,16 +371,15 @@ export function mergeLoaded(
 
 // --- reading -----------------------------------------------------------------
 
-/** The follow key whose rules apply to every typed entity, after those of its own type. */
+/** The follow key whose rules apply to every entity, after those of its own type. */
 export const WILDCARD = '*'
 
 /**
  * The follow rules of an entity, from its type: its own type's, then the
- * `WILDCARD` ones. An untyped entity follows nothing.
+ * `WILDCARD` ones. An entity with no text type follows only the wildcard ones.
  */
 export function rulesOf(follow: Follow, values: Values): readonly FollowRule[] {
   const type = values[TYPE_KEY]
-  if (type === undefined || type === null) return []
   const wild = follow[WILDCARD] ?? []
   if (typeof type !== 'string' || type === WILDCARD) return wild
   const own = follow[type] ?? []

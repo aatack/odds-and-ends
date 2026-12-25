@@ -6,7 +6,7 @@
 //! ```text
 //! cargo run --release --example bench_search -- build N DIR
 //! cargo run --release --example bench_search -- run FILE [--branches base,top_open,top_frozen] \
-//!     [--queries t1,c2,...] [--repeats 7] [--full-repeats 3] [--limit 1000] [--cold] [--knob probe=1]...
+//!     [--queries t1,c2,...] [--repeats 7] [--full-repeats 3] [--limit 1000] [--cold]
 //! ```
 //!
 //! Data (`build`, file `DIR/search-N.db`, hashed 16-hex entity IDs, batches
@@ -35,10 +35,7 @@ use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use egdb::{
-    BranchId, Filter, FindOptions, Op, ParentRef, SeqRange, SortOrder, Store, Value, WriteBatch,
-    TYPE_KEY,
-};
+use egdb::{BranchId, FindQuery, Op, ParentRef, Scope, SeqRange, SortOrder, Store, Value, WriteBatch, TYPE_KEY};
 
 const BATCH_OPS: usize = 2_000;
 const SEED: u64 = 0x5ea4c4;
@@ -359,76 +356,42 @@ fn fuzzy_word(text: &str, q: &[u8], k: usize) -> bool {
         .any(|w| lev_within(&w.to_ascii_lowercase().into_bytes(), q, k))
 }
 
-/// Split `q` into `k + 1` disjoint pieces: a word within `k` edits of `q`
-/// contains at least one of them unchanged (pigeonhole).
-fn pieces(q: &str, k: usize) -> Vec<String> {
-    let b = q.as_bytes();
-    let parts = k + 1;
-    (0..parts)
-        .map(|i| String::from_utf8(b[i * b.len() / parts..(i + 1) * b.len() / parts].to_vec()).unwrap())
-        .collect()
+/// A query: `find` with `confirm` alone, or `find` for every entity with the
+/// key, then a check of each page's values in Rust (what a caller does for
+/// text search now that `find` matches exact values only).
+pub enum Query {
+    Find(FindQuery),
+    Scan(String, Box<dyn Fn(&str) -> bool>),
 }
 
-fn trigrams(q: &str) -> Vec<String> {
-    let b = q.as_bytes();
-    let mut v: Vec<String> = b.windows(3).map(|w| String::from_utf8(w.to_vec()).unwrap()).collect();
-    v.sort();
-    v.dedup();
-    v
+fn text_scan(key: &str, f: impl Fn(&str) -> bool + 'static) -> Query {
+    Query::Scan(key.to_owned(), Box::new(f))
 }
 
-fn fuzzy_filter(key: &str, q: &str, k: usize) -> Filter {
-    let key = key.to_owned();
+fn fuzzy(q: &str, k: usize) -> impl Fn(&str) -> bool {
     let qb = q.to_ascii_lowercase().into_bytes();
-    Filter::custom(move |_, v| match v.get(&key) {
-        Some(Value::Text(t)) => fuzzy_word(t, &qb, k),
-        _ => false,
-    })
+    move |t| fuzzy_word(t, &qb, k)
 }
 
-/// (label, filter). Labels start with a short code for `--queries`.
-pub fn queries() -> Vec<(String, Filter)> {
-    let mut q: Vec<(String, Filter)> = Vec::new();
+/// (label, query). Labels start with a short code for `--queries`.
+pub fn queries() -> Vec<(String, Query)> {
+    let mut q: Vec<(String, Query)> = Vec::new();
     for (c, t) in [("t1", "task"), ("t2", "project"), ("t5", "doc"), ("t6", "person"), ("t3", "invoice"), ("t4", "spaceship")] {
-        q.push((format!("{c} type = {t:?}"), Filter::eq(TYPE_KEY, t)));
+        let find = FindQuery { values: [(TYPE_KEY.to_owned(), vec![Value::from(t)])].into(), authors: None, confirm: true };
+        q.push((format!("{c} type = {t:?}"), Query::Find(find)));
     }
     for (c, s) in [("c1", "Zeppelin"), ("c2", "Budget"), ("c3", "in"), ("c4", "e")] {
-        q.push((format!("{c} name contains {s:?}"), Filter::Contains("name".into(), s.into())));
+        q.push((format!("{c} name contains {s:?}"), text_scan("name", move |t| t.contains(s))));
     }
     for (c, s) in [("i1", "zeppelin"), ("i2", "budget"), ("i3", "re"), ("i4", "e")] {
-        q.push((
-            format!("{c} name contains-ignore-case {s:?}"),
-            Filter::ContainsIgnoreCase("name".into(), s.into()),
-        ));
+        q.push((format!("{c} name contains-ignore-case {s:?}"), text_scan("name", move |t| t.to_ascii_lowercase().contains(s))));
     }
     for (c, s) in [("p1", "Zep"), ("p2", "Weekly"), ("p3", "R")] {
-        q.push((format!("{c} name prefix {s:?}"), Filter::Prefix("name".into(), s.into())));
+        q.push((format!("{c} name prefix {s:?}"), text_scan("name", move |t| t.starts_with(s))));
     }
     // Fuzzy: "managment" is 1 edit from "management"; "mangment" is 2.
     for (c, s, k) in [("f1", "managment", 1), ("f2", "mangment", 2), ("f3", "zepelin", 1)] {
-        q.push((format!("{c} name fuzzy {s:?} <= {k} edits, Custom scan"), fuzzy_filter("name", s, k)));
-        let pre = Filter::Or(
-            pieces(s, k)
-                .into_iter()
-                .map(|p| Filter::ContainsIgnoreCase("name".into(), p))
-                .collect(),
-        );
-        q.push((
-            format!("{c}p name fuzzy {s:?} <= {k}, pre-filter pieces {:?}", pieces(s, k)),
-            Filter::And(vec![pre, fuzzy_filter("name", s, k)]),
-        ));
-        if k == 1 {
-            let tri = Filter::Or(
-                trigrams(s)
-                    .into_iter()
-                    .map(|p| Filter::ContainsIgnoreCase("name".into(), p))
-                    .collect(),
-            );
-            q.push((
-                format!("{c}t name fuzzy {s:?} <= {k}, pre-filter any of {} trigrams", trigrams(s).len()),
-                Filter::And(vec![tri, fuzzy_filter("name", s, k)]),
-            ));
-        }
+        q.push((format!("{c} name fuzzy {s:?} <= {k} edits"), text_scan("name", fuzzy(s, k))));
     }
     q
 }
@@ -491,30 +454,46 @@ fn median(mut v: Vec<f64>) -> f64 {
     v[v.len() / 2]
 }
 
-/// (wall ms, cpu ms, scanned, rows, pages)
-fn first_page(store: &Store, b: BranchId, f: &Filter) -> (f64, f64, usize) {
-    let t = Instant::now();
-    let c = cpu_ns();
-    let p = store
-        .find(b, f, FindOptions { values: false, limit: page_limit(), ..FindOptions::default() })
-        .expect("find");
-    let cpu = (cpu_ns() - c) as f64 / 1e6;
-    (t.elapsed().as_secs_f64() * 1e3, cpu, p.scanned)
+/// One page: (ids matched, candidates checked, next).
+fn page(store: &Store, b: BranchId, q: &Query, after: Option<String>) -> (usize, usize, Option<String>) {
+    let scope = Scope::branch(b);
+    match q {
+        Query::Find(f) => {
+            let p = store.find(&scope, f, after.as_deref(), page_limit()).expect("find");
+            (p.ids.len(), p.ids.len(), p.next)
+        }
+        Query::Scan(key, check) => {
+            let all = FindQuery { values: [(key.clone(), vec![])].into(), authors: None, confirm: false };
+            let p = store.find(&scope, &all, after.as_deref(), page_limit()).expect("find");
+            let refs: Vec<&str> = p.ids.iter().map(String::as_str).collect();
+            let vals = store.values(&scope, &refs, Some(std::slice::from_ref(key))).expect("values");
+            let hits = vals.values().filter(|v| matches!(v.get(key), Some(Value::Text(t)) if check(t))).count();
+            (hits, p.ids.len(), p.next)
+        }
+    }
 }
 
-fn full_read(store: &Store, b: BranchId, f: &Filter) -> (f64, f64, usize, usize, usize) {
+/// (wall ms, cpu ms, checked)
+fn first_page(store: &Store, b: BranchId, q: &Query) -> (f64, f64, usize) {
     let t = Instant::now();
     let c = cpu_ns();
-    let (mut rows, mut scanned, mut pages, mut cursor) = (0, 0, 0, None);
+    let (_, checked, _) = page(store, b, q, None);
+    let cpu = (cpu_ns() - c) as f64 / 1e6;
+    (t.elapsed().as_secs_f64() * 1e3, cpu, checked)
+}
+
+/// (wall ms, cpu ms, checked, rows, pages)
+fn full_read(store: &Store, b: BranchId, q: &Query) -> (f64, f64, usize, usize, usize) {
+    let t = Instant::now();
+    let c = cpu_ns();
+    let (mut rows, mut scanned, mut pages, mut after) = (0, 0, 0, None);
     loop {
-        let p = store
-            .find(b, f, FindOptions { values: false, cursor, limit: page_limit(), ..FindOptions::default() })
-            .expect("find");
-        rows += p.rows.len();
-        scanned += p.scanned;
+        let (hits, checked, next) = page(store, b, q, after);
+        rows += hits;
+        scanned += checked;
         pages += 1;
-        cursor = p.next;
-        if cursor.is_none() {
+        after = next;
+        if after.is_none() {
             break;
         }
     }
@@ -552,23 +531,6 @@ fn run(path: &str, args: &[String]) {
         .map(str::to_owned)
         .collect();
     let only: Option<Vec<String>> = value("--queries").map(|q| q.split(',').map(str::to_owned).collect());
-    // `--knob name=value`, repeatable: planner switches (`egdb::find_knobs`).
-    for (i, a) in args.iter().enumerate() {
-        if a == "--knob" {
-            let (k, v) = args[i + 1].split_once('=').expect("name=value");
-            let knob = match k {
-                "probe" => &egdb::find_knobs::PROBE,
-                "no_intersect" => &egdb::find_knobs::NO_INTERSECT,
-                "dense" => &egdb::find_knobs::DENSE,
-                "exact_count" => &egdb::find_knobs::EXACT_COUNT,
-                "no_contains_fn" => &egdb::find_knobs::NO_CONTAINS_FN,
-                "no_overfetch" => &egdb::find_knobs::NO_OVERFETCH,
-                "eq_cap" => &egdb::find_knobs::EQ_CAP,
-                _ => panic!("unknown knob {k}"),
-            };
-            knob.store(v.parse().unwrap(), std::sync::atomic::Ordering::Relaxed);
-        }
-    }
     let mut store = open(path);
     println!("file {path} ({:.1} MB), {}", file_mb(Path::new(path)), if cold { "cold" } else { "warm" });
     println!();

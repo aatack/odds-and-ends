@@ -7,9 +7,9 @@ import { op } from '../src/ops.js'
 import { EgdbProvider, useFind, useUndo, useWalk, useWrite } from '../src/react/index.js'
 import { Egdb } from '../src/store.js'
 import type { WalkQuery } from '../src/walk.js'
-import { haveServer, startServer, treeOps, type Running } from './server.js'
+import { haveServer, startServer, treeOps, treeOrder, type Running } from './server.js'
 
-const query: WalkQuery = { follow: { list: [['child', 'outbound', 'list'], ['child', 'outbound', 'task']] } }
+const query: WalkQuery = { follow: { list: [['child', 'outbound']] } }
 
 describe.skipIf(!haveServer)('hooks', () => {
   let server: Running
@@ -20,8 +20,7 @@ describe.skipIf(!haveServer)('hooks', () => {
     server = await startServer()
     branch = await server.client.createBranch(crypto.randomUUID())
     await server.client.write({ branch, author: 'test', ops: treeOps(5, 6) })
-    const all = await server.client.walk(branch, { start: ['root'], follow: query.follow, options: { steps: 100_000 } })
-    order = all.paths.map((p) => p.join('/'))
+    order = treeOrder(5, 6)
     expect(order.length).toBeGreaterThan(1000)
   })
   afterAll(() => server?.stop())
@@ -135,7 +134,7 @@ describe.skipIf(!haveServer)('hooks', () => {
 
   it('renumbers many rows above the anchor in one shift', async () => {
     // Load the whole tree first, so every row above the anchor is known.
-    const egdb = new Egdb({ client: server.client, branch, author: 'test', preloadSteps: 100_000 })
+    const egdb = new Egdb({ client: server.client, branch, author: 'test', preloadSteps: 100_000, preloadDepth: 10 })
     await egdb.preloadWalk(['root'], query, ['root'], 'forward')
     const shifts: number[] = []
     const anchor = order[1500]!.split('/')
@@ -164,7 +163,7 @@ describe.skipIf(!haveServer)('hooks', () => {
   })
 
   it('goes back to the top when too many rows turn up above row 0', async () => {
-    const egdb = new Egdb({ client: server.client, branch, author: 'test', preloadSteps: 100_000 })
+    const egdb = new Egdb({ client: server.client, branch, author: 'test', preloadSteps: 100_000, preloadDepth: 10 })
     await egdb.preloadWalk(['root'], query, ['root'], 'forward')
     const shifts: number[] = []
     const { result } = renderHook(
@@ -289,7 +288,7 @@ describe.skipIf(!haveServer)('hooks', () => {
     await act(() => Promise.all([undone, redone]))
     await act(() => egdb.refresh())
     expect(children().find(([id]) => id === 'late')).toEqual(added)
-    await act(() => result.current.writer.write([op.unlink('root', 'late', 'child'), op.archive('late')]))
+    await act(() => result.current.writer.write([op.unlink('root', 'late', 'child'), op.set('late', 'type', null)]))
   })
 
   it("undo never removes the same author's newer batch from another client", async () => {
@@ -319,23 +318,25 @@ describe.skipIf(!haveServer)('hooks', () => {
     await waitFor(() => expect(result.current.find.rows).toHaveLength(10))
     expect(result.current.find.rows.every((r) => r.values?.type === 'list')).toBe(true)
     const first = result.current.find.rows[0]!.id
+    const total = result.current.find.total
     const writes: Promise<unknown>[] = []
+    // A new match goes at the end (the server lists entities in the order they were first written).
     act(() => {
-      writes.push(result.current.writer.write([op.set('!first', 'type', 'list')]))
+      writes.push(result.current.writer.write([op.set('!new', 'type', 'list')]))
     })
-    expect(result.current.find.rows[0]!.id).toBe('!first')
+    expect(result.current.find.total).toBe(total + 1)
     act(() => {
       writes.push(result.current.writer.set(first, 'type', 'task'))
     })
     expect(result.current.find.rows.some((r) => r.id === first)).toBe(false)
+    expect(result.current.find.total).toBe(total)
     await act(() => Promise.all(writes))
-    expect(result.current.find.rows[0]!.id).toBe('!first')
     expect(result.current.find.rows.some((r) => r.id === first)).toBe(false)
   })
 
   it('useFind shows what the cache holds before the server answers, then fills in', async () => {
     const egdb = fresh()
-    const all = await egdb.loadAll(f.eq('type', 'list'), [], { order: 'entity_id' })
+    const all = await egdb.loadAll(f.eq('type', 'list'))
     const held = all.slice(0, 3)
     const cached = fresh()
     await cached.load(held)

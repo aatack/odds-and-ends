@@ -1,10 +1,10 @@
 //! What a branch can see, and in which order.
 //!
 //! Every read starts here. Step 1 flattens the branch's parent graph into one
-//! ordered list with one entry per branch ([`dedupe`]). Step 2 loads the
-//! events of each entry from its event source. Step 3 rolls them up with
-//! [`roll_up`]. Later entries win; within an entry, the higher sequence ID
-//! wins. The branch's own uncovered events are on top.
+//! ordered list with one entry per branch ([`dedupe`]). Step 2 reads the
+//! events of each entry through value or link events (`events.rs`). Step 3
+//! rolls them up with [`roll_up`]. Later entries win; within an entry, the
+//! higher sequence ID wins. The branch's own uncovered events are on top.
 //!
 //! Chaining: an *open* entry `(P, lo..)` brings in P's whole expansion, live.
 //! A *frozen* entry (upper bound) and a self entry are leaves: they give only
@@ -103,7 +103,7 @@ impl<T> Cand<T> {
 }
 
 /// Step 3: the one roll-up for every read. Keep the newest event per key,
-/// by [`Order`]. The events can come from any event source.
+/// by [`Order`].
 pub(crate) fn roll_up<K: Eq + Hash, T>(
     events: impl IntoIterator<Item = (K, Cand<T>)>,
 ) -> HashMap<K, Cand<T>> {
@@ -114,27 +114,6 @@ pub(crate) fn roll_up<K: Eq + Hash, T>(
     best.into_iter()
         .filter_map(|(k, c)| c.map(|c| (k, c)))
         .collect()
-}
-
-/// Where a layer's interval loads its events from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum EventSource {
-    /// An open interval: the current table holds the newest event of each
-    /// target, and that event is inside the interval if any event is.
-    Current,
-    /// A bounded (frozen or "as of") interval: current UNION ALL history,
-    /// filtered to the interval.
-    CurrentAndHistory,
-}
-
-impl EventSource {
-    pub fn of(interval: (Seq, Seq)) -> Self {
-        if interval.1 == OPEN {
-            Self::Current
-        } else {
-            Self::CurrentAndHistory
-        }
-    }
 }
 
 pub(crate) fn branch_uuid(bytes: &[u8]) -> Result<BranchId> {
@@ -172,7 +151,7 @@ pub(crate) fn own_tail(bid: i64, rows: &[(i64, BranchId, Seq, Seq)]) -> Vec<(Seq
 }
 
 /// One `(branch, range)` entry of an expansion.
-type Entry = (i64, BranchId, Seq, Seq);
+type ParentEntry = (i64, BranchId, Seq, Seq);
 
 fn branch_id(conn: &Connection, bid: i64) -> Result<BranchId> {
     let raw: Vec<u8> = conn
@@ -195,7 +174,7 @@ fn expand(
     id: BranchId,
     lo: Seq,
     path: &mut Vec<i64>,
-    out: &mut Vec<Entry>,
+    out: &mut Vec<ParentEntry>,
 ) -> Result<()> {
     path.push(bid);
     for (parent, pid, plo, phi) in parent_rows(conn, bid)? {
@@ -213,9 +192,9 @@ fn expand(
 /// Step 1, dedupe: keep each branch once, at the position of its first
 /// appearance, with the greatest covered range of all its appearances: the
 /// lowest start and the highest end (open beats frozen).
-pub(crate) fn dedupe(entries: impl IntoIterator<Item = Entry>) -> Vec<Entry> {
+pub(crate) fn dedupe(entries: impl IntoIterator<Item = ParentEntry>) -> Vec<ParentEntry> {
     let mut at: HashMap<i64, usize> = HashMap::new();
-    let mut out: Vec<Entry> = Vec::new();
+    let mut out: Vec<ParentEntry> = Vec::new();
     for (b, id, lo, hi) in entries {
         match at.get(&b) {
             Some(&i) => {

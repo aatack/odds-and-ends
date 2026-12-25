@@ -1,5 +1,7 @@
 # egdb architecture
 
+> **Rebuilt.** The reads are now two functions, value events and link events, with `values`, `links`, `find`, `walk` and `prove` built on them (README.md, "Goals"; API.md). The sections here on the log, find, walk and prove describe the design before that rebuild.
+
 This document gives the principles of the store and the reasons for them.
 It does not give the implementation. For tables, types and functions, see `DESIGN.md` and the code.
 The text uses ASD-STE100 Simplified Technical English.
@@ -44,14 +46,10 @@ flowchart LR
   - Why: a create event adds an order problem. Two branches could create one entity. Without create events, there is nothing to conflict.
 - **Null clears a value.** There is no "clear" event.
   - Why: one rule for all values. A clear is just a value.
-- **Archive = set the type to null.**
-  - The `type` value names the kind of entity. An archived entity has a null type.
-  - To restore an entity, the caller gives the type again. The store does not search history for the old type.
-  - Why: archiving is then a normal value event. It merges and undoes like all other events.
-- **Implicit filter: reads of links show only entities with a type.**
-  - An entity whose type is null, or that never had a type, is hidden.
-  - Why: archived entities must disappear from normal views without a delete. One rule also covers half-written entities.
-  - A separate read skips the filter, for repair tools.
+- **There is no delete and no restore.** An entity is never hidden from reads.
+  - The `type` value names the kind of entity. It is a normal value: it can be null, or never set.
+  - Reads of links, `walk`, `prove` and `find` treat an entity with no type like any other.
+  - Why: one rule for every read, and no hidden state. A caller that wants to hide some entities filters them itself (for example with `include` in a walk).
 
 ## 4. Links
 
@@ -161,19 +159,23 @@ The rules:
 - History tables have the same lookups as the current tables, with the sequence ID added.
   - Why: a read of an old range must be as direct as a read of the head.
 
-## 10. One read path
+## 10. Two entry points: value history and link history
 
 ```mermaid
 flowchart LR
-    A[1. Flatten the view] --> B[2. Load events per layer]
+    A[1. Flatten the view into entries] --> B[2. value history / link history]
     B --> C[3. Roll up]
-    B -. open range .-> CT[(current)]
-    B -. bounded range .-> CH[(current + history)]
+    B -. latest, open range .-> CT[(current)]
+    B -. otherwise .-> CH[(current + history)]
 ```
 
-- Every read can roll up old events. Most reads point at the current table only, so they roll up few events.
-- A read that is not at the head of a branch (a frozen range) also loads history. It uses the same roll-up.
-- Why: one logic for all reads. There is no special case for frozen ranges. The source of the events is the only difference.
+- **Every read of events goes through two functions: value history and link history** (`history.rs`). Each takes a list of entries (a branch and a range of its sequence IDs), filters (entities or link ends, keys or link types, values, authors) and a `latest` flag, and gives the events of each entry in turn.
+- Everything else is written on top: `values`, `links`, `exists`, `find`, `walk`, `prove` and the log turn a branch into its entries (the flattened view, one entry per interval), read history, and roll up. Only writes, undo and branch bookkeeping use SQL directly.
+- Why: one place knows the tables and indexes. A new read is a composition, not a new query.
+- **`latest`** keeps only the newest event per target in each entry's range. On an open range that is the current table alone; a bounded (frozen) range adds the history rows still newest at its end. Why: most reads only need the winner of each layer, and the current table is small.
+- Without `latest`, an entry gives every event in its range: the log and the change feed.
+- The history functions choose the index from the filters given (entities or link ends first, then keys). The tests check the query plans.
+- The same two functions are public (`Store::value_history`, `Store::link_history`) and HTTP endpoints, with a page cursor `{entry, seq}`.
 - The flat view of each branch is kept in memory until a parent list changes.
 
 ## 11. Batch reads
@@ -196,7 +198,7 @@ flowchart TD
 The walk reads `root, a, a1, a2, b, c`, one node at a time.
 
 - **Depth-first, in link order.** Why: this is the reading order of an outline.
-- **The entity type decides which links to follow.** Why: a list and a task have different children. One map gives each kind its own links.
+- **The entity type decides which links to follow, by link type only.** Each rule names a link type and a direction. Every entity it links to is a child, whatever its type. Rules under `*` apply to every entity, typed or not. Why: a list and a task have different children, so one map gives each kind its own links. Filtering children by their type is the job of `include`, so the walk stays simple.
 - **Two questions for each node: "continue?" and "include?".** Why: "continue" stops the walk below a node (depth limits, closed nodes). "Include" only filters the output. A filter must not change where the walk goes.
 - **A step limit, and the path of the next node.** Why: a page has a fixed cost. The walk keeps no state between pages. The returned path is all that is necessary to go on from the same place.
 - **Every visited node is a step, also when it is not emitted.** Why: a narrow filter on a big tree must return quickly, with few rows and a path to go on.
@@ -211,20 +213,22 @@ The walk reads `root, a, a1, a2, b, c`, one node at a time.
 
 - **Find gives a flat list of entities that match a filter on their values.** Why: lists ("all open tasks", "titles with this word") do not follow links.
 - **The answer is defined by the roll-up.** The result is what the filter gives on the final values of every entity in the view. Indexes only find candidates; each candidate is rolled up and checked again. Why: an index row can be an overridden or cleared value. Only the roll-up knows the winner.
-- **Exact matches are the fast path.** An `Eq` filter is one index seek for each layer. Why: "type is X" and "id field is Y" are the most common queries.
+- **Candidates come from history.** Each indexed term (`Eq`, `In`, ranges, `Prefix`, `Contains`, `NotNull`, `HasLink`) is one value or link history read with `latest`; `And` intersects, `Or` unites. A filter with no indexed term reads the entity dictionary. Why: find needs no SQL of its own.
 - **Typed comparisons.** Numbers compare with numbers, text with text. Why: `"10" > 9` has no useful meaning.
 - **Keyset pages, sorted by id.** The cursor is the last id returned. Why: no state between pages, like the walk. A page has a bounded cost.
-- **Optional order by a value.** The cursor is then the last value and id. The value index already holds the rows in value order, so a large result is a merge of index ranges, not a sort. Why: "top tasks by score" is a common list.
+- **Optional order by a value.** The cursor is then the last value and id. Candidates are rolled up and sorted in memory.
 - **No new indexes.** Find uses the value indexes that already exist (two gained a column, schema V2 and V3, so checks read the index alone). Why: a full text index costs build time, space and work on each write, and the scan is fast enough at this size (BENCHMARKS.md).
-- **Plan choices use estimates; results never do.** Why: a wrong estimate must only cost time.
+- **Insertion order pages through history in entity order.** Each page reads value or link history by entity from the cursor, a chunk at a time, and stops once the page is full. An exact match reads the value index, which holds its rows by entity; other terms walk the entities in order and check each row; `And` reads only its most selective-looking part and the check applies the rest. Why: a page costs about the same however many entities match (BENCHMARKS.md, "Entity order").
+- **Other orders sort in memory.** For ID and value order, candidates are all read, sorted and checked in chunks after the cursor, on every page. Why: simple and correct; their cost grows with the number of candidates, not the page.
+- **No planner.** Nothing estimates how common a term is. Why: simpler. A rare term that is not an exact match walks every entity until the page fills, so it costs one scan of the key.
 
 ## 12b. Prove
 
 - **Prove answers a walk question.** It takes the same query as `walk` (start path, follow map, `descend`, `include`) and an item, and proves that the walk from the start would emit the item. Why: one query language for "show me the tree" and "is this entity in it", so a permission or scope check cannot drift from what the tree shows.
 - **Prove searches from the item up first, then walks down only through what it found.** Phase 1 reverses each follow rule and does a breadth-first search from the item: every ancestor that can reach the item by valid steps, with its distance. Phase 2 is the walk from the start, with the walk's own loader, rules and predicates, cut down to those ancestors (within `max_depth`). Phase 2 starts as soon as phase 1 reaches the start; if it finds no path, phase 1 reads more layers and phase 2 runs again. Why: in a permission graph, the ancestors of one item are few and the descendants of a start are many (an org has thousands of folders), so the start's subtree is never read beyond the paths that lead to the item. The predicates depend on the whole path from the start, so they can only run in the forward phase; phase 1 gives that phase a small graph, and phase 2 makes the answer exactly the walk's.
 - **Breadth-first, one batch per layer.** Each backward layer is one batch link read and one batch type read. Why: the round trips are the proof depth, not the number of nodes.
-- **The parent's type decides if a link counts, and the child's type must fit the rule.** The follow map is keyed by the upper entity's type, and each rule names a child type (or the wildcard). So each candidate parent's `type` is read before the step is accepted. Why: the same link type (`child`) can mean "grants access" from a folder and nothing from a note.
-- **Same reads as everything else.** One view per call, the shared batch reads and the roll-up. Why: branches, frozen views, history, archive and undo are then right with no extra code. A link removed today does not prove access today, but it proves access on a view from before.
+- **The parent's type decides if a link counts.** The follow map is keyed by the upper entity's type, and each rule names a link type and a direction. So each candidate parent's `type` is read before the step is accepted. Why: the same link type (`child`) can mean "grants access" from a folder and nothing from a note.
+- **Same reads as everything else.** One view per call, the shared batch reads and the roll-up. Why: branches, frozen views, history and undo are then right with no extra code. A link removed today does not prove access today, but it proves access on a view from before.
 - **Unknown is not No.** A node budget can stop the search. It then answers `Unknown`, never a false `NoPath`. Why: a permission check must not deny or grant by accident when it ran out of budget.
 - **One search, no strategies.** The old API had Backward, Bidirectional and Walk strategies over a set of roots. Bidirectional and Walk lost when roots had a large fan-out or there were many roots (BENCHMARKS.md, "Prove"), and the backward phase keeps what made Backward fast.
 
@@ -246,7 +250,7 @@ The walk reads `root, a, a1, a2, b, c`, one node at a time.
 
 ## 14a. HTTP API
 
-- An optional HTTP API wraps the store. It is a minimal subset of the store API (15 JSON endpoints), not one per store operation, with no logic of its own. Operations without an endpoint that remain as library helpers (`value`, `links_including_archived`, `exists`, `is_archived`, `pull`, …) are composed from the endpoints that remain (see `API.md`). `archive_entity`, `value_events`, `children` and `parents` were also removed from the library.
+- An optional HTTP API wraps the store. It is a minimal subset of the store API (17 JSON endpoints, including the two history entry points), not one per store operation, with no logic of its own. Operations without an endpoint that remain as library helpers (`value`, `exists`, `pull`, …) are composed from the endpoints that remain (see `API.md`). `value_events`, `children` and `parents` were also removed from the library.
 - Why a separate cargo feature: the library gains no web dependencies when it is not used. The store itself still needs no server.
 - Why thin: the HTTP layer only maps JSON to store calls, so the store stays the one place with the rules.
 - The embedder registers write middleware on the store before it serves it, so the HTTP writes go through the same hook.

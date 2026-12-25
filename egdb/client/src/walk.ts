@@ -1,6 +1,6 @@
 // The walk, computed in the browser from the cache. It reads the tree the same
 // way as the server's `walk`: depth first, children in link order, never
-// through an entity already on the path, never into an untyped entity.
+// through an entity already on the path.
 //
 // Rows are counted from an *anchor*: a path in the tree. Row 0 is the first
 // row at or after the anchor; row -1 is the row just before it. A window asks
@@ -12,7 +12,7 @@
 // shows as loading, the walk carries on past it, and the window says where a
 // preload must start (`missing`). See PARADIGM.md.
 
-import { isTyped, otherEnd, rulesOf, passes, groupKey, TYPE_KEY, type EntityView } from './cache.js'
+import { otherEnd, rulesOf, passes, groupKey, TYPE_KEY, type EntityView } from './cache.js'
 import type { Direction, EntityId, Filter, Follow, Path, Values } from './types.js'
 
 export interface WalkQuery {
@@ -138,27 +138,13 @@ export class TreeStepper {
     const goes = !collapsed && passes(this.query.descend, id, values)
     const all: EntityId[] = []
     const seen = new Set<EntityId>()
-    // Link group by link group, in the order the rules first name each; a
-    // link is followed when a rule of its group accepts the child's type.
-    const groups = new Map<string, { direction: Direction; types: Set<string>; any: boolean }>()
-    for (const [linkType, direction, childType] of rulesOf(this.query.follow, values)) {
-      const key = groupKey(linkType, direction)
-      if (!groups.has(key)) groups.set(key, { direction, types: new Set(), any: false })
-      const group = groups.get(key)!
-      if (childType === null) group.any = true
-      else group.types.add(childType)
-    }
-    for (const [key, { direction, types, any }] of groups) {
-      const links = record.links[key] ?? (record.local ? [] : undefined)
+    // Link group by link group, in the order the rules first name each.
+    for (const [linkType, direction] of rulesOf(this.query.follow, values)) {
+      const links = record.links[groupKey(linkType, direction)] ?? (record.local ? [] : undefined)
       if (!links) return { kids: [], all: undefined, missing: goes, collapsed }
       for (const link of links) {
         const other = otherEnd(link, direction)
         if (seen.has(other) || path.includes(other)) continue
-        // The server hides untyped entities and follows only the rules' child
-        // types; the cache knows an entity's type only when it is loaded, so
-        // an unloaded one is shown (and loads).
-        const values = this.view.get(other)?.values
-        if (values && (!isTyped(values) || !(any || types.has(values[TYPE_KEY] as string)))) continue
         seen.add(other)
         all.push(other)
       }

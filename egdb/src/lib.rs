@@ -12,11 +12,9 @@
 
 mod codec;
 mod error;
-mod find;
-mod log;
+mod events;
 mod middleware;
-mod prove;
-mod read;
+mod query;
 mod schema;
 #[cfg(feature = "server")]
 pub mod server;
@@ -24,36 +22,20 @@ mod store;
 mod types;
 mod undo;
 mod view;
-mod walk;
 mod write;
 
 pub use error::{Error, Result};
-/// Planner switches for benchmarks and tests. Not part of the API.
-#[doc(hidden)]
-pub use find::knobs as find_knobs;
-pub use find::{Filter, Find, FindOptions, FindOrder, FindRow, Predicate};
-pub use log::{Change, LinkChange, Log, LogFilter, LogKind, ValueChange};
+pub use events::{Cursor, EventOrder, LinkChange, LinkFilter, Page, Range, Scope, ValueChange, ValueFilter};
 pub use middleware::{WriteContext, WriteMiddleware};
-pub use prove::{Proof, Prove, ProveOptions, ProveOutcome, ProveStats};
-pub use read::LinkGroups;
+pub use query::{FindPage, FindQuery, LinksByType, Rules, WalkQuery, WalkResult, WILDCARD};
 pub use schema::SCHEMA_VERSION;
 pub use store::Store;
 pub use types::*;
-pub use walk::{
-    Follow, FollowRule, ReadAhead, Walk, WalkCache, WalkDirection, WalkNode, WalkOptions,
-    WILDCARD,
-};
 
-#[cfg(test)]
-mod find_tests;
-#[cfg(test)]
-mod history_tests;
 #[cfg(test)]
 mod middleware_tests;
 #[cfg(test)]
 mod model_tests;
-#[cfg(test)]
-mod prove_tests;
 #[cfg(test)]
 mod robust_tests;
 #[cfg(test)]

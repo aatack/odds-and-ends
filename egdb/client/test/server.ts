@@ -74,3 +74,16 @@ export function treeOps(depth: number, fanout: number): Op[] {
   grow('root', 0)
   return ops
 }
+
+/** The paths of `treeOps(depth, fanout)` in walk order (depth first, children by their sort), as `a/b/c`. */
+export function treeOrder(depth: number, fanout: number): string[] {
+  const out: string[] = []
+  const visit = (path: string[], level: number) => {
+    out.push(path.join('/'))
+    const id = path[path.length - 1]!
+    if (level === depth || (level > 0 && Number(id.split('.').pop()) % 3 === 2)) return
+    for (let i = 0; i < fanout; i++) visit([...path, `${id}.${i}`], level + 1)
+  }
+  visit(['root'], 0)
+  return out
+}
