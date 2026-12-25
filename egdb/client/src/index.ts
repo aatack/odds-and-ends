@@ -1,5 +1,5 @@
 export * from './types.js'
-export { EgdbClient, EgdbError, type ClientOptions } from './client.js'
+export { EgdbClient, EgdbError, type ClientOptions, type ScopeArg } from './client.js'
 export { matches, decide, sameValue, compareText, f, type LinkTest } from './filter.js'
 export { op, between } from './ops.js'
 export {
@@ -28,4 +28,4 @@ export {
   type WalkWindow,
   type WindowRequest,
 } from './walk.js'
-export { Egdb, queryKey, stableJson, type EgdbOptions, type FindQueryOptions, type FindState, type JotaiStore } from './store.js'
+export { Egdb, findQueryOf, queryKey, stableJson, type EgdbOptions, type FindQueryOptions, type FindState, type JotaiStore } from './store.js'

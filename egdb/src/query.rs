@@ -41,7 +41,8 @@ pub struct FindPage {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct WalkQuery {
-    pub start: String,
+    /// The first frontier, in order: unknown entities are left out.
+    pub start: Vec<String>,
     pub links: Rules,
     /// The most entities expanded in one round.
     pub width: usize,
@@ -251,15 +252,21 @@ impl Store {
     /// reached but not expanded.
     pub fn walk(&self, scope: &Scope, query: &WalkQuery) -> Result<WalkResult> {
         let es = self.scope_entries(scope)?;
-        let Some(&start) = self.lookup(&[query.start.as_str()])?.keys().next() else {
-            return Ok(WalkResult::default());
-        };
+        let refs: Vec<&str> = query.start.iter().map(String::as_str).collect();
+        let by_name: HashMap<String, i64> = self.lookup(&refs)?.into_iter().map(|(k, v)| (v, k)).collect();
         let collapse: HashSet<i64> = self.eids_of(&Some(query.collapse.clone()))?.unwrap_or_default().into_iter().collect();
+        let mut reached = Vec::new();
+        let mut seen = HashSet::new();
+        for id in &query.start {
+            if let Some(&eid) = by_name.get(id) {
+                if seen.insert(eid) {
+                    reached.push(eid);
+                }
+            }
+        }
+        let mut frontier: Vec<i64> = reached.iter().copied().filter(|e| !collapse.contains(e)).take(query.width).collect();
         let type_key = [TYPE_KEY.to_owned()];
-        let mut types = self.values_by_eid(&es, &[start], Some(&type_key))?;
-        let mut reached = vec![start];
-        let mut seen: HashSet<i64> = HashSet::from([start]);
-        let mut frontier = if collapse.contains(&start) { vec![] } else { vec![start] };
+        let mut types = self.values_by_eid(&es, &frontier, Some(&type_key))?;
         let mut links: HashMap<i64, BTreeMap<(String, Direction), Vec<Link>>> = HashMap::new();
         for _ in 0..query.depth {
             let rules: Vec<(i64, Vec<(String, Direction)>)> = frontier

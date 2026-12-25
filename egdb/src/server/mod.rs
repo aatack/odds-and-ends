@@ -441,7 +441,7 @@ fn rules(r: RulesDto) -> Rules {
 struct WalkReq {
     #[serde(flatten)]
     scope: ScopeDto,
-    start: String,
+    start: Vec<String>,
     links: RulesDto,
     width: usize,
     depth: usize,

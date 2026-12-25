@@ -297,7 +297,7 @@ struct Scenario {
 /// One frontier walk from the root. Returns (entities reached, links read).
 fn run(b: &Built, s: &Scenario) -> (usize, usize) {
     let branch = if s.fork { b.fork } else { b.main };
-    let q = WalkQuery { start: id(0), links: rules(s.cross), width: s.width, depth: s.depth, collapse: vec![], keys: None };
+    let q = WalkQuery { start: vec![id(0)], links: rules(s.cross), width: s.width, depth: s.depth, collapse: vec![], keys: None };
     let w = b.store.walk(&Scope::branch(branch), &q).expect("walk");
     let links = w.links.values().flat_map(|g| g.values()).map(Vec::len).sum();
     (w.values.len(), links)

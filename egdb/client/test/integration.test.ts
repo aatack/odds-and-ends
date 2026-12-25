@@ -4,7 +4,7 @@ import { op } from '../src/ops.js'
 import { Egdb } from '../src/store.js'
 import type { WalkQuery } from '../src/walk.js'
 import { computeWindow } from '../src/walk.js'
-import { haveServer, startServer, treeOps, type Running } from './server.js'
+import { haveServer, startServer, treeOps, treeOrder, type Running } from './server.js'
 
 const query: WalkQuery = { follow: { list: [['child', 'outbound']] } }
 
@@ -30,11 +30,16 @@ describe.skipIf(!haveServer)('against egdb-server', () => {
     throw new Error('did not settle')
   }
 
-  it('gives the same rows as the server walk, forward and backward, in few round trips', async () => {
-    const all = await server.client.walk(branch, { start: ['root'], follow: query.follow, options: { steps: 100_000 } })
-    const order = all.paths.map((p) => p.join('/'))
-    expect(order.length).toBeGreaterThan(300)
+  /** The rows of `request` from a cache that holds the whole tree. */
+  async function reference(request: Parameters<typeof computeWindow>[1]) {
+    const whole = new Egdb({ client: server.client, branch, author: 'test' })
+    await whole.loadAll(f.notNull('type'), [['child', 'outbound']])
+    return computeWindow(whole.view(), request).rows
+  }
 
+  it('walks the tree in order, forward and backward, in few round trips', async () => {
+    const order = treeOrder(4, 6)
+    expect(order.length).toBeGreaterThan(300)
     const egdb = new Egdb({ client: server.client, branch, author: 'test' })
     const { window, round } = await settle(egdb, { root: ['root'], query, offset: 0, limit: 150, lookahead: 50 })
     expect(window.rows.map((r) => r.path.join('/'))).toEqual(order.slice(0, 150))
@@ -45,7 +50,7 @@ describe.skipIf(!haveServer)('against egdb-server', () => {
     const fresh = new Egdb({ client: server.client, branch, author: 'test' })
     const deep = await settle(fresh, {
       root: ['root'],
-      anchor: all.paths[at]!,
+      anchor: order[at]!.split('/'),
       query,
       offset: -60,
       limit: 120,
@@ -55,75 +60,47 @@ describe.skipIf(!haveServer)('against egdb-server', () => {
     expect(deep.window.first).toBe(-60)
   })
 
-  it('proves an entity is in the walk exactly when the walk emits it', async () => {
-    const all = await server.client.walk(branch, { start: ['root'], follow: query.follow, options: { steps: 100_000 } })
-    const target = all.paths[all.paths.length - 1]!
-    const item = target[target.length - 1]!
-    const proved = await server.client.prove(branch, { start: ['root'], follow: query.follow, item })
-    expect(proved.outcome).toMatchObject({ proved: { path: target } })
-    expect((proved.outcome as { proved: { links: unknown[] } }).proved.links).toHaveLength(target.length - 1)
-    const filtered = await server.client.prove(branch, {
-      start: ['root'],
-      follow: query.follow,
-      item,
-      include: f.eq('type', 'nothing'),
-    })
-    expect(filtered.outcome).toBe('no_path')
+  it('a server walk gives a frontier of values and links', async () => {
+    const walk = await server.client.walk(branch, { start: ['root'], links: query.follow, width: 3, depth: 2, keys: ['type'] })
+    expect(walk.values.root).toEqual({ type: 'list' })
+    expect(walk.links.root![0]!.links.map((l) => l.destination)).toEqual(['root.0', 'root.1', 'root.2', 'root.3', 'root.4', 'root.5'])
+    // Three reached a round go on: root, then root.0, root.1 and root.2 (a task, which follows nothing).
+    expect(Object.keys(walk.links).sort()).toEqual(['root', 'root.0', 'root.1'])
   })
 
-  it('matches the server with collapsed rows and filters', async () => {
+  it('proves a path, and none past max_depth or along links not followed', async () => {
+    const order = treeOrder(4, 6)
+    const target = order.filter((p) => p.split('/').length === 5).at(-1)!.split('/')
+    const proved = await server.client.prove(branch, { start: 'root', target: target.at(-1)!, links: query.follow, max_depth: 10 })
+    expect(proved).toEqual(target)
+    expect(await server.client.prove(branch, { start: 'root', target: target.at(-1)!, links: query.follow, max_depth: 3 })).toBeNull()
+    const elsewhere = { list: [['other', 'outbound']] } as const
+    expect(await server.client.prove(branch, { start: 'root', target: target.at(-1)!, links: elsewhere, max_depth: 10 })).toBeNull()
+  })
+
+  it('matches a whole cache with collapsed rows and filters', async () => {
     const collapsed = [['root', 'root.0'], ['root', 'root.1', 'root.1.0']]
     const descend = f.ne('text', 'item root.3')
     const include = f.eq('type', 'task')
-    const all = await server.client.walk(branch, {
-      start: ['root'],
-      follow: query.follow,
-      descend,
-      include,
-      collapsed,
-      options: { steps: 100_000 },
-    })
+    const request = { root: ['root'], query: { ...query, descend, include, collapsed }, offset: 0, limit: 100_000, lookahead: 0 }
+    const expected = await reference(request)
+    expect(expected.length).toBeGreaterThan(10)
     const egdb = new Egdb({ client: server.client, branch, author: 'test' })
-    const { window } = await settle(egdb, {
-      root: ['root'],
-      query: { ...query, descend, include, collapsed },
-      offset: 0,
-      limit: 100_000,
-      lookahead: 0,
-    })
-    expect(window.rows.map((r) => r.path.join('/'))).toEqual(all.paths.map((p) => p.join('/')))
+    const { window } = await settle(egdb, request)
+    expect(window.rows.map((r) => r.path.join('/'))).toEqual(expected.map((r) => r.path.join('/')))
   })
 
-  it('matches the server with a wildcard follow key and include_ancestors', async () => {
+  it('matches a whole cache with a wildcard follow key and include_ancestors', async () => {
     const follow = { '*': [['child', 'outbound']] } as const
     const include = f.in('text', ['item root.1.0.1', 'item root.3.0', 'item root.3.4.1'])
-    const all = await server.client.walk(branch, {
-      start: ['root'],
-      follow,
-      include,
-      options: { steps: 100_000, include_ancestors: true },
-    })
-    expect(all.paths.length).toBeGreaterThan(3)
-    expect(all.matched.filter(Boolean)).toHaveLength(3)
-    // Paging gives the same rows.
-    const paged: string[] = []
-    let start: string[] | null = ['root']
-    while (start) {
-      const page = await server.client.walk(branch, { start, follow, include, options: { steps: 7, include_ancestors: true } })
-      paged.push(...page.paths.map((p) => p.join('/')))
-      start = page.next
-    }
-    expect(paged).toEqual(all.paths.map((p) => p.join('/')))
+    const request = { root: ['root'], query: { follow, include, includeAncestors: true }, offset: 0, limit: 100_000, lookahead: 0 }
+    const expected = await reference(request)
+    expect(expected.length).toBeGreaterThan(3)
+    expect(expected.filter((r) => r.matched)).toHaveLength(3)
     const egdb = new Egdb({ client: server.client, branch, author: 'test' })
-    const { window } = await settle(egdb, {
-      root: ['root'],
-      query: { follow, include, includeAncestors: true },
-      offset: 0,
-      limit: 100_000,
-      lookahead: 0,
-    })
-    expect(window.rows.map((r) => r.path.join('/'))).toEqual(all.paths.map((p) => p.join('/')))
-    expect(window.rows.map((r) => r.matched)).toEqual(all.matched)
+    const { window } = await settle(egdb, request)
+    expect(window.rows.map((r) => r.path.join('/'))).toEqual(expected.map((r) => r.path.join('/')))
+    expect(window.rows.map((r) => r.matched)).toEqual(expected.map((r) => r.matched))
   })
 
   it('shows a write at once, keeps it when the server confirms, and drops a refused one', async () => {
@@ -156,34 +133,32 @@ describe.skipIf(!haveServer)('against egdb-server', () => {
     expect(egdb.view().get(state.ids[0]!)?.values?.type).toBe('list')
   })
 
-  it('reads the log, values and links together, and filters it', async () => {
+  it('reads value and link events, newest first, by author', async () => {
     await server.client.write({ branch, author: 'logger', ops: [op.set('logged', 'text', 'one'), op.link('logged', 'other', 'ref')] })
     await server.client.write({ branch, author: 'logger', ops: [op.set('logged', 'text', null), op.unlink('logged', 'other', 'ref')] })
-    const log = await server.client.log(branch, { authors: ['logger'] })
-    expect(log.events).toHaveLength(4)
-    expect(log.events[0]!.event.seq).toBeGreaterThanOrEqual(log.events[3]!.event.seq)
-    const removed = await server.client.log(branch, { authors: ['logger'], removed: true })
-    expect(removed.events).toHaveLength(2)
-    const links = await server.client.log(branch, { authors: ['logger'], kind: 'links' })
-    expect(links.events.every((e) => e.kind === 'link')).toBe(true)
-    const after = await server.client.log(branch, { after: log.head })
-    expect(after.events).toEqual([])
-    expect(after.head).toBe(log.head)
+    const values = await server.client.valueEvents(branch, { authors: ['logger'], order: 'seq_desc', limit: 10 })
+    expect(values.events.map((e) => e.value)).toEqual([null, 'one'])
+    expect(values.events.every((e) => e.kind === 'value')).toBe(true)
+    const links = await server.client.linkEvents(branch, { authors: ['logger'], order: 'seq_desc', limit: 10 })
+    expect(links.events.map((e) => e.sort === null)).toEqual([true, false])
+    const latest = await server.client.valueEvents(branch, { authors: ['logger'], latest: true, limit: 10 })
+    expect(latest.events.map((e) => e.value)).toEqual([null])
   })
 
-  it('pages value and link history, the two entry points', async () => {
-    await server.client.write({ branch, author: 'historian', ops: [op.set('hist', 'n', 1), op.link('hist', 'hist2', 'ref')] })
+  it('pages value and link events through ranges, and reads a branch as it was', async () => {
+    const first = await server.client.write({ branch, author: 'historian', ops: [op.set('hist', 'n', 1), op.link('hist', 'hist2', 'ref')] })
+    await new Promise((r) => setTimeout(r, 5))
     await server.client.write({ branch, author: 'historian', ops: [op.set('hist', 'n', 2)] })
-    const entries = [{ branch, range: { start: 1, end: null } }]
-    const first = await server.client.valueHistory({ entries, entities: ['hist'], limit: 1 })
-    expect(first.events.map((e) => e.value)).toEqual([1])
-    const rest = await server.client.valueHistory({ entries, entities: ['hist'], limit: 5, after: first.next })
+    const scope = { ranges: [{ branch, min: first.first_seq }] }
+    const one = await server.client.valueEvents(scope, { entities: ['hist'], limit: 1 })
+    expect(one.events.map((e) => e.value)).toEqual([1])
+    const rest = await server.client.valueEvents(scope, { entities: ['hist'], limit: 5, after: one.next })
     expect(rest.events.map((e) => e.value)).toEqual([2])
     expect(rest.next).toBeNull()
-    const latest = await server.client.valueHistory({ entries, entities: ['hist'], latest: true, limit: 5 })
-    expect(latest.events.map((e) => e.value)).toEqual([2])
-    const links = await server.client.linkHistory({ entries, sources: ['hist'], limit: 5 })
+    const links = await server.client.linkEvents(scope, { sources: ['hist'], limit: 5 })
     expect(links.events.map((e) => [e.destination, e.link_type])).toEqual([['hist2', 'ref']])
+    expect(await server.client.values({ branch, at: first.timestamp }, ['hist'])).toEqual({ hist: { n: 1 } })
+    expect(await server.client.values(branch, ['hist'])).toEqual({ hist: { n: 2 } })
   })
 
   it('follows the feed: writes from elsewhere land on what is loaded, with no reads', async () => {

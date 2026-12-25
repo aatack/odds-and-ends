@@ -229,7 +229,8 @@ options). Response: `{ids, next}`; pass `next` back as `after`.
 
 ### POST /walk
 
-Request: a scope, `start` (an entity), `links` (entity type to `[link_type,
+Request: a scope, `start` (the first frontier: a list of entities, in order;
+unknown ones are left out), `links` (entity type to `[link_type,
 direction]` pairs; `"*"` applies to every entity, typed or not), `width`,
 `depth`, `collapse` (entities reached but not expanded), `keys` (the values
 returned; all when left out). Each round expands the frontier: the links its

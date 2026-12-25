@@ -801,12 +801,14 @@ fn other_end(l: &Link, d: Direction) -> String {
 
 /// The model's frontier walk.
 fn model_walk(m: &Model, w: &Winners, q: &WalkQuery) -> WalkResult {
-    if !m.interned.contains(&q.start) {
-        return WalkResult::default();
+    let mut reached = Vec::new();
+    let mut seen = HashSet::new();
+    for id in &q.start {
+        if m.interned.contains(id) && seen.insert(id.clone()) {
+            reached.push(id.clone());
+        }
     }
-    let mut reached = vec![q.start.clone()];
-    let mut seen: HashSet<String> = HashSet::from([q.start.clone()]);
-    let mut frontier = if q.collapse.contains(&q.start) { vec![] } else { vec![q.start.clone()] };
+    let mut frontier: Vec<String> = reached.iter().filter(|e| !q.collapse.contains(e)).take(q.width).cloned().collect();
     let mut links: HashMap<String, BTreeMap<(String, Direction), Vec<Link>>> = HashMap::new();
     for _ in 0..q.depth {
         let mut next = Vec::new();
@@ -892,7 +894,7 @@ fn compare_walks(rig: &Rig, r: &mut Rng, ctx: &str) {
     for (b, id) in rig.ids.iter().enumerate() {
         let w = rig.m.view(b);
         let q = WalkQuery {
-            start: prove_id(r),
+            start: (0..1 + r.below(3)).map(|_| prove_id(r)).collect(),
             links: rules(),
             width: 1 + r.below(4),
             depth: r.below(5),

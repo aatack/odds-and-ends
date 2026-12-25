@@ -242,7 +242,7 @@ async fn find_walk_and_prove() {
     assert_eq!(all["ids"], json!(["r", "x", "y", "z"]));
 
     let rules = json!({ "folder": [["child", "outbound"]], "task": [["child", "outbound"]] });
-    let walk = post_ok(&s.base, "/walk", json!({ "branch": b, "start": "r", "links": rules, "width": 10, "depth": 2 })).await;
+    let walk = post_ok(&s.base, "/walk", json!({ "branch": b, "start": ["r"], "links": rules, "width": 10, "depth": 2 })).await;
     let mut reached: Vec<&str> = walk["values"].as_object().unwrap().keys().map(String::as_str).collect();
     reached.sort();
     assert_eq!(reached, ["r", "x", "y"]);

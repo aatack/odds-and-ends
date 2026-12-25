@@ -8,7 +8,7 @@ import type { EntityRecord, EntityView } from '../cache.js'
 import { localize, rowsOf, type FindRowView } from '../find.js'
 import { op } from '../ops.js'
 import { stableJson, queryKey, type Egdb, type FindQueryOptions } from '../store.js'
-import type { Change, EntityId, Filter, Follow, LinkPair, LogFilter, Op, Path, Sort, Value, WriteResult } from '../types.js'
+import type { Change, EntityId, Filter, Follow, LinkEventsQuery, LinkPair, Op, Path, Sort, Value, ValueEventsQuery, WriteResult } from '../types.js'
 import { computeWindow, countBefore, pathKey, type TreeRow, type WalkQuery } from '../walk.js'
 
 export type { FindRowView } from '../find.js'
@@ -84,27 +84,41 @@ export function useUndo(): { undo: number; redo: number } {
   return useAtomValue(egdb.undoAtom, { store: egdb.store })
 }
 
-/** One `useLog` read: its events, and whether a read is under way. */
-export interface UseLogResult {
+/** One `useEvents` read: its events, and whether a read is under way. */
+export interface UseEventsResult {
   events: Change[]
   loading: boolean
   error?: unknown
 }
 
+/** What `useEvents` reads: value events, link events, or both (each a page, the newest first). */
+export interface UseEventsQuery {
+  values?: Omit<ValueEventsQuery, 'order' | 'after'>
+  links?: Omit<LinkEventsQuery, 'order' | 'after'>
+}
+
 /**
- * The log (`/log`): every event the branch sees that `filter` keeps, the newest first. Read again when the filter
+ * The newest events on the branch that the query keeps, merged newest first. Read again when the query
  * changes, and, while `Egdb.follow` runs, each time the feed moves on.
  */
-export function useLog(filter: LogFilter = {}): UseLogResult {
+export function useEvents(query: UseEventsQuery): UseEventsResult {
   const egdb = useEgdb()
   const head = useAtomValue(egdb.headAtom, { store: egdb.store })
-  const key = stableJson(filter)
-  const [state, setState] = useState<UseLogResult>({ events: [], loading: true })
+  const key = stableJson(query)
+  const [state, setState] = useState<UseEventsResult>({ events: [], loading: true })
   useEffect(() => {
     let live = true
+    const q = JSON.parse(key) as UseEventsQuery
     setState((s) => ({ ...s, loading: true }))
-    egdb.client.log(egdb.branch, JSON.parse(key) as LogFilter).then(
-      (log) => live && setState({ events: log.events, loading: false }),
+    Promise.all([
+      q.values ? egdb.client.valueEvents(egdb.branch, { ...q.values, order: 'seq_desc' }) : undefined,
+      q.links ? egdb.client.linkEvents(egdb.branch, { ...q.links, order: 'seq_desc' }) : undefined,
+    ]).then(
+      ([values, links]) => {
+        const events: Change[] = [...(values?.events ?? []), ...(links?.events ?? [])]
+        events.sort((a, b) => b.event.seq - a.event.seq)
+        if (live) setState({ events, loading: false })
+      },
       (error: unknown) => live && setState((s) => ({ ...s, loading: false, error })),
     )
     return () => {
@@ -391,24 +405,23 @@ export function useFind(params: UseFindParams): UseFindResult {
   const egdb = useEgdb()
   const view = useEntityView()
   const finds = useAtomValue(egdb.findsAtom, { store: egdb.store })
-  const { filter, order, scan_limit, pageSize, fromCache = true } = params
+  const { filter, pageSize, fromCache = true } = params
   const offset = params.offset ?? 0
   const limit = params.limit ?? 100
-  const key = stableJson([filter, order ?? null, scan_limit ?? null])
+  const key = stableJson(filter)
   const state = finds.get(key)
   const want = offset + limit
   useEffect(() => {
-    void egdb.findMore(key, filter, { order, scan_limit, pageSize }, want)
+    void egdb.findMore(key, filter, { pageSize }, want)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [egdb, key, want, state?.ids.length, state?.loading])
   const ids = useMemo(() => {
-    const loaded = fromCache ? egdb.findLoaded(filter, { order }) : []
+    const loaded = fromCache ? egdb.findLoaded(filter) : []
     if (!state) return loaded
     return localize(view, {
       ids: state.ids,
       done: state.done,
       filter,
-      order,
       written: egdb.writtenSince(state.since),
       loaded,
     })

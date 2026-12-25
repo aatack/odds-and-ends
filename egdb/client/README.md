@@ -74,10 +74,10 @@ egdb.findLoaded(f.eq('type', 'bot'))                 // find, over the cache onl
 | Hook | Arguments | Returns |
 | --- | --- | --- |
 | `useWalk` | `{ root: Path; follow: Follow; include?: Filter; includeAncestors?: boolean; descend?: Filter; collapsed?: Path[]; limit?: number }`, plus for a virtualized table `{ range?: { start; end }; overscan?; chunk?; buffer?; reanchorAfter?; maxShift?; initialAnchor?: { path; index }; onShift?(shift); lookahead? }` | `{ rows: TreeRow[]; first; rowAt(index): TreeRow \| undefined; count; atEnd; loading; anchor; anchorIndex; reanchor(path, index) }` |
-| `useFind` | `{ filter: Filter; order?: FindOrder; offset?; limit?; pageSize? }` | `{ rows: FindRowView[]; total; done; loading; error?; refresh() }` |
+| `useFind` | `{ filter: Filter; offset?; limit?; pageSize? }`: in the order entities were first written | `{ rows: FindRowView[]; total; done; loading; error?; refresh() }` |
 | `useWrite` | none | `{ write(ops), set(entity, key, value), link(source, destination, type, sort?), unlink(...), undo(), redo() }`, each a `Promise` |
 | `useUndo` | none | `{ undo: number; redo: number }`: how many of this client's batches can be undone and redone |
-| `useLog` | `LogFilter`: `{ entities?; authors?; keys?; since?; until?; limit?; kind?: 'values' \| 'links'; removed? }` | `{ events: Change[]; loading; error? }`: the log, newest first, read again as the feed moves |
+| `useEvents` | `{ values?: ValueEventsQuery; links?: LinkEventsQuery }` (each with `limit`; `entities`, `keys`, `authors`, `latest`…) | `{ events: Change[]; loading; error? }`: newest first, read again as the feed moves |
 | `useEntity` | `(id, groups?: LinkPair[])` | `EntityRecord & { status }` |
 | `useEntityView` | none | `EntityView`: `get(id)` of any cached entity |
 | `useEgdb` | none | the `Egdb` of the nearest `EgdbProvider` |
@@ -114,7 +114,7 @@ interface FindRowView {
 
 ## Without React
 
-`Egdb` is plain TypeScript over a Jotai store (`egdb.store`): read `egdb.viewAtom`, subscribe with `egdb.store.sub`, and call `computeWindow(egdb.view(), request)` and `egdb.preloadWalk(...)` yourself. `EgdbClient` alone is a stateless client for the HTTP API (`log(branch, filter)` reads the log, and with `after` and `wait` is the change feed).
+`Egdb` is plain TypeScript over a Jotai store (`egdb.store`): read `egdb.viewAtom`, subscribe with `egdb.store.sub`, and call `computeWindow(egdb.view(), request)` and `egdb.preloadWalk(...)` yourself. `EgdbClient` alone is a stateless client for the HTTP API: `valueEvents` and `linkEvents` (the two entry points), `values`, `linksByType`, `find`, `walk`, `prove`, and `head(branch, after, wait)` for the change feed. Each read takes a branch id, `{ branch, at }` (as it was at a time) or `{ ranges }`.
 
 ## Develop
 

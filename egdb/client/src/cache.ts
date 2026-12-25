@@ -23,7 +23,7 @@ import type {
   LinkGroup,
   Op,
   Values,
-  WalkCache,
+  WalkResult,
 } from './types.js'
 
 export const TYPE_KEY = 'type'
@@ -335,10 +335,8 @@ export interface Loaded {
   links?: Record<EntityId, readonly LinkGroup[]>
 }
 
-export function loadedFromWalk(cache: WalkCache): Loaded {
-  const values: Record<EntityId, Values> = {}
-  for (const [id, node] of Object.entries(cache.nodes)) values[id] = node.values
-  return { values, links: cache.links }
+export function loadedFromWalk(walk: WalkResult): Loaded {
+  return { values: walk.values, links: walk.links }
 }
 
 /**

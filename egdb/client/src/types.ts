@@ -38,25 +38,13 @@ export interface EventRef {
   author: string
 }
 
-/** What a log read keeps: each filter left out keeps everything. `keys` are value keys and link types. */
-export interface LogFilter {
-  entities?: EntityId[]
-  authors?: string[]
-  keys?: string[]
-  /** At or after, in ms. */
-  since?: number
-  /** Before, in ms. */
-  until?: number
-  /** At most this many: the newest kept, or with `after` the oldest. */
-  limit?: number
-  /** Only value events, or only link events; both when left out. */
-  kind?: 'values' | 'links'
-  /** Only clears and link removals. */
-  removed?: boolean
-  /** Only the branch's own events after this seq, oldest first: the change feed. */
-  after?: number
-  /** With `after`, and nothing after it: hold the request this many ms (at most 60000) for a write. */
-  wait?: number
+/** What a read covers: a branch now, a branch at a time (Unix ms), or explicit ranges (later wins). */
+export type Scope = { branch: BranchId; at?: number } | { ranges: Range[] }
+
+export interface Range {
+  branch: BranchId
+  min?: number
+  max?: number
 }
 
 /** One value event; `value` null is a clear. */
@@ -80,50 +68,38 @@ export interface LinkChange {
 
 export type Change = ValueChange | LinkChange
 
-/**
- * A log read. `head` is the seq to pass as `after` next time (the last event's when `limit` cut it short, else the
- * branch's head); `reset` says the cursor was past the head (from another store): read what is held again.
- */
-export interface Log {
-  events: Change[]
-  head: number
-  reset: boolean
-}
+/** `seq`: by range, then seq; `seq_desc`: the reverse; `entity`: by entity (links: the source), whole entities a page. */
+export type EventOrder = 'seq' | 'seq_desc' | 'entity'
 
-/** Where a page of history starts: after `seq` of the entry at `entry`. */
-export interface HistoryCursor {
-  entry: number
-  seq: number
-}
+/** Where a page of events ends: pass it back as `after`. */
+export type EventCursor = { range: number; seq: number } | { entity: EntityId }
 
-/** Shared by both history reads: the entries (branches and ranges, read in order) and the page. */
-export interface HistoryPage {
-  entries: ParentRef[]
+interface EventQuery {
   /** At least 1. */
   limit: number
-  after?: HistoryCursor | null
-  /** Only the newest event per (entity, key), or per link, in each entry's range. */
+  order?: EventOrder
+  after?: EventCursor | null
+  /** Only the newest event per target in each range. */
   latest?: boolean
   authors?: string[]
 }
 
-export interface ValueHistoryQuery extends HistoryPage {
+export interface ValueEventsQuery extends EventQuery {
   entities?: EntityId[]
   keys?: string[]
   /** Exact matches. */
   values?: Value[]
 }
 
-export interface LinkHistoryQuery extends HistoryPage {
+export interface LinkEventsQuery extends EventQuery {
   sources?: EntityId[]
   destinations?: EntityId[]
   link_types?: string[]
 }
 
-/** A page of history, in entry order then by seq; `next` is null when nothing is left. */
-export interface History<T> {
+export interface EventPage<T> {
   events: T[]
-  next: HistoryCursor | null
+  next: EventCursor | null
 }
 
 export interface Link {
@@ -194,111 +170,50 @@ export type Filter =
    */
   | { has_link: { link_type: string; direction: Direction } }
 
-export type FindOrder = 'entity_id' | 'insertion' | { value_asc: string } | { value_desc: string }
-
-export interface FindOptions {
-  limit?: number
-  cursor?: string | null
-  order?: FindOrder
-  values?: boolean
-  scan_limit?: number
-}
-
-export interface FindRow {
-  id: EntityId
-  values: Values
+/**
+ * What the server's `find` looks for: entities with an event setting one of the keys to one of its options (any value
+ * for empty options). With `confirm`, only current matches of every key.
+ */
+export interface FindQuery {
+  values: Record<string, Value[]>
+  authors?: string[]
+  confirm?: boolean
 }
 
 export interface FindPage {
-  rows: FindRow[]
-  next: string | null
-  scanned: number
+  ids: EntityId[]
+  next: EntityId | null
 }
 
 // --- walk -------------------------------------------------------------------
 
-export type WalkDirection = 'forward' | 'backward'
-
-export interface WalkOptions {
-  steps?: number
-  read_ahead?: { depth?: number; width?: number }
-  visited?: EntityId[]
-  direction?: WalkDirection
-  /**
-   * Also emit a node that `include` refuses when a node below it on the walk
-   * passes `include`, so each match comes with the path to it. `matched`
-   * tells the two apart.
-   */
-  include_ancestors?: boolean
-}
-
 export interface WalkRequest {
-  start: Path
-  follow: Follow
-  /** The walk goes below a node only when this matches it. */
-  descend?: Filter
-  /** A node is a row only when this matches it. */
-  include?: Filter
-  /** Paths that the walk does not go below. */
-  collapsed?: readonly Path[]
-  options?: WalkOptions
+  /** The first frontier, in order (cut to `width`). */
+  start: EntityId[]
+  links: Follow
+  /** The most entities expanded a round. */
+  width: number
+  /** The most rounds. */
+  depth: number
+  /** Reached but not expanded. */
+  collapse?: EntityId[]
+  /** The values returned; every key when left out. */
+  keys?: string[]
 }
 
-export interface WalkNode {
-  id: EntityId
-  values: Values
-}
-
-/** The values and followed links of the entities on a walk's paths. */
-export interface WalkCache {
-  nodes: Record<EntityId, WalkNode>
+/** The values of every entity a walk reached, and the followed links of each it expanded. */
+export interface WalkResult {
+  values: Record<EntityId, Values>
   links: Record<EntityId, LinkGroup[]>
-}
-
-export interface WalkPage {
-  /** The paths of the nodes that `include` accepted, in visiting order. */
-  paths: EntityId[][]
-  /** Per path: whether `include` accepted it (`false`: an ancestor of a match). */
-  matched: boolean[]
-  cache: WalkCache
-  next: EntityId[] | null
-  steps: number
-  loads: number
-  visited?: EntityId[]
 }
 
 // --- prove ------------------------------------------------------------------
 
-export interface ProveOptions {
-  /** The most links below the start that a proof may have. */
-  max_depth?: number
-  /** The most entities the search may expand; past it the outcome is `unknown`. */
-  max_nodes?: number
-}
-
-/** A walk query (as in `WalkRequest`, without paging options) and the entity it should emit. */
 export interface ProveRequest {
-  start: Path
-  follow: Follow
-  descend?: Filter
-  include?: Filter
-  collapsed?: readonly Path[]
-  /** The entity to prove that the walk emits. */
-  item: EntityId
-  options?: ProveOptions
-}
-
-export type ProveOutcome = { proved: { path: EntityId[]; links: Link[] } } | 'no_path' | 'unknown'
-
-export interface Prove {
-  outcome: ProveOutcome
-  stats: {
-    nodes_visited: number
-    link_reads: number
-    value_reads: number
-    sql_queries: number
-    depth_reached: number
-  }
+  start: EntityId
+  target: EntityId
+  links: Follow
+  max_depth: number
 }
 
 // --- branches ---------------------------------------------------------------

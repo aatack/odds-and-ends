@@ -5,27 +5,26 @@
 import type {
   BranchId,
   BranchInfo,
+  Direction,
   EntityId,
   ErrorKind,
-  Filter,
-  FindOptions,
+  EventPage,
   FindPage,
-  History,
+  FindQuery,
+  Link,
   LinkChange,
-  LinkHistoryQuery,
-  ValueChange,
-  ValueHistoryQuery,
+  LinkEventsQuery,
   LinkGroup,
   LinkPair,
-  Log,
-  LogFilter,
   ParentRef,
-  Prove,
   ProveRequest,
+  Scope,
   UndoOutcome,
+  ValueChange,
+  ValueEventsQuery,
   Values,
-  WalkPage,
   WalkRequest,
+  WalkResult,
   WriteBatch,
   WriteResult,
 } from './types.js'
@@ -104,47 +103,62 @@ export class EgdbClient {
 
   // --- reads ----------------------------------------------------------------
 
-  values(branch: BranchId, entities: readonly EntityId[]): Promise<Record<EntityId, Values>> {
-    return this.call('POST', '/values', { branch, entities })
+  /** Value events, the first of the two reads everything is built on: a page at a time. */
+  async valueEvents(scope: ScopeArg, query: ValueEventsQuery): Promise<EventPage<ValueChange>> {
+    const page = await this.call<EventPage<Omit<ValueChange, 'kind'>>>('POST', '/value_events', { ...scopeOf(scope), ...query })
+    return { ...page, events: page.events.map((e) => ({ kind: 'value', ...e })) }
   }
 
-  /**
-   * The log: every event the branch sees that the filter keeps, values and links together, the newest first. With
-   * `after`, the branch's own events after that seq, oldest first: the change feed (with `wait`, held open).
-   */
-  log(branch: BranchId, filter: LogFilter = {}): Promise<Log> {
-    return this.call('POST', '/log', { branch, ...filter })
+  /** Link events, the second: a page at a time. */
+  async linkEvents(scope: ScopeArg, query: LinkEventsQuery): Promise<EventPage<LinkChange>> {
+    const page = await this.call<EventPage<Omit<LinkChange, 'kind'>>>('POST', '/link_events', { ...scopeOf(scope), ...query })
+    return { ...page, events: page.events.map((e) => ({ kind: 'link', ...e })) }
   }
 
-  /** Value history, the first of the two entry points: the value events of each entry, a page at a time. */
-  valueHistory(query: ValueHistoryQuery): Promise<History<ValueChange>> {
-    return this.call('POST', '/value_history', query)
+  values(scope: ScopeArg, entities: readonly EntityId[], keys?: readonly string[]): Promise<Record<EntityId, Values>> {
+    return this.call('POST', '/values', { ...scopeOf(scope), entities, ...(keys && { keys }) })
   }
 
-  /** Link history, the second entry point: the link events of each entry, a page at a time. */
-  linkHistory(query: LinkHistoryQuery): Promise<History<LinkChange>> {
-    return this.call('POST', '/link_history', query)
-  }
-
-  links(
-    branch: BranchId,
+  /** Live links of each entity in one direction, by link type. */
+  linksByType(
+    scope: ScopeArg,
     entities: readonly EntityId[],
-    groups: readonly LinkPair[],
-  ): Promise<Record<EntityId, LinkGroup[]>> {
-    return this.call('POST', '/links', { branch, entities, groups })
+    direction: Direction,
+    linkTypes?: readonly string[],
+  ): Promise<Record<EntityId, Record<string, Link[]>>> {
+    return this.call('POST', '/links', { ...scopeOf(scope), entities, direction, ...(linkTypes && { link_types: linkTypes }) })
   }
 
-  find(branch: BranchId, filter: Filter, options?: FindOptions): Promise<FindPage> {
-    return this.call('POST', '/find', { branch, filter, options })
+  /** Live links of each entity, in the asked-for groups: one read per direction. */
+  async links(scope: ScopeArg, entities: readonly EntityId[], groups: readonly LinkPair[]): Promise<Record<EntityId, LinkGroup[]>> {
+    const out: Record<EntityId, LinkGroup[]> = Object.fromEntries(entities.map((e) => [e, []]))
+    for (const direction of ['outbound', 'inbound'] as const) {
+      const types = [...new Set(groups.filter((g) => g[1] === direction).map((g) => g[0]))]
+      if (types.length === 0) continue
+      const got = await this.linksByType(scope, entities, direction, types)
+      for (const e of entities) {
+        for (const t of types) out[e]!.push({ link_type: t, direction, links: got[e]?.[t] ?? [] })
+      }
+    }
+    return out
   }
 
-  walk(branch: BranchId, request: WalkRequest): Promise<WalkPage> {
-    return this.call('POST', '/walk', { branch, ...request })
+  find(scope: ScopeArg, query: FindQuery, after: EntityId | null | undefined, limit: number): Promise<FindPage> {
+    return this.call('POST', '/find', { ...scopeOf(scope), ...query, ...(after && { after }), limit })
   }
 
-  /** Whether the walk `request` describes would emit `request.item`, with the path. */
-  prove(branch: BranchId, request: ProveRequest): Promise<Prove> {
-    return this.call('POST', '/prove', { branch, ...request })
+  walk(scope: ScopeArg, request: WalkRequest): Promise<WalkResult> {
+    return this.call('POST', '/walk', { ...scopeOf(scope), ...request })
+  }
+
+  /** A shortest path from `start` to `target` along the rules, or null. */
+  async prove(scope: ScopeArg, request: ProveRequest): Promise<EntityId[] | null> {
+    return (await this.call<{ path: EntityId[] | null }>('POST', '/prove', { ...scopeOf(scope), ...request })).path
+  }
+
+  /** The branch's last seq. With `after` and `wait` (ms), held until it moves from `after`. */
+  async head(branch: BranchId, after?: number, wait?: number): Promise<number> {
+    return (await this.call<{ head: number }>('POST', '/head', { branch, ...(after !== undefined && { after }), ...(wait !== undefined && { wait }) })).head
   }
 
   // --- branches -------------------------------------------------------------
@@ -177,4 +191,11 @@ export class EgdbClient {
   async archiveBranch(branch: BranchId, archived: boolean): Promise<void> {
     await this.call('POST', '/archive_branch', { branch, archived })
   }
+}
+
+/** A branch (now), or a scope. */
+export type ScopeArg = BranchId | Scope
+
+function scopeOf(scope: ScopeArg): Scope {
+  return typeof scope === 'string' ? { branch: scope } : scope
 }

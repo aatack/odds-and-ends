@@ -679,14 +679,15 @@ fn check_limit(limit: usize) -> Result<()> {
     Ok(())
 }
 
-/// Merges parts read in entity order, each cut at `n` rows, into one page of
-/// whole entities. A part that was cut may hold more of the entity it ended
-/// on, so the page stops before the first such entity; when that leaves
-/// nothing, the parts are read again with twice the rows.
+/// Merges parts read in entity order into one page of whole entities. Each
+/// part is read with one row more than `n`: when that row is there, the part
+/// was cut, and only the entities before that row's are known to be whole, so
+/// the page stops before the first such entity; when that leaves nothing, the
+/// parts are read again with twice the rows.
 fn entity_page<T: Event>(mut n: usize, read: impl Fn(usize) -> Result<Vec<Vec<T>>>) -> Result<(Vec<T>, Option<After>)> {
     loop {
-        let parts = read(n)?;
-        let frontier = parts.iter().filter(|p| p.len() >= n).filter_map(|p| p.last()).map(Event::eid).min();
+        let parts = read(n + 1)?;
+        let frontier = parts.iter().filter_map(|p| p.get(n)).map(Event::eid).min();
         let mut out: Vec<T> = parts.into_iter().flatten().filter(|r| frontier.is_none_or(|f| r.eid() < f)).collect();
         if out.is_empty() && frontier.is_some() {
             n *= 2;

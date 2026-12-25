@@ -48,11 +48,11 @@ When the calculation finds that it needs data that is not in the cache:
 
 1. It marks the row as loading. It does not stop. It continues as if the row has no children. With an `include` filter, a row whose values are not loaded is not shown: the filter cannot test it, and most such rows go again when they load.
 2. It records the path of the first missing row, forward and backward from the anchor (`WalkWindow.missing`).
-3. The hook sends one `walk` request to the server from that path. The request has the same `follow`, `descend` and `collapsed` values as the calculation. It asks for about 200 steps (`preloadSteps`), in the same direction, with no `include`: the server returns the values and links of the entities on the paths it emits, so it emits them all. With an `include` filter it asks for 10 times as many steps, because the browser steps over many nodes for each row that it shows.
-4. The server walk loads the nodes that the browser needs next, and about two layers of links below them, in batches.
-5. The browser puts the server's cache into its cache. Linked entities that the server walk did not reach (past the end of the page, or below a node it did not descend) are not in it, so the browser loads their values in one more request: it needs their types to know which links to follow out of them. The rows are calculated again and the loading rows fill in.
+3. The hook sends one `walk` request to the server. The server walk is breadth first, from a frontier: its first frontier is the missing row's entity, then the siblings after it (before it, backward) of each entity on its path, nearest first, as the cache knows them. It has the same `follow` and `collapsed` values as the calculation, `preloadSteps` (200) entities a level and `preloadDepth` (4) levels. With an `include` filter it is 10 times as wide, because the browser steps over many nodes for each row that it shows. The server does not know `descend` or `include`: it loads a little more than the browser shows.
+4. The server returns the values of each entity it reached and the followed links of each it expanded.
+5. The browser puts these into its cache. Linked entities that the server walk did not reach (past its depth, or cut by its width) are not in it, so the browser loads their values in one more request: it needs their types to know which links to follow out of them. The rows are calculated again and the loading rows fill in.
 
-One request thus fills about the next 200 rows. The calculation also looks 50 rows past each end of the window (`lookahead`), so the preload starts before the user sees a loading row.
+One request thus fills about the next few hundred rows. The calculation also looks 50 rows past each end of the window (`lookahead`), so the preload starts before the user sees a loading row.
 
 The same request is not sent two times. After a write, a preload can be sent again, because the data can be different.
 
@@ -88,20 +88,22 @@ Limit: the old state is what the cache knew. A target that was not loaded shows 
 
 A write to an entity that the cache does not know makes a new local entity. Its link groups are empty, not "not loaded". This is correct for a new entity. For an old entity that the browser did not load, the server's data replaces it when the write is confirmed.
 
-**Loading a whole set.** `loadAll(filter, groups)` loads every entity that the filter matches, with its values and those link groups, page by page (`find`, then `links` in batches). It answers the ids. With the feed (`loadNew`), the cache then holds the set and stays current, so reads from it need no requests.
+**Finding on the server.** The server's `find` only narrows: it lists entities with an event setting one of some keys to one of some values (or any value), in the order the entities were first written. The browser turns a filter into that (`findQueryOf`: `eq` and `in` give their values, other comparisons and `not_null` any value of their key, `and` its narrowest part, `or` the union; anything else every entity), reads the values of each page of ids (and the link groups a `has_link` reads), and checks the filter itself. A page may thus hold fewer matches than asked, and a rare text search reads every entity with the key.
 
-**Who wrote what.** Each cached link keeps its event (`event`: branch, seq, timestamp, author), and each record keeps the event that set each value, where it is known (`set`: per key). A pending write's links and values carry its author and the local time, with `seq` 0; once it lands without a read back (`readBack: false`), the server's seq for each op and the server's time. The feed brings the events of writes from elsewhere. A plain load brings values without their events (links have theirs), so `set` lacks those keys until `loadSetBy({ keys, entities })` reads them from the branch's log. An older event never replaces a newer one, and a clear drops the key's event.
+**Loading a whole set.** `loadAll(filter, groups)` loads every entity that the filter matches, with its values and those link groups, page by page (`find`, then `values` and `links` in batches). It answers the ids, in the order they were first written. With the feed (`loadNew`), the cache then holds the set and stays current, so reads from it need no requests.
 
-**Finding in the cache.** `findLoaded(filter, { order })` answers as `find` would, from what is loaded (pending writes included), with no request; ordered by id, or by a key's value (numbers before text, ties by id). The cache does not know insertion order, so `insertion` orders by id. With `loadAll` and the feed, the cache holds the whole set, and this is the whole answer.
+**Who wrote what.** Each cached link keeps its event (`event`: branch, seq, timestamp, author), and each record keeps the event that set each value, where it is known (`set`: per key). A pending write's links and values carry its author and the local time, with `seq` 0; once it lands without a read back (`readBack: false`), the server's seq for each op and the server's time. The feed brings the events of writes from elsewhere. A plain load brings values without their events (links have theirs), so `set` lacks those keys until `loadSetBy({ keys, entities })` reads them from the branch's value events (the newest per key). An older event never replaces a newer one, and a clear drops the key's event.
+
+**Finding in the cache.** `findLoaded(filter)` answers as a find would, from what is loaded (pending writes included), with no request, ordered by id: the cache does not know the order entities were first written. `useFind` shows a match that the server has not listed (a local write, or one the cache holds past the last page read) at the end. With `loadAll` and the feed, the cache holds the whole set, and this is the whole answer.
 
 **Writes from elsewhere: the feed.** `follow()` keeps the cache up to date with writes that other clients, bots or the server make.
 
-1. It reads the branch's head, then holds `/log` open with `after: head` and `wait`. The server answers when a write lands (or the wait runs out).
+1. It reads the branch's head, then holds `/head` open with `after: head` and `wait`. The server answers when the head moves (or the wait runs out). It then reads the value and link events between the two heads (`value_events` and `link_events` over one range of the branch), merged by seq.
 2. Each event is applied to what is loaded, with no reads: a value to an entity whose values are loaded; a link to each end whose link group is loaded (but not to an entity known to have no type, which the server would not show). Events on what is not loaded are passed over: a later load brings the server's data.
 3. The entities it changes get a new write counter, as a write's do. So a load that started earlier does not replace them, and a find checks them again against its filter.
-4. The answer's `head` is the next cursor, so a filter that matches nothing still moves on. `useLog` reads again each time it moves.
+4. The new head is the next cursor. `useEvents` reads again each time it moves.
 5. `follow({ loadNew: groups })` also loads, whole, each entity that gets a value but has no values loaded (one made elsewhere), with those link groups. A client that holds a whole kind of entity (see `loadAll`) thus keeps holding all of them.
-6. `reset` (a cursor the server does not know, for example a replaced store) reads all cached entities again. A network error retries after 1, 2, 5, then 10 seconds.
+6. A head behind the cursor (an undo removed events) reads all cached entities again. A network error retries after 1, 2, 5, then 10 seconds.
 
 Limits: the feed has the branch's own events, not the ones it sees through its parents. An entity that newly matches a cached find, with values that are not loaded, does not show until the find is read again.
 
