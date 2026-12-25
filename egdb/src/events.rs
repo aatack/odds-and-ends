@@ -219,41 +219,52 @@ fn tables(e: &Entry, q_latest: bool) -> &'static [bool] {
     }
 }
 
-/// The SQL of one part. `col` is the entity column that entity order follows.
-fn part_sql(e: &Entry, p: Part, q_latest: bool, table: &str, select: &str, col: &str, filter: &mut dyn FnMut(&mut Sql) -> String) -> (String, Sql) {
+/// The SQL of one part. `t` is the event table's alias; `col` is the entity
+/// column that entity order follows.
+#[allow(clippy::too_many_arguments)]
+fn part_sql(
+    e: &Entry,
+    p: Part,
+    q_latest: bool,
+    from: &str,
+    t: &str,
+    select: &str,
+    col: &str,
+    filter: &mut dyn FnMut(&mut Sql) -> String,
+) -> (String, Sql) {
     let mut sql = Sql::default();
-    let mut w = format!("bid = {}", sql.bind(SqlValue::Integer(e.bid)));
+    let mut w = format!("{t}.bid = {}", sql.bind(SqlValue::Integer(e.bid)));
     // `+seq` keeps a current-table read on its target index, not `(bid, seq)`.
-    let seq = if p.current { "+seq" } else { "seq" };
+    let seq = if p.current { format!("+{t}.seq") } else { format!("{t}.seq") };
     let lo = sql.bind(SqlValue::Integer(e.lo));
     let hi = sql.bind(SqlValue::Integer(e.hi));
     w += &format!(" AND {seq} BETWEEN {lo} AND {hi}");
     if !p.current && latest(e, q_latest) {
-        w += &format!(" AND superseded_by > {hi}");
+        w += &format!(" AND {t}.superseded_by > {hi}");
     }
-    if let Some(t) = e.until {
-        w += &format!(" AND ts <= {}", sql.bind(SqlValue::Integer(t)));
+    if let Some(until) = e.until {
+        w += &format!(" AND {t}.ts <= {}", sql.bind(SqlValue::Integer(until)));
     }
     w += &filter(&mut sql);
     match p.after {
         After::Start => {}
         After::Seq(_, s) => {
             let op = if p.order == EventOrder::SeqDesc { "<" } else { ">" };
-            w += &format!(" AND seq {op} {}", sql.bind(SqlValue::Integer(s)));
+            w += &format!(" AND {t}.seq {op} {}", sql.bind(SqlValue::Integer(s)));
         }
         After::Entity(eid) => w += &format!(" AND {col} > {}", sql.bind(SqlValue::Integer(eid))),
     }
     let order = match (p.limit, p.order) {
         (None, _) => String::new(),
-        (Some(_), EventOrder::Seq) => " ORDER BY seq".into(),
-        (Some(_), EventOrder::SeqDesc) => " ORDER BY seq DESC".into(),
+        (Some(_), EventOrder::Seq) => format!(" ORDER BY {t}.seq"),
+        (Some(_), EventOrder::SeqDesc) => format!(" ORDER BY {t}.seq DESC"),
         (Some(_), EventOrder::Entity) => format!(" ORDER BY {col}"),
     };
     let limit = p.limit.map_or(String::new(), |n| format!(" LIMIT {n}"));
-    (format!("SELECT {select} FROM {table} WHERE {w}{order}{limit}"), sql)
+    (format!("SELECT {select} FROM {from} WHERE {w}{order}{limit}"), sql)
 }
 
-const VALUE_SELECT: &str = "eid, key, seq, ts, author, vtype, value";
+const VALUE_SELECT: &str = "v.eid, v.key, v.seq, v.ts, v.author, v.vtype, v.value";
 const LINK_SELECT: &str =
     "l.source, l.destination, s.ext_id, d.ext_id, l.link_type, l.seq, l.ts, l.author, l.sort";
 
@@ -262,37 +273,37 @@ const LINK_SELECT: &str =
 pub(crate) fn value_sql(e: &Entry, q: &ValueQuery, value: Option<&SqlValue>, p: Part) -> (String, Sql) {
     let one_key = matches!(q.keys.as_deref(), Some([_]));
     let table = match (p.current, q.entities.is_some(), one_key && value.is_some(), p.order) {
-        (true, true, _, _) => "value_current",
-        (false, true, _, _) => "value_history INDEXED BY value_history_target",
-        (true, false, true, _) => "value_current INDEXED BY value_current_value",
-        (false, false, true, _) => "value_history INDEXED BY value_history_value",
-        (true, false, false, EventOrder::Entity) => "value_current NOT INDEXED",
-        (false, false, false, EventOrder::Entity) => "value_history INDEXED BY value_history_target",
-        (true, false, false, _) if q.keys.is_some() => "value_current INDEXED BY value_current_value",
-        (false, false, false, _) if q.keys.is_some() => "value_history INDEXED BY value_history_value",
-        (true, ..) => "value_current",
-        (false, ..) => "value_history",
+        (true, true, _, _) => "value_current v",
+        (false, true, _, _) => "value_history v INDEXED BY value_history_target",
+        (true, false, true, _) => "value_current v INDEXED BY value_current_value",
+        (false, false, true, _) => "value_history v INDEXED BY value_history_value",
+        (true, false, false, EventOrder::Entity) => "value_current v NOT INDEXED",
+        (false, false, false, EventOrder::Entity) => "value_history v INDEXED BY value_history_target",
+        (true, false, false, _) if q.keys.is_some() => "value_current v INDEXED BY value_current_value",
+        (false, false, false, _) if q.keys.is_some() => "value_history v INDEXED BY value_history_value",
+        (true, ..) => "value_current v",
+        (false, ..) => "value_history v",
     };
-    part_sql(e, p, q.latest, table, VALUE_SELECT, "eid", &mut |sql| {
+    part_sql(e, p, q.latest, table, "v", VALUE_SELECT, "v.eid", &mut |sql| {
         let mut w = String::new();
         if let Some(v) = &q.entities {
-            w += &format!(" AND {}", sql.list("eid", v));
+            w += &format!(" AND {}", sql.list("v.eid", v));
         }
         match q.keys.as_deref() {
-            Some([k]) => w += &format!(" AND key = {}", sql.bind(SqlValue::Text(k.clone()))),
-            Some(v) => w += &format!(" AND {}", sql.list("key", v)),
+            Some([k]) => w += &format!(" AND v.key = {}", sql.bind(SqlValue::Text(k.clone()))),
+            Some(v) => w += &format!(" AND {}", sql.list("v.key", v)),
             None => {}
         }
         match (value, &q.values) {
-            (Some(v), _) => w += &format!(" AND value = {}", sql.bind(v.clone())),
+            (Some(v), _) => w += &format!(" AND v.value = {}", sql.bind(v.clone())),
             (None, Some(vs)) => {
                 let binds: Vec<String> = vs.iter().map(|v| sql.bind(v.clone())).collect();
-                w += &format!(" AND value IN ({})", binds.join(", "));
+                w += &format!(" AND v.value IN ({})", binds.join(", "));
             }
             (None, None) => {}
         }
         if let Some(v) = &q.authors {
-            w += &format!(" AND {}", sql.list("author", v));
+            w += &format!(" AND {}", sql.list("v.author", v));
         }
         w
     })
@@ -310,8 +321,8 @@ pub(crate) fn link_sql(e: &Entry, q: &LinkQuery, p: Part) -> (String, Sql) {
         (true, false, _) => "link_current l",
         (false, false, _) => "link_history l",
     };
-    let table = format!("{table} JOIN entities s ON s.eid = l.source JOIN entities d ON d.eid = l.destination");
-    let (text, sql) = part_sql(e, p, q.latest, &table, LINK_SELECT, "l.source", &mut |sql| {
+    let from = format!("{table} JOIN entities s ON s.eid = l.source JOIN entities d ON d.eid = l.destination");
+    part_sql(e, p, q.latest, &from, "l", LINK_SELECT, "l.source", &mut |sql| {
         let mut w = String::new();
         if let Some(v) = &q.sources {
             w += &format!(" AND {}", sql.list("l.source", v));
@@ -326,15 +337,7 @@ pub(crate) fn link_sql(e: &Entry, q: &LinkQuery, p: Part) -> (String, Sql) {
             w += &format!(" AND {}", sql.list("l.author", v));
         }
         w
-    });
-    let text = text
-        .replace("WHERE bid", "WHERE l.bid")
-        .replace("+seq", "+l.seq")
-        .replace(" seq ", " l.seq ")
-        .replace(" ts <=", " l.ts <=")
-        .replace("superseded_by", "l.superseded_by")
-        .replace("BY seq", "BY l.seq");
-    (text, sql)
+    })
 }
 
 fn value_row(i: usize, e: &Entry, r: &rusqlite::Row) -> Result<ValueEvent> {
@@ -545,7 +548,7 @@ impl Store {
         }
     }
 
-    fn after(&self, after: Option<&Cursor>) -> Result<After> {
+    pub(crate) fn after(&self, after: Option<&Cursor>) -> Result<After> {
         Ok(match after {
             None => After::Start,
             Some(Cursor::Seq { range, seq }) => After::Seq(*range, *seq),
@@ -583,6 +586,8 @@ impl Store {
         };
         let (rows, next) = self.value_events(&es, &q, order, self.after(after)?, Some(limit))?;
         let names = self.names(rows.iter().map(|r| r.eid))?;
+        // The SQL matches the stored value without its type (`true` and `1` are
+        // both 1), so the exact values are checked again here.
         let events = rows
             .into_iter()
             .filter(|r| filter.values.as_ref().is_none_or(|vs| vs.contains(&r.value)))
@@ -672,7 +677,7 @@ impl Store {
     }
 }
 
-fn check_limit(limit: usize) -> Result<()> {
+pub(crate) fn check_limit(limit: usize) -> Result<()> {
     if limit == 0 {
         return Err(Error::Invalid("limit must be at least 1".into()));
     }

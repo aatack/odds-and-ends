@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::codec::encode_value;
 use crate::error::Result;
-use crate::events::{After, Entry, EventOrder, LinkQuery, Scope, ValueQuery};
+use crate::events::{check_limit, After, Cursor, Entry, EventOrder, LinkQuery, Scope, ValueQuery};
 use crate::store::Store;
 use crate::types::{Direction, EventRef, Link, Value, TYPE_KEY};
 use crate::view::{roll_up, Cand};
@@ -62,6 +62,13 @@ pub struct WalkResult {
     pub links: HashMap<String, BTreeMap<(String, Direction), Vec<Link>>>,
 }
 
+/// A live link as the reads use it: with the interned key of the end it
+/// leads to, so a walk or a proof can step on without looking names up.
+struct Linked {
+    other: i64,
+    link: Link,
+}
+
 fn rules_of<'a>(rules: &'a Rules, ty: Option<&Value>) -> impl Iterator<Item = &'a (String, Direction)> {
     let own = match ty {
         Some(Value::Text(t)) => rules.get(t.as_str()),
@@ -95,7 +102,7 @@ impl Store {
         eids: &[i64],
         direction: Direction,
         types: Option<&[String]>,
-    ) -> Result<HashMap<i64, LinksByType>> {
+    ) -> Result<HashMap<i64, BTreeMap<String, Vec<Linked>>>> {
         if eids.is_empty() {
             return Ok(HashMap::new());
         }
@@ -109,33 +116,39 @@ impl Store {
             let key = (e.source, e.destination, e.link_type.clone());
             (key, Cand { order: e.order, author: e.author.clone(), data: e })
         }));
-        let mut out: HashMap<i64, LinksByType> = HashMap::new();
+        let mut out: HashMap<i64, BTreeMap<String, Vec<Linked>>> = HashMap::new();
         for c in rolled.into_values() {
             let e = c.data;
             let Some(sort) = e.sort else { continue };
-            let me = match direction {
-                Direction::Outbound => e.source,
-                Direction::Inbound => e.destination,
+            let (me, other) = match direction {
+                Direction::Outbound => (e.source, e.destination),
+                Direction::Inbound => (e.destination, e.source),
             };
-            out.entry(me).or_default().entry(e.link_type.clone()).or_default().push(Link {
+            let link = Link {
                 source: e.source_id,
                 destination: e.destination_id,
-                link_type: e.link_type,
+                link_type: e.link_type.clone(),
                 sort,
                 event: EventRef { branch: c.order.branch, seq: c.order.seq, timestamp: c.order.ts, author: c.author },
-            });
+            };
+            out.entry(me).or_default().entry(e.link_type).or_default().push(Linked { other, link });
         }
+        let other_name = |l: &Link| match direction {
+            Direction::Outbound => l.destination.clone(),
+            Direction::Inbound => l.source.clone(),
+        };
         for groups in out.values_mut() {
             for links in groups.values_mut() {
-                links.sort_by(|a, b| {
-                    a.sort.total_cmp(&b.sort).then_with(|| match direction {
-                        Direction::Outbound => a.destination.cmp(&b.destination),
-                        Direction::Inbound => a.source.cmp(&b.source),
-                    })
-                });
+                links.sort_by(|a, b| a.link.sort.total_cmp(&b.link.sort).then_with(|| other_name(&a.link).cmp(&other_name(&b.link))));
             }
         }
         Ok(out)
+    }
+
+    /// The interned key of each ID the store knows, by ID.
+    fn eids_by_name<'a>(&self, ids: &[&'a str]) -> Result<HashMap<&'a str, i64>> {
+        let found: HashMap<String, i64> = self.lookup(ids)?.into_iter().map(|(eid, name)| (name, eid)).collect();
+        Ok(ids.iter().filter_map(|id| found.get(*id).map(|eid| (*id, *eid))).collect())
     }
 
     fn values_by_eid(&self, es: &[Entry], eids: &[i64], keys: Option<&[String]>) -> Result<HashMap<i64, BTreeMap<String, Value>>> {
@@ -157,15 +170,11 @@ impl Store {
         keys: Option<&[String]>,
     ) -> Result<HashMap<String, BTreeMap<String, Value>>> {
         let es = self.scope_entries(scope)?;
-        let names = self.lookup(entities)?;
-        let eids: Vec<i64> = names.keys().copied().collect();
-        let mut found = self.values_by_eid(&es, &eids, keys)?;
+        let eids = self.eids_by_name(entities)?;
+        let found = self.values_by_eid(&es, &eids.values().copied().collect::<Vec<_>>(), keys)?;
         Ok(entities
             .iter()
-            .map(|e| {
-                let vals = names.iter().find(|(_, n)| n == e).and_then(|(eid, _)| found.remove(eid));
-                ((*e).to_owned(), vals.unwrap_or_default())
-            })
+            .map(|e| ((*e).to_owned(), eids.get(*e).and_then(|eid| found.get(eid)).cloned().unwrap_or_default()))
             .collect())
     }
 
@@ -184,14 +193,14 @@ impl Store {
         link_types: Option<&[String]>,
     ) -> Result<HashMap<String, LinksByType>> {
         let es = self.scope_entries(scope)?;
-        let names = self.lookup(entities)?;
-        let eids: Vec<i64> = names.keys().copied().collect();
-        let mut found = self.resolve_links(&es, &eids, direction, link_types)?;
+        let eids = self.eids_by_name(entities)?;
+        let mut found = self.resolve_links(&es, &eids.values().copied().collect::<Vec<_>>(), direction, link_types)?;
         Ok(entities
             .iter()
             .map(|e| {
-                let links = names.iter().find(|(_, n)| n == e).and_then(|(eid, _)| found.remove(eid));
-                ((*e).to_owned(), links.unwrap_or_default())
+                let groups = eids.get(*e).and_then(|eid| found.remove(eid)).unwrap_or_default();
+                let groups = groups.into_iter().map(|(t, ls)| (t, ls.into_iter().map(|l| l.link).collect())).collect();
+                ((*e).to_owned(), groups)
             })
             .collect())
     }
@@ -210,16 +219,8 @@ impl Store {
             latest: true,
             ..Default::default()
         };
-        let after = match after {
-            None => After::Start,
-            Some(id) => match crate::store::lookup_entity(&self.conn, id)? {
-                Some(eid) => After::Entity(eid),
-                None => return Err(crate::Error::Invalid(format!("unknown cursor entity {id:?}"))),
-            },
-        };
-        if limit == 0 {
-            return Err(crate::Error::Invalid("limit must be at least 1".into()));
-        }
+        check_limit(limit)?;
+        let after = self.after(after.map(|id| Cursor::Entity(id.to_owned())).as_ref())?;
         let (events, next) = self.value_events(&es, &q, EventOrder::Entity, after, Some(limit))?;
         let mut eids: Vec<i64> = events.iter().map(|e| e.eid).collect();
         eids.dedup();
@@ -253,12 +254,12 @@ impl Store {
     pub fn walk(&self, scope: &Scope, query: &WalkQuery) -> Result<WalkResult> {
         let es = self.scope_entries(scope)?;
         let refs: Vec<&str> = query.start.iter().map(String::as_str).collect();
-        let by_name: HashMap<String, i64> = self.lookup(&refs)?.into_iter().map(|(k, v)| (v, k)).collect();
+        let by_name = self.eids_by_name(&refs)?;
         let collapse: HashSet<i64> = self.eids_of(&Some(query.collapse.clone()))?.unwrap_or_default().into_iter().collect();
         let mut reached = Vec::new();
         let mut seen = HashSet::new();
         for id in &query.start {
-            if let Some(&eid) = by_name.get(id) {
+            if let Some(&eid) = by_name.get(id.as_str()) {
                 if seen.insert(eid) {
                     reached.push(eid);
                 }
@@ -277,7 +278,7 @@ impl Store {
             if rules.is_empty() {
                 break;
             }
-            let mut read: HashMap<Direction, HashMap<i64, LinksByType>> = HashMap::new();
+            let mut read: HashMap<Direction, HashMap<i64, BTreeMap<String, Vec<Linked>>>> = HashMap::new();
             for d in [Direction::Outbound, Direction::Inbound] {
                 let eids: Vec<i64> = rules.iter().filter(|(_, r)| r.iter().any(|x| x.1 == d)).map(|x| x.0).collect();
                 let mut ts: Vec<String> = rules.iter().flat_map(|(_, r)| r.iter().filter(|x| x.1 == d).map(|x| x.0.clone())).collect();
@@ -285,29 +286,21 @@ impl Store {
                 ts.dedup();
                 read.insert(d, self.resolve_links(&es, &eids, d, Some(&ts))?);
             }
-            let mut next_ids: Vec<String> = Vec::new();
+            let mut fresh = Vec::new();
             for (e, r) in &rules {
                 for (t, d) in r {
-                    let group = read[d].get(e).and_then(|g| g.get(t)).cloned().unwrap_or_default();
-                    for l in &group {
-                        next_ids.push(match d {
-                            Direction::Outbound => l.destination.clone(),
-                            Direction::Inbound => l.source.clone(),
-                        });
+                    let group = read.get_mut(d).and_then(|g| g.get_mut(e)).and_then(|g| g.remove(t)).unwrap_or_default();
+                    let mut followed = Vec::with_capacity(group.len());
+                    for Linked { other: eid, link } in group {
+                        followed.push(link);
+                        if seen.insert(eid) {
+                            reached.push(eid);
+                            if !collapse.contains(&eid) {
+                                fresh.push(eid);
+                            }
+                        }
                     }
-                    links.entry(*e).or_default().insert((t.clone(), *d), group);
-                }
-            }
-            let refs: Vec<&str> = next_ids.iter().map(String::as_str).collect();
-            let by_name: HashMap<String, i64> = self.lookup(&refs)?.into_iter().map(|(k, v)| (v, k)).collect();
-            let mut fresh = Vec::new();
-            for id in &next_ids {
-                let eid = by_name[id];
-                if seen.insert(eid) {
-                    reached.push(eid);
-                    if !collapse.contains(&eid) {
-                        fresh.push(eid);
-                    }
+                    links.entry(*e).or_default().insert((t.clone(), *d), followed);
                 }
             }
             frontier = fresh.into_iter().take(query.width).collect();
@@ -329,8 +322,7 @@ impl Store {
             return Ok(Some(vec![start.to_owned()]));
         }
         let es = self.scope_entries(scope)?;
-        let found = self.lookup(&[start, target])?;
-        let by_name: HashMap<&str, i64> = found.iter().map(|(k, v)| (v.as_str(), *k)).collect();
+        let by_name = self.eids_by_name(&[start, target])?;
         let (Some(&s), Some(&t)) = (by_name.get(start), by_name.get(target)) else {
             return Ok(None);
         };
@@ -342,7 +334,6 @@ impl Store {
             // A step parent -> child along (link type, d) is a link the parent
             // follows; seen from the child it runs the other way.
             let mut cands: Vec<(i64, i64, String, Direction)> = Vec::new();
-            let mut named: Vec<(i64, String, String, Direction)> = Vec::new();
             for d in [Direction::Outbound, Direction::Inbound] {
                 let mut ts: Vec<String> = pairs.iter().filter(|p| p.1 == d).map(|p| p.0.clone()).collect();
                 ts.sort();
@@ -356,19 +347,10 @@ impl Store {
                 };
                 for (child, groups) in self.resolve_links(&es, &frontier, back, Some(&ts))? {
                     for (ty, ls) in groups {
-                        for l in ls {
-                            let parent = match d {
-                                Direction::Outbound => l.source,
-                                Direction::Inbound => l.destination,
-                            };
-                            named.push((child, parent, ty.clone(), d));
-                        }
+                        cands.extend(ls.into_iter().map(|l| (child, l.other, ty.clone(), d)));
                     }
                 }
             }
-            let refs: Vec<&str> = named.iter().map(|c| c.1.as_str()).collect();
-            let ids: HashMap<String, i64> = self.lookup(&refs)?.into_iter().map(|(k, v)| (v, k)).collect();
-            cands.extend(named.into_iter().map(|(c, p, ty, d)| (c, ids[&p], ty, d)));
             let parents: Vec<i64> = cands.iter().map(|c| c.1).filter(|p| *p != t && !toward.contains_key(p)).collect();
             let types = self.values_by_eid(&es, &parents, Some(&type_key))?;
             let mut next = Vec::new();
