@@ -381,6 +381,62 @@ fn check(t: &T, b: BranchId, exp: &Exp, ctx: &str) {
             }
         }
     }
+
+    // Value and link history in entity order: pages of any size give every
+    // event once, by entity, then entry and seq.
+    use crate::history::{entries, Cond, LinkQuery, ValueQuery};
+    let es = entries(&s.branch_view(b).unwrap());
+    let value_queries = [
+        ValueQuery { latest: true, ..Default::default() },
+        ValueQuery { latest: false, ..Default::default() },
+        ValueQuery { keys: Some(vec![k(TYPE_KEY)]), value: Some(Cond::Eq(crate::find::sql_value(&Value::from("task")))), latest: true, ..Default::default() },
+        ValueQuery { keys: Some(vec![k("name")]), value: Some(Cond::Instr("a".into(), true)), latest: true, ..Default::default() },
+    ];
+    for q in &value_queries {
+        let key = |e: &crate::history::ValueEvent| (e.eid, e.entry, e.order.seq, e.key.clone());
+        let mut want: Vec<_> = s.value_events(&es, q, None).unwrap().iter().map(key).collect();
+        want.sort();
+        for n in [1, 2, 3, 64] {
+            let (mut got, mut after) = (Vec::new(), None);
+            loop {
+                let (events, next) = s.value_events_by_entity(&es, q, after, n).unwrap();
+                got.extend(events.iter().map(key));
+                match next {
+                    Some(a) => after = Some(a),
+                    None => break,
+                }
+            }
+            // Within one entity and seq, events of several keys may come in any order.
+            got.sort();
+            assert_eq!(got, want, "{ctx}: value events by entity {q:?} n {n}");
+        }
+    }
+    for by in [Direction::Outbound, Direction::Inbound] {
+        for latest in [true, false] {
+            let q = LinkQuery { latest, ..Default::default() };
+            let end = |e: &crate::history::LinkEvent| match by {
+                Direction::Outbound => e.source,
+                Direction::Inbound => e.destination,
+            };
+            let key = |e: &crate::history::LinkEvent| (end(e), e.entry, e.order.seq, e.source, e.destination);
+            let mut want: Vec<_> = s.link_events(&es, &q, None).unwrap().iter().map(key).collect();
+            want.sort();
+            for n in [1, 2, 3, 64] {
+                let (mut got, mut after) = (Vec::new(), None);
+                loop {
+                    let (events, next) = s.link_events_by_entity(&es, &q, by, after, n).unwrap();
+                    assert!(events.windows(2).all(|w| end(&w[0]) <= end(&w[1])), "{ctx}: link order");
+                    got.extend(events.iter().map(key));
+                    match next {
+                        Some(a) => after = Some(a),
+                        None => break,
+                    }
+                }
+                got.sort();
+                assert_eq!(got, want, "{ctx}: link events by {by:?} latest {latest} n {n}");
+            }
+        }
+    }
 }
 
 const NAMES: [&str; 7] = [

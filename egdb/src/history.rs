@@ -20,7 +20,7 @@ use crate::codec::{decode_value, encode_value};
 use crate::error::{Error, Result};
 use crate::log::{LinkChange, ValueChange};
 use crate::store::{branch_row, Store};
-use crate::types::{BranchId, EventRef, ParentRef, Seq, Value};
+use crate::types::{BranchId, Direction, EventRef, ParentRef, Seq, Value};
 use crate::view::{Order, View, OPEN};
 
 /// One branch and one inclusive range of its sequence IDs, at a layer of the
@@ -167,40 +167,161 @@ impl Sql {
     }
 }
 
-/// One entry's rows: the current table and, as needed, history. `where_`
-/// builds the filter for a table (`current` or not).
-fn entry_sql(
+/// One part of an entry's rows: its current table (`current`) or its history
+/// table. With `latest`, history keeps only rows still the newest at the
+/// range's end. `where_` builds the rest of the filter.
+#[allow(clippy::too_many_arguments)]
+fn part_sql(
     sql: &mut Sql,
     e: &Entry,
-    q_latest: bool,
+    latest: bool,
     after: Option<Seq>,
-    tables: (&str, &str),
+    current: bool,
+    table: &str,
     select: &str,
-    mut where_: impl FnMut(&mut Sql, bool) -> String,
+    where_: &mut impl FnMut(&mut Sql) -> String,
 ) -> String {
     let lo = after.map_or(e.lo, |a| e.lo.max(a + 1));
     let bid = sql.bind(SqlValue::Integer(e.bid));
     let lo = sql.bind(SqlValue::Integer(lo));
-    let hi_p = sql.bind(SqlValue::Integer(e.hi));
-    // `+seq` keeps a current-table read on its target index, not `(bid, seq)`.
-    let current = format!(
-        "SELECT {select} FROM {} WHERE bid = {bid} AND +seq BETWEEN {lo} AND {hi_p}{}",
-        tables.0,
-        where_(sql, true)
-    );
-    if q_latest && e.hi == OPEN {
+    let hi = sql.bind(SqlValue::Integer(e.hi));
+    if current {
+        // `+seq` keeps a current-table read on its target index, not `(bid, seq)`.
+        format!("SELECT {select} FROM {table} WHERE bid = {bid} AND +seq BETWEEN {lo} AND {hi}{}", where_(sql))
+    } else {
+        let newest = if latest { format!(" AND superseded_by > {hi}") } else { String::new() };
+        format!("SELECT {select} FROM {table} WHERE bid = {bid} AND seq BETWEEN {lo} AND {hi}{}{newest}", where_(sql))
+    }
+}
+
+/// Whether an entry reads its history table: not for the newest events of a
+/// branch's head, which are all in the current table.
+fn reads_history(e: &Entry, latest: bool) -> bool {
+    !(latest && e.hi == OPEN)
+}
+
+/// One entry's rows: the current table and, as needed, history.
+fn entry_sql(
+    sql: &mut Sql,
+    e: &Entry,
+    latest: bool,
+    after: Option<Seq>,
+    tables: (&str, &str),
+    select: &str,
+    mut where_: impl FnMut(&mut Sql) -> String,
+) -> String {
+    let current = part_sql(sql, e, latest, after, true, tables.0, select, &mut where_);
+    if !reads_history(e, latest) {
         return current;
     }
-    let newest = if q_latest {
-        format!(" AND superseded_by > {hi_p}")
-    } else {
-        String::new()
+    let history = part_sql(sql, e, latest, after, false, tables.1, select, &mut where_);
+    format!("{current} UNION ALL {history}")
+}
+
+const VALUE_SELECT: &str = "eid, key, seq, ts, author, vtype, value";
+const LINK_SELECT: &str =
+    "l.source, l.destination, s.ext_id AS sx, d.ext_id AS dx, l.link_type, l.seq, l.ts, l.author, l.sort";
+
+/// The filter of a value query. One key is bound as `key = ?`, so an index
+/// on the key can give its rows in order.
+fn value_where(sql: &mut Sql, q: &ValueQuery) -> String {
+    let mut w = String::new();
+    if let Some(v) = &q.entities {
+        w += &format!(" AND {}", sql.list("eid", v));
+    }
+    match q.keys.as_deref() {
+        Some([k]) => w += &format!(" AND key = {}", sql.bind(SqlValue::Text(k.clone()))),
+        Some(v) => w += &format!(" AND {}", sql.list("key", v)),
+        None => {}
+    }
+    if let Some(c) = &q.value {
+        w += &format!(" AND {}", sql.cond(c));
+    }
+    if let Some(v) = &q.authors {
+        w += &format!(" AND {}", sql.list("author", v));
+    }
+    w
+}
+
+/// The filter of a link query.
+fn link_where(sql: &mut Sql, q: &LinkQuery) -> String {
+    let mut w = String::new();
+    if let Some(v) = &q.sources {
+        w += &format!(" AND {}", sql.list("l.source", v));
+    }
+    if let Some(v) = &q.destinations {
+        w += &format!(" AND {}", sql.list("l.destination", v));
+    }
+    if let Some(v) = &q.link_types {
+        w += &format!(" AND {}", sql.list("l.link_type", v));
+    }
+    if let Some(v) = &q.authors {
+        w += &format!(" AND {}", sql.list("l.author", v));
+    }
+    w
+}
+
+/// A link table joined to the IDs of both ends.
+fn named(table: &str) -> String {
+    format!("{table} JOIN entities s ON s.eid = l.source JOIN entities d ON d.eid = l.destination")
+}
+
+/// Link SQL with the shared columns qualified by the link table's alias.
+fn link_columns(text: &str) -> String {
+    text.replace("WHERE bid", "WHERE l.bid")
+        .replace("+seq", "+l.seq")
+        .replace("AND seq BETWEEN", "AND l.seq BETWEEN")
+        .replace("AND superseded_by", "AND l.superseded_by")
+}
+
+/// One part of an entry's value query in entity order: the rows of entities
+/// after `after`, by entity, at most `n`. An exact match on one key reads the
+/// value index, which holds its rows by entity; anything else walks the
+/// entities in order and checks each row.
+pub(crate) fn value_entity_sql(e: &Entry, q: &ValueQuery, current: bool, after: Option<i64>, n: usize) -> (String, Sql) {
+    let exact = matches!((q.keys.as_deref(), &q.value), (Some([_]), Some(Cond::Eq(_))));
+    let table = match (current, exact) {
+        (true, true) => "value_current INDEXED BY value_current_value",
+        (true, false) => "value_current NOT INDEXED",
+        (false, true) => "value_history INDEXED BY value_history_value",
+        (false, false) => "value_history INDEXED BY value_history_target",
     };
-    format!(
-        "{current} UNION ALL SELECT {select} FROM {} WHERE bid = {bid} AND seq BETWEEN {lo} AND {hi_p}{}{newest}",
-        tables.1,
-        where_(sql, false)
-    )
+    let mut sql = Sql::default();
+    let text = part_sql(&mut sql, e, q.latest, None, current, table, VALUE_SELECT, &mut |sql| {
+        let mut w = value_where(sql, q);
+        if let Some(a) = after {
+            w += &format!(" AND eid > {}", sql.bind(SqlValue::Integer(a)));
+        }
+        w
+    });
+    (format!("{text} ORDER BY eid LIMIT {n}"), sql)
+}
+
+/// One part of an entry's link query in entity order, by source (`Outbound`)
+/// or by destination (`Inbound`): as [`value_entity_sql`].
+pub(crate) fn link_entity_sql(
+    e: &Entry,
+    q: &LinkQuery,
+    by: Direction,
+    current: bool,
+    after: Option<i64>,
+    n: usize,
+) -> (String, Sql) {
+    let (table, col) = match (by, current) {
+        (Direction::Outbound, true) => ("link_current l NOT INDEXED", "l.source"),
+        (Direction::Outbound, false) => ("link_history l INDEXED BY link_history_target", "l.source"),
+        (Direction::Inbound, true) => ("link_current l INDEXED BY link_current_in", "l.destination"),
+        (Direction::Inbound, false) => ("link_history l INDEXED BY link_history_in", "l.destination"),
+    };
+    let mut sql = Sql::default();
+    let text = part_sql(&mut sql, e, q.latest, None, current, &named(table), LINK_SELECT, &mut |sql| {
+        let mut w = link_where(sql, q);
+        if let Some(a) = after {
+            w += &format!(" AND {col} > {}", sql.bind(SqlValue::Integer(a)));
+        }
+        w
+    });
+    (format!("{} ORDER BY {col} LIMIT {n}", link_columns(&text)), sql)
 }
 
 /// One entry's value query: its SQL and parameters. The index is chosen by
@@ -224,23 +345,8 @@ pub(crate) fn value_sql(e: &Entry, q: &ValueQuery, after: Option<Seq>, limit: Op
         q.latest,
         after,
         (current, history),
-        "eid, key, seq, ts, author, vtype, value",
-        |sql, _| {
-            let mut w = String::new();
-            if let Some(v) = &q.entities {
-                w += &format!(" AND {}", sql.list("eid", v));
-            }
-            if let Some(v) = &q.keys {
-                w += &format!(" AND {}", sql.list("key", v));
-            }
-            if let Some(c) = &q.value {
-                w += &format!(" AND {}", sql.cond(c));
-            }
-            if let Some(v) = &q.authors {
-                w += &format!(" AND {}", sql.list("author", v));
-            }
-            w
-        },
+        VALUE_SELECT,
+        |sql| value_where(sql, q),
     );
     match limit {
         Some(n) => (format!("SELECT * FROM ({text}) ORDER BY seq LIMIT {n}"), sql),
@@ -262,38 +368,18 @@ pub(crate) fn link_sql(e: &Entry, q: &LinkQuery, after: Option<Seq>, limit: Opti
     } else {
         ("link_current l", "link_history l")
     };
-    let select = "l.source, l.destination, s.ext_id AS sx, d.ext_id AS dx, l.link_type, l.seq, l.ts, l.author, l.sort";
     let mut sql = Sql::default();
-    let current_t = format!("{current} JOIN entities s ON s.eid = l.source JOIN entities d ON d.eid = l.destination");
-    let history_t = format!("{history} JOIN entities s ON s.eid = l.source JOIN entities d ON d.eid = l.destination");
+    let (current_t, history_t) = (named(current), named(history));
     let text = entry_sql(
         &mut sql,
         e,
         q.latest,
         after,
         (&current_t, &history_t),
-        select,
-        |sql, _| {
-            let mut w = String::new();
-            if let Some(v) = &q.sources {
-                w += &format!(" AND {}", sql.list("l.source", v));
-            }
-            if let Some(v) = &q.destinations {
-                w += &format!(" AND {}", sql.list("l.destination", v));
-            }
-            if let Some(v) = &q.link_types {
-                w += &format!(" AND {}", sql.list("l.link_type", v));
-            }
-            if let Some(v) = &q.authors {
-                w += &format!(" AND {}", sql.list("l.author", v));
-            }
-            w
-        },
-    )
-    .replace("WHERE bid", "WHERE l.bid")
-    .replace("+seq", "+l.seq")
-    .replace("AND seq BETWEEN", "AND l.seq BETWEEN")
-    .replace("AND superseded_by", "AND l.superseded_by");
+        LINK_SELECT,
+        |sql| link_where(sql, q),
+    );
+    let text = link_columns(&text);
     match limit {
         Some(n) => (format!("SELECT * FROM ({text}) ORDER BY 6 LIMIT {n}"), sql),
         None => (text, sql),
@@ -325,14 +411,7 @@ impl Store {
             let mut stmt = self.conn.prepare_cached(&text)?;
             let mut rows = stmt.query(rusqlite::params_from_iter(sql.params.iter()))?;
             while let Some(r) = rows.next()? {
-                out.push(ValueEvent {
-                    entry: i,
-                    eid: r.get(0)?,
-                    key: r.get(1)?,
-                    value: decode_value(r.get(5)?, r.get_ref(6)?)?,
-                    order: Order { layer: e.layer, seq: r.get(2)?, branch: e.id, ts: r.get(3)? },
-                    author: r.get(4)?,
-                });
+                out.push(value_row(i, e, r)?);
             }
         }
         Ok(out)
@@ -363,18 +442,89 @@ impl Store {
             let mut stmt = self.conn.prepare_cached(&text)?;
             let mut rows = stmt.query(rusqlite::params_from_iter(sql.params.iter()))?;
             while let Some(r) = rows.next()? {
-                out.push(LinkEvent {
-                    entry: i,
-                    source: r.get(0)?,
-                    destination: r.get(1)?,
-                    source_id: r.get(2)?,
-                    destination_id: r.get(3)?,
-                    link_type: r.get(4)?,
-                    sort: r.get(8)?,
-                    order: Order { layer: e.layer, seq: r.get(5)?, branch: e.id, ts: r.get(6)? },
-                    author: r.get(7)?,
-                });
+                out.push(link_row(i, e, r)?);
             }
+        }
+        Ok(out)
+    }
+
+    /// The value events of `entries` that `q` keeps, in entity order: by
+    /// entity, then entry and sequence ID. A page holds every event of the
+    /// entities it covers, from the first after `after`; `next` is the
+    /// `after` of the next page (`None`: nothing is left). `n` bounds the
+    /// rows read from each table of each entry.
+    pub(crate) fn value_events_by_entity(
+        &self,
+        entries: &[Entry],
+        q: &ValueQuery,
+        after: Option<i64>,
+        n: usize,
+    ) -> Result<(Vec<ValueEvent>, Option<i64>)> {
+        if q.entities.as_ref().is_some_and(Vec::is_empty) || q.keys.as_ref().is_some_and(Vec::is_empty) {
+            return Ok((Vec::new(), None));
+        }
+        entity_page(
+            n,
+            |n| {
+                let mut parts = Vec::new();
+                for (i, e) in entries.iter().enumerate() {
+                    for current in [true, false] {
+                        if current || reads_history(e, q.latest) {
+                            let (text, sql) = value_entity_sql(e, q, current, after, n);
+                            parts.push(self.rows(&text, &sql, |r| value_row(i, e, r))?);
+                        }
+                    }
+                }
+                Ok(parts)
+            },
+            |r| (r.eid, r.entry, r.order.seq),
+        )
+    }
+
+    /// The link events of `entries` that `q` keeps, in the order of their
+    /// sources (`Outbound`) or destinations (`Inbound`): as
+    /// [`Store::value_events_by_entity`].
+    pub(crate) fn link_events_by_entity(
+        &self,
+        entries: &[Entry],
+        q: &LinkQuery,
+        by: Direction,
+        after: Option<i64>,
+        n: usize,
+    ) -> Result<(Vec<LinkEvent>, Option<i64>)> {
+        let empty = |v: &Option<Vec<i64>>| v.as_ref().is_some_and(Vec::is_empty);
+        if empty(&q.sources) || empty(&q.destinations) || q.link_types.as_ref().is_some_and(Vec::is_empty) {
+            return Ok((Vec::new(), None));
+        }
+        let end = |r: &LinkEvent| match by {
+            Direction::Outbound => r.source,
+            Direction::Inbound => r.destination,
+        };
+        entity_page(
+            n,
+            |n| {
+                let mut parts = Vec::new();
+                for (i, e) in entries.iter().enumerate() {
+                    for current in [true, false] {
+                        if current || reads_history(e, q.latest) {
+                            let (text, sql) = link_entity_sql(e, q, by, current, after, n);
+                            parts.push(self.rows(&text, &sql, |r| link_row(i, e, r))?);
+                        }
+                    }
+                }
+                Ok(parts)
+            },
+            |r| (end(r), r.entry, r.order.seq),
+        )
+    }
+
+    fn rows<T>(&self, text: &str, sql: &Sql, map: impl Fn(&rusqlite::Row) -> Result<T>) -> Result<Vec<T>> {
+        self.note_sql(1);
+        let mut stmt = self.conn.prepare_cached(text)?;
+        let mut rows = stmt.query(rusqlite::params_from_iter(sql.params.iter()))?;
+        let mut out = Vec::new();
+        while let Some(r) = rows.next()? {
+            out.push(map(r)?);
         }
         Ok(out)
     }
@@ -534,4 +684,51 @@ pub struct LinkHistoryFilter {
 pub struct History<T> {
     pub events: Vec<T>,
     pub next: Option<HistoryCursor>,
+}
+
+fn value_row(i: usize, e: &Entry, r: &rusqlite::Row) -> Result<ValueEvent> {
+    Ok(ValueEvent {
+        entry: i,
+        eid: r.get(0)?,
+        key: r.get(1)?,
+        value: decode_value(r.get(5)?, r.get_ref(6)?)?,
+        order: Order { layer: e.layer, seq: r.get(2)?, branch: e.id, ts: r.get(3)? },
+        author: r.get(4)?,
+    })
+}
+
+fn link_row(i: usize, e: &Entry, r: &rusqlite::Row) -> Result<LinkEvent> {
+    Ok(LinkEvent {
+        entry: i,
+        source: r.get(0)?,
+        destination: r.get(1)?,
+        source_id: r.get(2)?,
+        destination_id: r.get(3)?,
+        link_type: r.get(4)?,
+        sort: r.get(8)?,
+        order: Order { layer: e.layer, seq: r.get(5)?, branch: e.id, ts: r.get(6)? },
+        author: r.get(7)?,
+    })
+}
+
+/// Merges parts read in entity order, each cut at `n` rows, into one page of
+/// whole entities. A part that was cut may hold more of the entity it ended
+/// on, so the page stops before the first such entity; when that leaves
+/// nothing, the parts are read again with twice the rows.
+fn entity_page<T>(
+    mut n: usize,
+    read: impl Fn(usize) -> Result<Vec<Vec<T>>>,
+    order: impl Fn(&T) -> (i64, usize, Seq),
+) -> Result<(Vec<T>, Option<i64>)> {
+    loop {
+        let parts = read(n)?;
+        let frontier = parts.iter().filter(|p| p.len() >= n).filter_map(|p| p.last()).map(|r| order(r).0).min();
+        let mut out: Vec<T> = parts.into_iter().flatten().filter(|r| frontier.is_none_or(|f| order(r).0 < f)).collect();
+        if out.is_empty() && frontier.is_some() {
+            n *= 2;
+            continue;
+        }
+        out.sort_by_key(|r| order(r));
+        return Ok((out, frontier.map(|f| f - 1)));
+    }
 }

@@ -1081,6 +1081,29 @@ fn history_queries_use_indexes() {
         assert!(plan.contains(current), "{plan}");
         assert!(plan.contains(history), "{plan}");
     }
+    // Entity order comes straight from an index: no sort, so a page reads only
+    // as far as it needs.
+    use crate::history::{link_entity_sql, value_entity_sql, Cond};
+    let eq = ValueQuery {
+        keys: Some(vec!["k".into()]),
+        value: Some(Cond::Eq(rusqlite::types::Value::Text("v".into()))),
+        latest: true,
+        ..Default::default()
+    };
+    let contains = ValueQuery { value: Some(Cond::Instr("v".into(), true)), ..eq.clone() };
+    for current in [true, false] {
+        for q in [&eq, &contains] {
+            let plan = explain(value_entity_sql(&frozen, q, current, Some(3), 10));
+            assert!(!plan.contains("TEMP B-TREE"), "{plan}");
+        }
+        for by in [Direction::Outbound, Direction::Inbound] {
+            let q = LinkQuery { link_types: Some(vec!["t".into()]), latest: true, ..Default::default() };
+            let plan = explain(link_entity_sql(&frozen, &q, by, current, Some(3), 10));
+            assert!(!plan.contains("TEMP B-TREE"), "{plan}");
+        }
+    }
+    let plan = explain(value_entity_sql(&frozen, &eq, true, Some(3), 10));
+    assert!(plan.contains("value_current_value (bid=? AND key=? AND value=? AND eid>?)"), "{plan}");
 }
 
 #[test]

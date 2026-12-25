@@ -775,8 +775,9 @@ fn find(&self, branch: BranchId, filter: &Filter, options: FindOptions) -> Resul
 3. **Contains** is `egdb_contains(value, ?, fold)` on the range `value >= ''` of the key: a Rust SQL function registered on every connection, which folds ASCII while it compares (case-sensitive with `fold = 0`). No FTS index (see BENCHMARKS.md).
 4. **And** intersects the candidates of its parts that have a plan; **Or** unites them, if every part has one. Other filters (`Not`, `Ne`, `IsNull`, `Custom`) have no plan.
 5. **No plan.** Every entity of the dictionary is a candidate.
-6. **Keyset pages.** All candidates are sorted in memory on each page (by external id, entity number, or `(value, eid)` for value order, after a roll-up of the order key), those up to the cursor are skipped, and the rest are checked in chunks of `limit` (min 64, max 2048) until the page is full. `scan_limit` caps the candidates checked.
-7. **Batched roll-up.** Each chunk is rolled up in one `values` read for each layer. With `values = false`, only the keys of the filter are read.
+6. **Keyset pages, insertion order.** Candidates come a chunk at a time from history in entity order, after the cursor: value history by `eid` (`value_current_value` and `value_history_value` for an exact match on one key, which hold its rows by `eid`; otherwise the primary key of `value_current` and `value_history_target`, checking each row), link history by source or destination (their primary keys and `_in` indexes). Each table of each entry is read up to a chunk and the reads are merged; a page holds whole entities. `And` reads only its part ranked first (exact match, then link, then `Or`, then the rest); `Or` merges its parts. Chunks are checked until the page is full.
+7. **Keyset pages, other orders.** All candidates are sorted in memory on each page (by external id, entity number, or `(value, eid)` for value order, after a roll-up of the order key), those up to the cursor are skipped, and the rest are checked in chunks of `limit` (min 64, max 2048) until the page is full. `scan_limit` caps the candidates checked.
+8. **Batched roll-up.** Each chunk is rolled up in one `values` read for each layer. With `values = false`, only the keys of the filter are read.
 
 
 ---

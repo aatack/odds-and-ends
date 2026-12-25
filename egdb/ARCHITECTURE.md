@@ -216,7 +216,9 @@ The walk reads `root, a, a1, a2, b, c`, one node at a time.
 - **Keyset pages, sorted by id.** The cursor is the last id returned. Why: no state between pages, like the walk. A page has a bounded cost.
 - **Optional order by a value.** The cursor is then the last value and id. Candidates are rolled up and sorted in memory.
 - **No new indexes.** Find uses the value indexes that already exist (two gained a column, schema V2 and V3, so checks read the index alone). Why: a full text index costs build time, space and work on each write, and the scan is fast enough at this size (BENCHMARKS.md).
-- **No planner.** Candidates are all read, sorted in memory and checked in chunks after the cursor, on every page. Why: simple and correct. The cost grows with the number of candidates, not the page (BENCHMARKS.md, "History entry points").
+- **Insertion order pages through history in entity order.** Each page reads value or link history by entity from the cursor, a chunk at a time, and stops once the page is full. An exact match reads the value index, which holds its rows by entity; other terms walk the entities in order and check each row; `And` reads only its most selective-looking part and the check applies the rest. Why: a page costs about the same however many entities match (BENCHMARKS.md, "Entity order").
+- **Other orders sort in memory.** For ID and value order, candidates are all read, sorted and checked in chunks after the cursor, on every page. Why: simple and correct; their cost grows with the number of candidates, not the page.
+- **No planner.** Nothing estimates how common a term is. Why: simpler. A rare term that is not an exact match walks every entity until the page fills, so it costs one scan of the key.
 
 ## 12b. Prove
 

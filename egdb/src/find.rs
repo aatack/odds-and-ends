@@ -124,11 +124,13 @@ impl Filter {
 /// The order of a find.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub enum FindOrder {
-    /// By entity ID, ascending, by byte order (the default).
+    /// By entity ID, ascending, by byte order (the default). Each page sorts
+    /// every candidate, so paging through a common filter costs more.
     #[default]
     EntityId,
     /// By the order in which the store first saw each entity ID. Stable, but
-    /// it has no meaning for the caller. Faster for large `Eq` results.
+    /// it has no meaning for the caller. Pages read history in entity order,
+    /// so a page costs about the same however many entities match.
     Insertion,
     /// By the final value of a key, ascending; ties in insertion order.
     /// Numbers (`Int`, `Float`, and `Bool` as 0 and 1) compare by value and
@@ -518,6 +520,17 @@ impl Store {
             None => filter.clone(),
         };
         let plan = plan_of(&full);
+        if by_value.is_none() && options.order == FindOrder::Insertion {
+            let after = match &options.cursor {
+                None => None,
+                Some(c) => Some(
+                    crate::store::lookup_entity(&self.conn, c)?
+                        .ok_or_else(|| Error::Invalid(format!("unknown cursor entity {c:?}")))?,
+                ),
+            };
+            let source = Source::Paged { after, done: false };
+            return self.check(&view, &es, &full, plan.as_ref(), source, &options, &|_, id| id.to_owned());
+        }
         let mut cands: Vec<(i64, String)> = match &plan {
             Some(p) => self.names(self.plan_eids(&es, p)?.into_iter())?.into_iter().collect(),
             None => self.dictionary()?,
@@ -569,28 +582,126 @@ impl Store {
             Some(_) => value_cursor(&pos[&eid], id),
             None => id.to_owned(),
         };
+        cands.drain(..start);
+        self.check(&view, &es, &full, plan.as_ref(), Source::Sorted(cands.into()), &options, &cursor_of)
+    }
 
+    /// The next candidates of a source, in page order: empty when none is left.
+    fn next_candidates(&self, es: &[Entry], plan: Option<&Plan>, source: &mut Source, want: usize) -> Result<Vec<(i64, String)>> {
+        match source {
+            Source::Sorted(rest) => Ok(rest.drain(..want.min(rest.len())).collect()),
+            Source::Paged { after, done } => loop {
+                if *done {
+                    return Ok(Vec::new());
+                }
+                let (eids, next) = match plan {
+                    Some(p) => self.plan_page(es, p, *after, want)?,
+                    None => self.dictionary_page(*after, want)?,
+                };
+                *done = next.is_none();
+                *after = next;
+                if !eids.is_empty() {
+                    let names = self.names(eids.iter().copied())?;
+                    return Ok(eids.into_iter().map(|e| (e, names[&e].clone())).collect());
+                }
+            },
+        }
+    }
+
+    /// The candidates of a plan for the entities after `after`, by interned
+    /// key, from value and link history in entity order; and where the next
+    /// page starts (`None`: nothing is left). `And` reads only its most
+    /// selective-looking part: the check applies the rest.
+    fn plan_page(&self, es: &[Entry], plan: &Plan, after: Option<i64>, n: usize) -> Result<(Vec<i64>, Option<i64>)> {
+        let (mut eids, next): (Vec<i64>, Option<i64>) = match plan {
+            Plan::Term(key, cond) => {
+                let q = ValueQuery {
+                    keys: Some(vec![key.clone()]),
+                    value: Some(cond.clone()),
+                    latest: true,
+                    ..Default::default()
+                };
+                let (events, next) = self.value_events_by_entity(es, &q, after, n)?;
+                (events.into_iter().map(|e| e.eid).collect(), next)
+            }
+            Plan::Link(link_type, direction) => {
+                let q = LinkQuery {
+                    link_types: Some(vec![link_type.clone()]),
+                    latest: true,
+                    ..Default::default()
+                };
+                let (events, next) = self.link_events_by_entity(es, &q, *direction, after, n)?;
+                let end = |e: &crate::history::LinkEvent| match direction {
+                    Direction::Outbound => e.source,
+                    Direction::Inbound => e.destination,
+                };
+                (events.iter().filter(|e| e.sort.is_some()).map(end).collect(), next)
+            }
+            Plan::All(parts) => match parts.iter().min_by_key(|p| p.rank()) {
+                Some(p) => return self.plan_page(es, p, after, n),
+                None => (Vec::new(), None),
+            },
+            Plan::Any(parts) => {
+                let mut pages = Vec::new();
+                for p in parts {
+                    pages.push(self.plan_page(es, p, after, n)?);
+                }
+                let frontier = pages.iter().filter_map(|p| p.1).min();
+                let eids = pages
+                    .into_iter()
+                    .flat_map(|p| p.0)
+                    .filter(|e| frontier.is_none_or(|f| *e <= f))
+                    .collect();
+                (eids, frontier)
+            }
+        };
+        eids.sort_unstable();
+        eids.dedup();
+        Ok((eids, next))
+    }
+
+    /// The entities of the store dictionary after `after`, by interned key.
+    fn dictionary_page(&self, after: Option<i64>, n: usize) -> Result<(Vec<i64>, Option<i64>)> {
+        let mut stmt = self
+            .conn
+            .prepare_cached("SELECT eid FROM entities WHERE eid > ?1 ORDER BY eid LIMIT ?2")?;
+        let rows = stmt.query_map(rusqlite::params![after.unwrap_or(i64::MIN), n as i64], |r| r.get(0))?;
+        let eids: Vec<i64> = rows.collect::<rusqlite::Result<_>>()?;
+        let next = (eids.len() == n).then(|| eids.last().copied()).flatten();
+        Ok((eids, next))
+    }
+
+    /// Rolls up and checks candidates a chunk at a time until the page is full.
+    #[allow(clippy::too_many_arguments)]
+    fn check(
+        &self,
+        view: &View,
+        es: &[Entry],
+        full: &Filter,
+        plan: Option<&Plan>,
+        mut source: Source,
+        options: &FindOptions,
+        cursor_of: &dyn Fn(i64, &str) -> String,
+    ) -> Result<Find> {
         // Which links and keys the check needs.
         let mut pairs = BTreeSet::new();
-        link_pairs(&full, &mut pairs);
+        link_pairs(full, &mut pairs);
         let mut keys = BTreeSet::new();
-        let all_keys = options.values || !keys_of(&full, &mut keys);
+        let all_keys = options.values || !keys_of(full, &mut keys);
         let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
 
         let mut rows = Vec::new();
         let mut scanned = 0usize;
-        let mut rest = &cands[start..];
         loop {
             let want = (options.limit - rows.len()).clamp(64, 2048);
-            let chunk = want.min(options.scan_limit.saturating_sub(scanned).max(1)).min(rest.len());
-            if chunk == 0 {
+            let want = want.min(options.scan_limit.saturating_sub(scanned).max(1));
+            let batch = self.next_candidates(es, plan, &mut source, want)?;
+            if batch.is_empty() {
                 return Ok(Find { rows, next: None, scanned });
             }
-            let (batch, tail) = rest.split_at(chunk);
-            rest = tail;
             scanned += batch.len();
             let eids: Vec<i64> = batch.iter().map(|c| c.0).collect();
-            let rolled = self.resolve_values(&view, &eids, (!all_keys).then_some(keys.as_slice()))?;
+            let rolled = self.resolve_values(view, &eids, (!all_keys).then_some(keys.as_slice()))?;
             let mut seen: HashSet<i64> = HashSet::new();
             let mut vals: HashMap<i64, BTreeMap<String, Value>> = HashMap::new();
             for ((eid, k), c) in rolled {
@@ -603,7 +714,7 @@ impl Store {
             // the view; an entity with values in the view does.
             let exists: HashSet<i64> = if plan.is_none() {
                 let missing: Vec<i64> = eids.iter().copied().filter(|e| !all_keys || !seen.contains(e)).collect();
-                let mut found = self.any_event(&view, &missing)?;
+                let mut found = self.any_event(view, &missing)?;
                 found.extend(seen);
                 found
             } else {
@@ -612,16 +723,16 @@ impl Store {
             let facts = if pairs.is_empty() {
                 LinkFacts::new()
             } else {
-                self.link_facts(&view, &eids, &pairs)?
+                self.link_facts(view, &eids, &pairs)?
             };
             let empty = BTreeMap::new();
-            for (eid, id) in batch {
+            for (eid, id) in &batch {
                 if !exists.contains(eid) {
                     continue;
                 }
                 let v = vals.get(eid).unwrap_or(&empty);
                 let linked = |t: &str, d: Direction| facts.contains(&(*eid, t.to_owned(), d));
-                if !matches_linked(&full, id, v, &linked) {
+                if !matches_linked(full, id, v, &linked) {
                     continue;
                 }
                 rows.push(FindRow {
@@ -632,13 +743,43 @@ impl Store {
                     return Ok(Find { rows, next: Some(cursor_of(*eid, id)), scanned });
                 }
             }
-            if rest.is_empty() {
+            if source.exhausted() {
                 return Ok(Find { rows, next: None, scanned });
             }
             if scanned >= options.scan_limit {
                 let (eid, id) = batch.last().expect("not empty");
                 return Ok(Find { rows, next: Some(cursor_of(*eid, id)), scanned });
             }
+        }
+    }
+}
+
+/// Where `find` gets its candidates: all of them, sorted in page order up
+/// front; or a page at a time from history in entity order (insertion order).
+enum Source {
+    Sorted(std::collections::VecDeque<(i64, String)>),
+    Paged { after: Option<i64>, done: bool },
+}
+
+impl Source {
+    fn exhausted(&self) -> bool {
+        match self {
+            Source::Sorted(rest) => rest.is_empty(),
+            Source::Paged { done, .. } => *done,
+        }
+    }
+}
+
+impl Plan {
+    /// Which part of an `And` drives a paged find: exact matches first, then
+    /// links, then the rest (which are checked row by row).
+    fn rank(&self) -> u8 {
+        match self {
+            Plan::Term(_, Cond::Eq(_) | Cond::In(_)) => 0,
+            Plan::Link(..) => 1,
+            Plan::Any(_) => 2,
+            Plan::Term(..) => 3,
+            Plan::All(parts) => parts.iter().map(Plan::rank).min().unwrap_or(0),
         }
     }
 }
