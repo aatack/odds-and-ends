@@ -320,14 +320,11 @@ button[data-ui].back:disabled { opacity: 0.3; cursor: default; }
 /* The middle takes its full width: the header always does, and every scroller reaches the right pane, its scrollbar against
    it. What reads better narrow (a chat, the finder, notes, pages) keeps to a column by padding (`--gutter`), not a width,
    so it scrolls from the edge all the same; a focus that wants the whole width (a file, a web page, a bot) fills it. */
-/* The column is at most 920px wide (so a wide screen keeps lines readable); narrower than that, its sides shrink with
-   it, from 32px down to 12px (`--edge`), so a split screen keeps its room without the text touching the edges. */
-.content { --edge: clamp(12px, 3%, 32px); --gutter: max(var(--edge), calc((100% - 920px) / 2)); --col-l: var(--gutter); --col-r: var(--gutter); width: 100%; height: 100%; display: flex; flex-direction: column; }
-/* A chat and a tree keep to the column by `--col-l` and `--col-r`: on a desktop with a margin to the right of it, outside
-   it (`--margin`), for what `.margin-status` says of each row. A row's thread opens over the page from there (App.tsx
-   `Preview`), moving nothing. */
-/* On the right, room reserved for those icons (`--margin`, as wide as a row's links), and no more. */
-.app:not(.mobile) .content { --margin: 84px; --col-r: max(var(--gutter), calc(var(--margin) + 10px)); }
+/* The column: 12px from each edge, centred, at most 920px wide (so a wide screen keeps lines readable). A row's margin
+   icons are in it (beside the row, not in a column of their own), so nothing else is kept free. */
+.content { --gutter: max(12px, calc((100% - 920px) / 2)); --col-l: var(--gutter); --col-r: var(--gutter); width: 100%; height: 100%; display: flex; flex-direction: column; }
+/* A chat and a tree keep to the column by `--col-l` and `--col-r`. A row's thread opens over the page from its margin
+   icons (App.tsx `Preview`), moving nothing. */
 .side-nav { flex: none; width: var(--nav-width, 300px); display: flex; flex-direction: column; justify-content: space-between; gap: 12px; padding: 12px 8px; border-right: 1px solid var(--line); }
 .side-nav-pages { display: flex; flex-direction: column; gap: 4px; min-height: 0; overflow-y: auto; }
 button[data-ui].side-nav-page { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; padding: 6px 8px; border-radius: 6px; background: none; color: var(--muted); font-size: 13px; text-align: left; }
@@ -476,18 +473,14 @@ button[data-ui].link.item-ref .icon { width: 13px; height: 13px; align-self: cen
 .assignee-pill .icon { width: 13px; height: 13px; }
 .assignee-avatar { display: inline-flex; width: 20px; height: 20px; border-radius: 10px; align-items: center; justify-content: center; background: var(--panel); margin-left: -4px; }
 .assignee-avatar:first-child { margin-left: 0; }
-/* What a chat's or a tree's row says in its margin (Margin.tsx). On a desktop, out in the margin to the right of the
-   column, level with the row's first line; on a phone, after the row, in it. */
+/* What a chat's or a tree's row says in its margin (Margin.tsx): in the row, level with its first line, beside the
+   bubble on the side toward the middle (after theirs, before mine), or after a note. It takes its room even while hidden,
+   so hovering moves nothing. */
 .margin-status { display: inline-flex; align-items: center; gap: 4px; color: var(--color-gray-500); font-size: 12px; flex-shrink: 0; white-space: nowrap; }
 .margin-status .icon { width: 13px; height: 13px; }
-/* A row reaches over its margin (a chat's bubble row, a tree's line), so its icons are in it: hovering them is hovering
-   the row, with nothing laid over them. What it shows, and a tree's highlight (`.note-row`), keep to the column. */
-.app:not(.mobile) .content :is(.bubble-row, .note-line) { position: relative; margin-right: calc(-1 * (var(--margin) + 6px)); padding-right: calc(var(--margin) + 6px); }
-.app:not(.mobile) .margin-status { position: absolute; left: calc(100% - var(--margin)); top: 2px; }
-.app:not(.mobile) .bubble-row .margin-status { top: 6px; }
-.app.mobile .margin-status { align-self: flex-start; margin: 2px 6px 0; }
-.app.mobile .bubble-row .margin-status { margin-top: 6px; }
-.app.mobile .bubble-row.theirs .margin-status { margin-left: auto; }
+.margin-status { align-self: flex-start; margin: 2px 0 0; }
+.bubble-row .margin-status { margin-top: 6px; }
+.bubble-row.mine .margin-status { order: -1; }
 .margin-link { display: inline-flex; align-items: center; gap: 3px; padding: 1px 5px; border-radius: 6px; color: inherit; }
 .margin-link:hover { background: var(--color-gray-100); color: var(--ink); }
 .margin-link.none:not(.chosen) { visibility: hidden; }

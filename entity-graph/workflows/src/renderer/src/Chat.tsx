@@ -133,7 +133,7 @@ const Message = memo(function Message(props: MessageProps) {
         </div>
       </div>
       {mine && (props.ownerId || !props.last ? avatar : <span className="avatar-space" />)}
-      {/* Its notes, and who else has it, in the margin to its right. */}
+      {/* Its notes, and who else has it, beside it (toward the middle). */}
       <Margin info={e} other="notes" />
     </div>
   )
