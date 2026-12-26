@@ -320,11 +320,14 @@ button[data-ui].back:disabled { opacity: 0.3; cursor: default; }
 /* The middle takes its full width: the header always does, and every scroller reaches the right pane, its scrollbar against
    it. What reads better narrow (a chat, the finder, notes, pages) keeps to a column by padding (`--gutter`), not a width,
    so it scrolls from the edge all the same; a focus that wants the whole width (a file, a web page, a bot) fills it. */
-.content { --gutter: max(32px, calc((100% - 920px) / 2)); --col-l: var(--gutter); --col-r: var(--gutter); width: 100%; height: 100%; display: flex; flex-direction: column; }
+/* The column is at most 920px wide (so a wide screen keeps lines readable); narrower than that, its sides shrink with
+   it, from 32px down to 12px (`--edge`), so a split screen keeps its room without the text touching the edges. */
+.content { --edge: clamp(12px, 3%, 32px); --gutter: max(var(--edge), calc((100% - 920px) / 2)); --col-l: var(--gutter); --col-r: var(--gutter); width: 100%; height: 100%; display: flex; flex-direction: column; }
 /* A chat and a tree keep to the column by `--col-l` and `--col-r`: on a desktop with a margin to the right of it, outside
    it (`--margin`), for what `.margin-status` says of each row. A row's thread opens over the page from there (App.tsx
    `Preview`), moving nothing. */
-.app:not(.mobile) .content { --margin: 96px; --col-r: max(var(--gutter), calc(var(--margin) + 16px)); }
+/* On the right, room reserved for those icons (`--margin`, as wide as a row's links), and no more. */
+.app:not(.mobile) .content { --margin: 84px; --col-r: max(var(--gutter), calc(var(--margin) + 10px)); }
 .side-nav { flex: none; width: var(--nav-width, 300px); display: flex; flex-direction: column; justify-content: space-between; gap: 12px; padding: 12px 8px; border-right: 1px solid var(--line); }
 .side-nav-pages { display: flex; flex-direction: column; gap: 4px; min-height: 0; overflow-y: auto; }
 button[data-ui].side-nav-page { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; padding: 6px 8px; border-radius: 6px; background: none; color: var(--muted); font-size: 13px; text-align: left; }
@@ -479,7 +482,7 @@ button[data-ui].link.item-ref .icon { width: 13px; height: 13px; align-self: cen
 .margin-status .icon { width: 13px; height: 13px; }
 /* A row reaches over its margin (a chat's bubble row, a tree's line), so its icons are in it: hovering them is hovering
    the row, with nothing laid over them. What it shows, and a tree's highlight (`.note-row`), keep to the column. */
-.app:not(.mobile) .content :is(.bubble-row, .note-line) { position: relative; margin-right: calc(-1 * (var(--margin) + 12px)); padding-right: calc(var(--margin) + 12px); }
+.app:not(.mobile) .content :is(.bubble-row, .note-line) { position: relative; margin-right: calc(-1 * (var(--margin) + 6px)); padding-right: calc(var(--margin) + 6px); }
 .app:not(.mobile) .margin-status { position: absolute; left: calc(100% - var(--margin)); top: 2px; }
 .app:not(.mobile) .bubble-row .margin-status { top: 6px; }
 .app.mobile .margin-status { align-self: flex-start; margin: 2px 6px 0; }
@@ -624,6 +627,9 @@ button[data-ui].bot-row:hover { background: var(--color-gray-100); filter: none;
 .app.mobile .composer .builder-icon[role=button] { padding: 9px; top: 5px; }
 .app.mobile .composer .builder-icon.right.record { right: 44px; }
 .chat.mobile .bubble, .chat.mobile .bubble-stack { max-width: 88%; }
+/* A narrow chat on a desktop (a split screen, a small window) gives its bubbles a phone's width, not three quarters. */
+.chat-scroll { container-type: inline-size; }
+@container (max-width: 520px) { .bubble, .bubble-stack { max-width: 88%; } .bubble-stack .bubble { max-width: 100%; } }
 .chat.mobile .bubble-stack .bubble { max-width: 100%; }
 .chat.mobile .bubble-row, .chat.mobile .chat-note { -webkit-touch-callout: none; }
 

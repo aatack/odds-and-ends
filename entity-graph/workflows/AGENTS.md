@@ -663,7 +663,7 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
   off the person signed in, as Ctrl+U does anywhere) and its actions as buttons, then its pins
   (`Pins`); for Home, whose it is. On a phone the header has the assignees and actions instead.
   The middle is its full width: the header always spans it and every scroller reaches the right pane. A chat, the
-  finder, notes and pages keep to a reading column by padding (`--gutter` in styles.css); a focus that wants the
+  finder, notes and pages keep to a reading column by padding (`--gutter` in styles.css: at most 920px wide, its sides shrinking to 12px on a narrow screen, with only the margin icons' room, `--margin`, kept on the right; topic b38751ba); a focus that wants the
   whole width fills it (`view-body fill`: a file, a bot, a link, whose focus is the page itself,
   `LinkFocus`: in the app a locked-down webview in the `persist:links` session, top-level as in a browser so sign-ins
   work and last, its user agent without Electron's name; on the phone a frame).

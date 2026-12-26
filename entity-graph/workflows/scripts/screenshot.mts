@@ -3,10 +3,10 @@
 // ⚠ Expensive: it builds the app, starts Chromium and reads big images into your context. Use it only to check a
 // specific change you made to the UI (a layout, a theme, an empty state), once or twice, not as a routine step.
 //
-//   npx tsx scripts/screenshot.mts [view ...] [--out <dir>] [--seed <module>] [--press <keys>] [--theme <theme:mode>] [--no-build] [--desktop-only | --phone-only]
+//   npx tsx scripts/screenshot.mts [view ...] [--out <dir>] [--seed <module>] [--press <keys>] [--theme <theme:mode>] [--size <w>x<h>] [--no-build] [--desktop-only | --phone-only]
 //
 // Views: tasks (the default), task (the seeded task's chat), notes (a topic's notes), home, bot, bots, integrations, types, log, file,
-// item:<id>. Each is shot at a desktop width (1280×800) and a phone's (390×844), to <out>/<view>-<width>.png
+// item:<id>. Each is shot at a desktop width (1280×800, or `--size`) and a phone's (390×844), to <out>/<view>-<width>.png
 // (./screenshots by default); the paths are printed.
 //
 // It never touches a real source: the engine is in memory, on a temp folder, with its phone listener on a free port
@@ -40,7 +40,7 @@ const value = (name: string) => {
   const i = argv.indexOf(`--${name}`)
   return i >= 0 ? argv[i + 1] : undefined
 }
-const valued = new Set([value('out'), value('seed'), value('press'), value('theme')])
+const valued = new Set([value('out'), value('seed'), value('press'), value('theme'), value('size')])
 // `--theme demo:light` shoots in that theme and mode (the serif stays Lora).
 const theme = value('theme') ? { theme: value('theme')!.split(':')[0], mode: value('theme')!.split(':')[1] ?? 'dark', serif: 'lora' } : null
 const views = argv.filter((a) => !a.startsWith('--') && !valued.has(a))
@@ -84,7 +84,7 @@ function stackFor(name: string): View[] {
 }
 
 const sizes = [
-  ...(flag('phone-only') ? [] : [{ tag: 'desktop', width: 1280, height: 800 }]),
+  ...(flag('phone-only') ? [] : [{ tag: 'desktop', width: Number(value('size')?.split('x')[0] ?? 1280), height: Number(value('size')?.split('x')[1] ?? 800) }]),
   ...(flag('desktop-only') ? [] : [{ tag: 'phone', width: 390, height: 844 }]),
 ]
 mkdirSync(out, { recursive: true })
