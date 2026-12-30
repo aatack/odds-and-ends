@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Event tree</title>
+    <link rel="icon" href="data:," />
+  </head>
+  <body>
+    <div class="top">
+      <span class="turns" id="turns"></span>
+      <div class="crumbs" id="crumbs"></div>
+      <div class="seg" id="look" role="group" aria-label="View"></div>
+      <button class="when-btn" id="when"></button>
+    </div>
+    <div class="view" id="view" hidden><div class="stage" id="stage"><svg></svg></div></div>
+    <div class="cols" id="cols" hidden><div class="strip" id="strip"></div></div>
+    <div class="day" id="bar" inert>
+      <div class="dial" id="dial" role="slider" tabindex="0" aria-label="Date"><svg></svg></div>
+      <button class="live" data-live><i></i>Live</button>
+    </div>
+    <div class="toast" id="toast" hidden></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

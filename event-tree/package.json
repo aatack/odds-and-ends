@@ -1,0 +1,24 @@
+{
+  "name": "event-tree",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "egdb": "node ../entity-graph/workflows/scripts/egdb-server.mjs",
+    "dev": "npm run -s egdb && vite",
+    "build": "tsc --noEmit && vite build",
+    "start": "npm run -s egdb && vite build && vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "^5.0.0",
+    "egdb-client": "file:../egdb/client",
+    "jotai": "^2.0.0 || ^3.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.9.0",
+    "vite": "^8.0.0",
+    "vitest": "^5.0.0"
+  }
+}
