@@ -144,7 +144,7 @@ function Layer({ path }: { path: string }) {
   return (
     <div className="layer" ref={layer}>
       <svg>{marks.length === order.length && <Arrows order={order} arrows={arrows} marks={marks} over={over} />}</svg>
-      {order.flatMap((id, i) => [split[i] && <hr key={`${id} line`} />, <Row key={id} up={path} id={id} state={i === pick ? 'on' : i < pick ? 'above' : ''} onOver={setOver} />])}
+      {order.flatMap((id, i) => [split[i] && <hr key={`${id} line`} />, <Row key={id} up={path} id={id} state={i === pick ? 'on' : ''} onOver={setOver} />])}
     </div>
   )
 }

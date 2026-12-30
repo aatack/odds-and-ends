@@ -132,11 +132,10 @@ button.wait:hover{text-decoration:underline;text-underline-offset:3px}
 .head .state{margin:3px 0 0}
 .scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;padding:14px 20px 0 34px;mask-image:linear-gradient(transparent,#000 14px)}
 .scroll:after{content:'';display:block;height:55vh}
-.cols .item{position:relative;transition:opacity .2s}
-.cols .item:before{content:'';position:absolute;inset:1px -5px;border-radius:9px;background:#e6eafd;opacity:0;transition:opacity .1s;pointer-events:none}
-.cols .item:hover:before{background:#efeee9;opacity:1}.cols .item.on:before{background:#e6eafd;opacity:1;transition:none}
+.cols .item{position:relative}
+.cols .item:before{content:'';position:absolute;inset:1px -5px;border-radius:9px;background:#eff2fc;opacity:0;transition:opacity .1s;pointer-events:none}
+.cols .item:hover:before{background:#efeee9;opacity:1}.cols .item.on:before{background:#eff2fc;opacity:1;transition:none}
 .cols .line{position:relative}.cols .line:hover{background:none}
-.cols .above{opacity:.45}.cols .past .above{opacity:1}.cols .above:hover{opacity:1}
 .cols .line{padding-block:9px}.cols .turn.needs{color:#c98a12}
 .side{position:absolute;left:100%;top:0;max-height:100%;overflow-y:auto;scrollbar-width:none;padding:33px 28px 130px 12px;transition:opacity .2s}
 .ask{position:relative}.head .ask{margin-top:10px}.head .opts,.item .opts{margin-top:0}.item .ask{margin-top:-4px;padding:0 10px 10px 36px}
@@ -146,6 +145,6 @@ button.wait:hover{text-decoration:underline;text-underline-offset:3px}
 .stamp+.ref{margin-top:4px}.side .pic{margin-top:9px;box-shadow:none}
 .side .links{margin-top:0;flex-direction:column;align-items:flex-start}
 .narrow .side{position:static;flex:none;max-height:45%;padding:6px 28px 10px 34px}.narrow .side:empty{display:none}
-@media (prefers-reduced-motion:reduce){.strip,.col,.cols .item{transition:none}}
+@media (prefers-reduced-motion:reduce){.strip,.col{transition:none}}
 @media (max-width:700px){.seg button{padding:3px 8px}}
 .cols .layer>svg{z-index:1}.cols .meta{min-width:50px}
