@@ -12,6 +12,7 @@ cargo run --release --features server --bin egdb-server -- demo.db
 npm install
 npm run seed          # 200k entities: node seed.mjs [url] [entities]
                       # --add: that many more, in a database already seeded
+                      # --fields: give entities seeded by an older version their fields
 npm run dev           # proxies /api to EGDB_URL (default http://127.0.0.1:7878)
 ```
 
@@ -29,5 +30,7 @@ Try:
   tree. Clear the box to go back.
 - Double-click a row's text to edit it; ＋ adds a child, × archives the row.
   Each shows before the server answers.
+- Each half shows owner, value, unit, priority and due as columns. The seed gives
+  each entity only some of them.
 - The right half is `useFind`, with a search box of its own: tasks whose text
   contains it.

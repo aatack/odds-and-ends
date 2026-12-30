@@ -1,12 +1,23 @@
 import { useVirtualizer, type Virtualizer } from '@tanstack/react-virtual'
 import { f, op, pathKey, type Follow, type Path, type TreeRow } from 'egdb-client'
 import { useFind, useUndo, useWalk, useWrite } from 'egdb-client/react'
-import { useRef, useState } from 'react'
+import { useRef, useState, type CSSProperties } from 'react'
 import { roundTrip, setRoundTrip } from './delay'
 
 const ROW = 26
 const FOLLOW: Follow = { list: [['child', 'outbound', 'list'], ['child', 'outbound', 'task']] }
 const ROOT: Path = ['root']
+/** The fields shown beside each item's text, in both halves. Few items have them all. */
+const COLUMNS: { key: string; width: number; align?: 'right' }[] = [
+  { key: 'owner', width: 44 },
+  { key: 'value', width: 54, align: 'right' },
+  { key: 'unit', width: 42 },
+  { key: 'priority', width: 52 },
+  { key: 'due', width: 76 },
+]
+/** The room for a walk row's ＋ and ×, after its columns. */
+const BUTTONS = 36
+const CLIP: CSSProperties = { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }
 
 export function App() {
   return (
@@ -27,6 +38,32 @@ export function App() {
 function Search({ placeholder, text, onChange }: { placeholder: string; text: string; onChange: (text: string) => void }) {
   return (
     <input placeholder={placeholder} value={text} onChange={(e) => onChange(e.target.value)} style={{ flex: 1, minWidth: 0, padding: 6 }} />
+  )
+}
+
+function Cells({ values }: { values: Record<string, unknown> | undefined }) {
+  return COLUMNS.map(({ key, width, align }) => {
+    const value = values?.[key]
+    return (
+      <span key={key} style={{ ...CLIP, flex: `0 0 ${width}px`, textAlign: align, fontSize: 12, color: '#666', fontVariantNumeric: 'tabular-nums' }}>
+        {typeof value === 'number' ? value.toLocaleString() : typeof value === 'string' ? value : ''}
+      </span>
+    )
+  })
+}
+
+/** The columns' names, above a scroller that has a stable scrollbar gutter: this keeps the same gutter, so that they line up. */
+function Header({ after = 0 }: { after?: number }) {
+  return (
+    <div style={{ overflow: 'hidden', scrollbarGutter: 'stable', borderBottom: '1px solid #eee' }}>
+      <div style={{ display: 'flex', gap: 6, padding: '2px 8px', fontSize: 12, color: '#888' }}>
+        <span style={{ flex: 1, minWidth: 0 }}>text</span>
+        {COLUMNS.map(({ key, width, align }) => (
+          <span key={key} style={{ flex: `0 0 ${width}px`, textAlign: align }}>{key}</span>
+        ))}
+        {after > 0 && <span style={{ flex: `0 0 ${after}px` }} />}
+      </div>
+    </div>
   )
 }
 
@@ -95,8 +132,9 @@ function Outline() {
         <button disabled={history.undo === 0} onClick={() => void writer.undo()}>Undo</button>
         <button disabled={history.redo === 0} onClick={() => void writer.redo()}>Redo</button>
       </div>
+      <Header after={BUTTONS} />
       {/* The hook keeps rows still itself; the browser's scroll anchoring would fight it. */}
-      <div ref={scroller} style={{ flex: 1, overflow: 'auto', overflowAnchor: 'none' }}>
+      <div ref={scroller} style={{ flex: 1, overflow: 'auto', scrollbarGutter: 'stable', overflowAnchor: 'none' }}>
         <div style={{ height: v.getTotalSize(), position: 'relative' }}>
           {v.getVirtualItems().map((item) => (
             <div key={item.index} style={{ position: 'absolute', top: item.start, height: ROW, left: 0, right: 0 }}>
@@ -131,8 +169,8 @@ function Row({ row, onToggle, expand }: { row: TreeRow | undefined; onToggle: (p
     expand(row.path)
   }
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 6, height: ROW, paddingLeft: 8 + row.depth * 18 }} className="row">
-      <span style={{ width: 14, color: '#999', userSelect: 'none' }} onClick={() => row.hasChildren && onToggle(row.path)}>
+    <div style={{ display: 'flex', alignItems: 'center', gap: 6, height: ROW, paddingLeft: 8 + row.depth * 18, paddingRight: 8 }} className="row">
+      <span style={{ flex: '0 0 14px', color: '#999', userSelect: 'none' }} onClick={() => row.hasChildren && onToggle(row.path)}>
         {row.hasChildren ? (row.collapsed ? '▸' : '▾') : row.childrenLoading ? '·' : ''}
       </span>
       {row.status === 'loading' ? (
@@ -140,6 +178,7 @@ function Row({ row, onToggle, expand }: { row: TreeRow | undefined; onToggle: (p
       ) : editing ? (
         <input
           autoFocus
+          style={{ flex: 1, minWidth: 0 }}
           defaultValue={text}
           onBlur={(e) => {
             setEditing(false)
@@ -148,15 +187,18 @@ function Row({ row, onToggle, expand }: { row: TreeRow | undefined; onToggle: (p
           onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
         />
       ) : (
-        <span onDoubleClick={() => setEditing(true)} style={{ color: row.values?.type === 'task' ? '#292929' : '#4b4b9b' }}>
+        <span onDoubleClick={() => setEditing(true)} style={{ ...CLIP, flex: 1, minWidth: 0, color: row.values?.type === 'task' ? '#292929' : '#4b4b9b' }}>
           {text || <i style={{ color: '#bbb' }}>untitled</i>}
         </span>
       )}
       {row.status === 'ready' && (
-        <span style={{ marginLeft: 'auto', marginRight: 8, color: '#aaa', fontSize: 12 }}>
-          <span onClick={addChild} title="Add a child">＋</span>{' '}
-          {row.depth > 0 && <span onClick={() => void writer.archive(row.id)} title="Archive">×</span>}
-        </span>
+        <>
+          <Cells values={row.values} />
+          <span style={{ flex: `0 0 ${BUTTONS}px`, textAlign: 'right', color: '#aaa', fontSize: 12 }}>
+            <span onClick={addChild} title="Add a child">＋</span>{' '}
+            {row.depth > 0 && <span onClick={() => void writer.archive(row.id)} title="Archive">×</span>}
+          </span>
+        </>
       )}
     </div>
   )
@@ -175,10 +217,12 @@ function Tasks() {
       <div style={{ padding: '0 8px 8px', color: '#888' }}>
         Tasks{text ? ` containing “${text}”` : ''}: {find.done ? find.total : `${find.total}+`}
       </div>
-      <div style={{ flex: 1, overflow: 'auto', padding: '0 8px' }}>
+      <Header />
+      <div style={{ flex: 1, overflow: 'auto', scrollbarGutter: 'stable', padding: '0 8px' }}>
         {find.rows.map((row) => (
-          <div key={row.id} style={{ height: ROW, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-            {row.status === 'loading' ? '…' : String(row.values?.text ?? '')}
+          <div key={row.id} style={{ display: 'flex', alignItems: 'center', gap: 6, height: ROW }}>
+            <span style={{ ...CLIP, flex: 1, minWidth: 0 }}>{row.status === 'loading' ? '…' : String(row.values?.text ?? '')}</span>
+            <Cells values={row.values} />
           </div>
         ))}
         {!find.done && (
