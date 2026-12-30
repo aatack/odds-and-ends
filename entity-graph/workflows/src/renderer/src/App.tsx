@@ -520,7 +520,7 @@ function AppMenu({ mobile, onSignOut, onCloseSource }: { mobile: boolean; onSign
 function FocusWidget({ info, mobile }: { info: ItemInfo; mobile: boolean }) {
   const w = useItems()
   const open = (id: string) => w.open({ kind: 'event', id })
-  if (info.type === 'file') return <FileFocus info={info} mobile={mobile} />
+  if (info.type === 'file') return <FileFocus key={info.id} info={info} mobile={mobile} />
   if (info.type === 'link' || info.type === 'github_pr') return <LinkFocus info={info} />
   if (info.type === 'computer') return <ComputerFocus info={info} />
   if (info.type === 'slack_message' || info.type === 'slack_channel') return <SlackMessages info={info} />

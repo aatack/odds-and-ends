@@ -4,7 +4,7 @@
 // through the backend (fileData, fileText), as a blob here, so the phone shows them as the window does.
 
 import { Check, ChevronDown, Copy, Download, FileText, Pencil, RefreshCw, ZoomIn, ZoomOut, Maximize } from 'lucide-react'
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { TransformComponent, TransformWrapper } from 'react-zoom-pan-pinch'
 import type { ItemInfo } from '../../shared/types'
 import { Dropdown, DropdownItem } from './components/ui/Dropdown'
@@ -13,6 +13,7 @@ import { Markdown } from './components/ui/Markdown'
 import { Editor } from './Editor'
 import type { Egdb } from 'egdb-client'
 import { asFile, pasteInto } from './paste'
+import type { WebviewTag } from 'electron'
 import { api } from './useWorkflows'
 
 const PdfPreview = lazy(() => import('./FilePreviews').then((m) => ({ default: m.PdfPreview })))
@@ -213,7 +214,7 @@ export function FileFocus({ info, mobile = false }: { info: ItemInfo; mobile?: b
         ) : isText && (plain || !preview) ? (
           <TextFile itemId={info.id} name={name} text={text.text!} editable={text.editable} onSaved={again} />
         ) : isText && preview ? (
-          <TextPreview kind={preview} text={text.text!} url={blob.url} />
+          <TextPreview id={info.id} kind={preview} text={text.text!} url={blob.url} />
         ) : kind === 'image' ? (
           blob.url && <ZoomImage url={blob.url} name={name} />
         ) : kind === 'pdf' ? (
@@ -336,9 +337,9 @@ function TextFile({ itemId, name, text, editable, onSaved }: { itemId: string; n
   )
 }
 
-/** How text looks: markdown drawn, HTML in a frame that runs nothing, an SVG as an image, a CSV as a table, Typst
+/** How text looks: markdown drawn, HTML as a page (HtmlPage), an SVG as an image, a CSV as a table, Typst
  *  compiled to its pages. */
-function TextPreview({ kind, text, url }: { kind: Preview; text: string; url: string | null }) {
+function TextPreview({ id, kind, text, url }: { id: string; kind: Preview; text: string; url: string | null }) {
   if (kind === 'typst')
     return (
       <Suspense fallback={<p className="muted">Opening…</p>}>
@@ -346,7 +347,7 @@ function TextPreview({ kind, text, url }: { kind: Preview; text: string; url: st
       </Suspense>
     )
   if (kind === 'markdown') return <div className="file-markdown"><Markdown text={text} /></div>
-  if (kind === 'html') return <iframe className="file-html" sandbox="" srcDoc={text} title="Preview" />
+  if (kind === 'html') return <HtmlPage id={id} text={text} url={url} />
   if (kind === 'svg') return url ? <ZoomImage url={url} name="SVG" /> : null
   const rows = parseCsv(text)
   return (
@@ -363,6 +364,39 @@ function TextPreview({ kind, text, url }: { kind: Preview; text: string; url: st
       {rows.length > 2000 && <p className="muted">The first 2000 rows of {rows.length}.</p>}
     </div>
   )
+}
+
+/**
+ * HTML, as a browser shows it. In the app, a webview on an address of its own (main/filePages.ts), apart from the app:
+ * its scripts and storage work, and so does what it loads by relative path. On the phone, a frame with no origin (it
+ * must not have the app's, which holds the token): its scripts run, but it has no storage and nothing beside it.
+ */
+function HtmlPage({ id, text, url }: { id: string; text: string; url: string | null }) {
+  const ref = useRef<WebviewTag>(null)
+  const [src, setSrc] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const inApp = !!window.workflows?.filePage
+  useEffect(() => {
+    if (!inApp) return
+    let gone = false
+    window.workflows!.filePage!(id)
+      .then((at) => !gone && setSrc(at))
+      .catch((e: Error) => !gone && setError(e.message))
+    return () => {
+      gone = true
+    }
+  }, [id, inApp])
+  // Read again (its bytes are a new blob): the page is loaded again, what it loads from beside it too.
+  const shown = useRef(url)
+  useEffect(() => {
+    if (!url || shown.current === url) return
+    const first = shown.current === null
+    shown.current = url
+    if (!first) ref.current?.reloadIgnoringCache()
+  }, [url])
+  if (!inApp) return <iframe className="file-html" sandbox="allow-scripts allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox" srcDoc={text} title="Preview" />
+  if (error) return <div className="error">{error}</div>
+  return src ? <webview ref={ref} className="file-html" src={src} partition="files" allowpopups={'true' as unknown as boolean} /> : <p className="muted">Opening…</p>
 }
 
 /** CSV's rows: quoted fields may hold commas, newlines and doubled quotes. */

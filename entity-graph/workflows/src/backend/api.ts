@@ -13,7 +13,7 @@ import { catalog } from '../engine/mcp'
 import { egdbCall, type EgdbTarget } from './egdbProxy'
 import { found, startFind, stopFind } from '../engine/aiFind'
 
-type Methods = Omit<WorkflowsAPI, 'onChange' | 'onBack' | 'onForward' | 'onLinkStatus' | 'setUser' | 'openSource' | 'closeSource' | 'setToken' | 'token' | 'copyFile' | 'computerStream'>
+type Methods = Omit<WorkflowsAPI, 'onChange' | 'onBack' | 'onForward' | 'onLinkStatus' | 'setUser' | 'openSource' | 'closeSource' | 'setToken' | 'token' | 'copyFile' | 'filePage' | 'computerStream'>
 type Handlers = { [K in keyof Methods]: (...args: Parameters<Methods[K]>) => unknown }
 
 /** Calls that need nobody signed in: signing in, seeing who there is to sign in as, and which source it is (the phone asks first). */

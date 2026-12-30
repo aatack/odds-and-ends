@@ -6,9 +6,13 @@ import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, clipboard, ipcMain, safeStorage, session, shell, type WebContents } from 'electron'
 import { isRemote, sourceFile } from '../backend/info'
 import { backend, remote, type Backend } from './backend'
+import { FILES, FILE_SCHEME, keepToFile, registerFileScheme, serveFilePages } from './filePages'
 
 // A profile of its own (local storage, window state), apart from the older app's, so the two run side by side.
 app.setPath('userData', join(app.getPath('appData'), 'workflows-egdb'))
+
+// HTML files' own scheme (filePages.ts): it must be known before the app is ready.
+registerFileScheme()
 
 /** The session a link's page is shown in (LinkFocus's webview). */
 const LINKS = 'persist:links'
@@ -92,13 +96,15 @@ async function main(): Promise<void> {
   // Chrome, without Electron or the app in its user agent: Google refuses to sign in a browser it takes for embedded.
   const links = session.fromPartition(LINKS)
   links.setUserAgent(links.getUserAgent().replace(/ Electron\/\S+/, '').replace(new RegExp(` ${app.getName()}/\\S+`, 'i'), ''))
-  // A guest is somebody else's page: no preload, no node, its own sandbox, only http(s), only in the links' session.
+  // A guest is somebody else's page: no preload, no node, its own sandbox, only http(s) in the links' and
+  // computers' sessions, and only a file's page in the files'.
   win.webContents.on('will-attach-webview', (event, preferences, params) => {
     delete preferences.preload
     preferences.nodeIntegration = false
     preferences.contextIsolation = true
     preferences.sandbox = true
-    if (!/^https?:/.test(params.src) || (params.partition !== LINKS && params.partition !== COMPUTERS)) event.preventDefault()
+    const allowed = params.partition === FILES ? params.src.startsWith(`${FILE_SCHEME}://`) : (params.partition === LINKS || params.partition === COMPUTERS) && /^https?:/.test(params.src)
+    if (!allowed) event.preventDefault()
   })
   win.webContents.on('did-attach-webview', (_e, guest) => {
     // A sign-in's popup (window.open with a size: Google's, GitHub's) opens in a window of the app, in the same session,
@@ -111,6 +117,7 @@ async function main(): Promise<void> {
     })
     // Each page it goes to, with its HTTP status, for LinkFocus to show an error page where Chrome would.
     guest.on('did-navigate', (_e, _url, code, status) => !win.isDestroyed() && win.webContents.send('linkStatus', guest.id, code, status))
+    if (guest.session === session.fromPartition(FILES)) keepToFile(guest, (url) => void shell.openExternal(url))
     // The view's keys still work while the page has the keyboard.
     guest.on('before-input-event', (event, input) => navKeys(win.webContents, event, input))
   })
@@ -179,6 +186,17 @@ async function main(): Promise<void> {
     if (!current) throw new Error('Open a source first.')
     const { id, headers } = (await current.call('computerHeaders', [itemId], user)) as { id: string; headers: Record<string, string> }
     streamHeaders.set(id, headers)
+  })
+
+  // An HTML file's page, for its webview: its address (filePages.ts). A remote source's path names nothing here.
+  const servePage = serveFilePages()
+  ipcMain.handle('filePage', async (_e, itemId: string, user: string | null) => {
+    if (!current) throw new Error('Open a source first.')
+    const from = current
+    const data = async () => (await from.call('fileData', [itemId], user)) as { name: string; base64: string }
+    const { path } = (await from.call('fileText', [itemId], user)) as { path: string | null }
+    const { name } = await data()
+    return servePage(itemId, { name, path: isRemote(from.file) ? null : path, read: async () => Buffer.from((await data()).base64, 'base64') })
   })
 
   // A file item onto the clipboard as a file: its own path when it is a file on this machine, otherwise its bytes

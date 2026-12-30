@@ -496,6 +496,8 @@ export interface WorkflowsAPI {
    * the temporary folder), for a file manager or another app to paste. The phone has none.
    */
   copyFile?: (itemId: string) => Promise<void>
+  /** The app on this machine only: the address of an HTML file item's page, for its webview (main/filePages.ts). */
+  filePage?: (itemId: string) => Promise<string>
   /** Wakes a bot now, whatever its debounce says. */
   wakeBot: (id: string) => Promise<void>
   /** Find with AI (engine/aiFind.ts): starts a find for what was typed, and answers its id. */
@@ -605,6 +607,6 @@ export const API_METHODS = [
   'source', 'phone', 'setPhoneTailnet', 'setPhonePort', 'setPhoneTailnetPort', 'regeneratePhoneToken',
 ] as const satisfies readonly ApiMethod[]
 
-type ApiMethod = Exclude<keyof WorkflowsAPI, 'onChange' | 'onBack' | 'onForward' | 'onLinkStatus' | 'setUser' | 'openSource' | 'closeSource' | 'setToken' | 'token' | 'copyFile' | 'computerStream'>
+type ApiMethod = Exclude<keyof WorkflowsAPI, 'onChange' | 'onBack' | 'onForward' | 'onLinkStatus' | 'setUser' | 'openSource' | 'closeSource' | 'setToken' | 'token' | 'copyFile' | 'filePage' | 'computerStream'>
 /** Fails to compile while a call is left out of API_METHODS. */
 export const API_METHODS_COMPLETE: Exclude<ApiMethod, (typeof API_METHODS)[number]> extends never ? true : never = true

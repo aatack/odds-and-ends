@@ -666,7 +666,10 @@ test/          engine.mts: the whole engine with a fake gh and fake bots;
   finder, notes and pages keep to a reading column by padding (`--gutter` in styles.css: 12px from each edge, centred, at most 920px wide; a row's margin icons sit in the row beside it, so no room is kept for them; topic b38751ba); a focus that wants the
   whole width fills it (`view-body fill`: a file, a bot, a link, whose focus is the page itself,
   `LinkFocus`: in the app a locked-down webview in the `persist:links` session, top-level as in a browser so sign-ins
-  work and last, its user agent without Electron's name; on the phone a frame).
+  work and last, its user agent without Electron's name; on the phone a frame). An HTML file's preview is a webview too
+  (`HtmlPage`, `main/filePages.ts`): in the in-memory `files` session, at `yawn-file://<a host per item>/<name>`, read from
+  the backend on each load, with the page assets beside a file on this machine (never data files, dotfiles or anything
+  outside its folder); links out open in the browser. On the phone it is a frame with scripts but no origin.
   **Next** (a button in every header on the desktop, in the menu on the phone, and Ctrl+Enter anywhere)
   goes to the next item assigned to you that you haven't looked at in the last half hour, never the one on screen.
 - **The items view** (`ItemsList`) is what shows when the stack is empty, and

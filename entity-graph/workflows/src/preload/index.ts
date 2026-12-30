@@ -18,6 +18,7 @@ const setUser = (u: string | null) => {
 const openSource = (path: string, token?: string) => ipcRenderer.invoke('openSource', path, token)
 const closeSource = () => ipcRenderer.invoke('closeSource')
 const copyFile = (itemId: string) => ipcRenderer.invoke('copyFile', itemId, user)
+const filePage = (itemId: string) => ipcRenderer.invoke('filePage', itemId, user)
 const computerStream = (itemId: string) => ipcRenderer.invoke('computerStream', itemId, user)
 
 const onLinkStatus = (cb: (guestId: number, code: number, status: string) => void) => {
@@ -26,6 +27,6 @@ const onLinkStatus = (cb: (guestId: number, code: number, status: string) => voi
   return () => ipcRenderer.removeListener('linkStatus', listener)
 }
 
-const api = { ...calls, setUser, openSource, closeSource, copyFile, computerStream, onLinkStatus, onBack: on('back'), onForward: on('forward'), onChange: on('changed') } as unknown as WorkflowsAPI
+const api = { ...calls, setUser, openSource, closeSource, copyFile, filePage, computerStream, onLinkStatus, onBack: on('back'), onForward: on('forward'), onChange: on('changed') } as unknown as WorkflowsAPI
 
 contextBridge.exposeInMainWorld('workflows', api)
