@@ -2,6 +2,7 @@ import { useVirtualizer, type Virtualizer } from '@tanstack/react-virtual'
 import { f, op, pathKey, type Follow, type Path, type TreeRow } from 'egdb-client'
 import { useFind, useUndo, useWalk, useWrite } from 'egdb-client/react'
 import { useRef, useState } from 'react'
+import { roundTrip, setRoundTrip } from './delay'
 
 const ROW = 26
 const FOLLOW: Follow = { list: [['child', 'outbound', 'list'], ['child', 'outbound', 'task']] }
@@ -12,24 +13,48 @@ export function App() {
   const writer = useWrite()
   const history = useUndo()
   return (
-    <div style={{ display: 'flex', height: '100vh', font: '14px system-ui', color: '#292929' }}>
-      <div style={{ flex: 2, display: 'flex', flexDirection: 'column', borderRight: '1px solid #eee' }}>
-        <div style={{ display: 'flex', gap: 6, margin: 8 }}>
-          <input
-            placeholder="Show rows whose text contains…"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            style={{ flex: 1, padding: 6 }}
-          />
-          <button disabled={history.undo === 0} onClick={() => void writer.undo()}>Undo</button>
-          <button disabled={history.redo === 0} onClick={() => void writer.redo()}>Redo</button>
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', font: '14px system-ui', color: '#292929' }}>
+      <DelaySetting />
+      <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
+        <div style={{ flex: 2, display: 'flex', flexDirection: 'column', borderRight: '1px solid #eee' }}>
+          <div style={{ display: 'flex', gap: 6, margin: 8 }}>
+            <input
+              placeholder="Show rows whose text contains…"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              style={{ flex: 1, padding: 6 }}
+            />
+            <button disabled={history.undo === 0} onClick={() => void writer.undo()}>Undo</button>
+            <button disabled={history.redo === 0} onClick={() => void writer.redo()}>Redo</button>
+          </div>
+          <Outline text={text} />
         </div>
-        <Outline text={text} />
-      </div>
-      <div style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
-        <Tasks text={text} />
+        <div style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
+          <Tasks text={text} />
+        </div>
       </div>
     </div>
+  )
+}
+
+function DelaySetting() {
+  const [ms, setMs] = useState(() => String(roundTrip()))
+  return (
+    <label style={{ display: 'flex', alignItems: 'center', gap: 6, padding: 8, borderBottom: '1px solid #eee' }}>
+      Simulated network delay (round trip)
+      <input
+        type="number"
+        min={0}
+        step={10}
+        value={ms}
+        onChange={(e) => {
+          setMs(e.target.value)
+          setRoundTrip(Number(e.target.value))
+        }}
+        style={{ width: 70, padding: 4 }}
+      />
+      ms, added to every request
+    </label>
   )
 }
 

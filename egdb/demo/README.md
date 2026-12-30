@@ -10,7 +10,7 @@ cargo run --release --features server --bin egdb-server -- demo.db
 
 # 2. the demo (from egdb/demo/); this also builds ../client
 npm install
-npm run seed          # ~12k entities: node seed.mjs [url] [depth] [fanout]
+npm run seed          # 200k entities: node seed.mjs [url] [entities]
 npm run dev           # proxies /api to EGDB_URL (default http://127.0.0.1:7878)
 ```
 
@@ -19,6 +19,8 @@ so after a `git pull` there is nothing to rebuild.
 
 Try:
 
+- Set the simulated network delay at the top. It is a round trip in ms, added to
+  every request in the browser, and kept in local storage.
 - Scroll far down. The footer shows the anchor (the first row on screen) and
   how many rows are calculated: always a few dozen.
 - Click ▾ to fold a row: no request is sent.
