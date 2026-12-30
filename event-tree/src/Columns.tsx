@@ -173,10 +173,12 @@ function Row({ up, id, state, onOver }: { up: string; id: string; state: string;
   const d = decision(id)
   const here = up === ui.focus
   const open = (e: MouseEvent) => {
-    // In a column to the left, the row that is open leads back there
-    if (!isPlain(e) || (!here && `${ui.focus}/`.startsWith(`${path}/`))) return
+    if (!isPlain(e)) return
     e.stopPropagation()
-    go(path)
+    if (here) return go(path)
+    // A row in a column to the left leads back to that column, and is the chosen one there
+    ui.cursor.set(up, id)
+    go(up)
   }
   return (
     <div className={`item ${state}`}>
