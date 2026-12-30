@@ -346,4 +346,68 @@ describe.skipIf(!haveServer)('hooks', () => {
     const { result: off } = renderHook(() => useFind({ filter: f.eq('type', 'list'), fromCache: false }), { wrapper: wrapper(fresh()) })
     expect(off.current.rows).toEqual([])
   })
+
+  it('discardUnused forgets what no hook reads, and it loads again when needed', async () => {
+    // A branch of its own: the tests above change the tree.
+    const own = await server.client.createBranch(crypto.randomUUID())
+    await server.client.write({ branch: own, author: 'test', ops: treeOps(5, 6) })
+    const egdb = new Egdb({ client: server.client, branch: own, author: 'test' })
+    let range = { start: 0, end: 30 }
+    let type = 'list'
+    let limit = 5
+    const { result, rerender } = renderHook(
+      () => ({
+        walk: useWalk({ root: ['root'], follow: query.follow, range }),
+        find: useFind({ filter: f.eq('type', type), limit, pageSize: 10 }),
+      }),
+      { wrapper: wrapper(egdb) },
+    )
+    const size = () => egdb.store.get(egdb.cacheAtom).base.size
+    const settled = () =>
+      waitFor(() => {
+        expect(result.current.walk.loading || result.current.find.loading).toBe(false)
+        expect(result.current.find.rows).toHaveLength(limit)
+      })
+    await settled()
+    type = 'task'
+    rerender()
+    await settled()
+    // A write that undo can reach stays, though nothing shows it.
+    await act(() => egdb.write(op.set('discard.1', 'text', 'x')))
+    await act(async () => void (await egdb.loadAll(f.notNull('type'), [['child', 'outbound']])))
+    expect(size()).toBeGreaterThanOrEqual(order.length)
+
+    let requests = 0
+    for (const name of ['walk', 'find', 'values', 'links'] as const) {
+      const call = egdb.client[name].bind(egdb.client) as (...args: unknown[]) => unknown
+      egdb.client[name] = ((...args: unknown[]) => (requests++, call(...args))) as never
+    }
+    const before = { walk: result.current.walk.rows, find: result.current.find.rows }
+    const held = size()
+    let gone = 0
+    act(() => void (gone = egdb.discardUnused()))
+    expect(gone).toBe(held - size())
+    expect(size()).toBeLessThan(400)
+    expect(egdb.view().get('discard.1')?.values?.text).toBe('x')
+    // The same rows, with nothing to load; and a second press finds nothing more.
+    expect(result.current.walk.rows).toEqual(before.walk)
+    expect(result.current.find.rows).toEqual(before.find)
+    act(() => void (gone = egdb.discardUnused()))
+    expect(gone).toBe(0)
+    await act(() => new Promise((r) => setTimeout(r, 50)))
+    expect(requests).toBe(0)
+
+    // More rows of the find, the earlier find, and rows further down the walk all load.
+    limit = 25
+    rerender()
+    await settled()
+    expect(result.current.find.rows.every((r) => r.status === 'ready')).toBe(true)
+    type = 'list'
+    range = { start: 180, end: 210 }
+    rerender()
+    await settled()
+    expect(requests).toBeGreaterThan(0)
+    expect(result.current.find.rows.every((r) => r.values?.type === 'list')).toBe(true)
+    await waitFor(() => expect(result.current.walk.rowAt(209)?.path.join('/')).toBe(order[209]))
+  })
 })

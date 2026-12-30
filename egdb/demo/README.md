@@ -27,6 +27,8 @@ Try:
   by endpoint, time and size. Each half has its own under its search box: rows,
   and how many entities its last calculation read from the cache and how long it
   took. Point at a stat to see what it means.
+- Press "Discard unused" to forget the cached entities that neither half needs for
+  what it shows now. Scroll or search again to see them load.
 - Scroll far down. The walk still reads only the entities near the screen.
 - Click ▾ to fold a row: no request is sent.
 - Type in the left box to filter the rows of the walk. The table stays at the same place in the

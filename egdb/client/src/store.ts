@@ -120,6 +120,12 @@ interface Batch {
 /** The server's answer to one request of a write, and how many of the write's ops it held. */
 type Sent = WriteResult & { ops: number }
 
+/**
+ * What something on screen reads, for `Egdb.discardUnused`: called then, it reads from `view` every entity that it
+ * needs, and names in `find` each find query (its key) that it shows.
+ */
+export type CacheUse = (view: EntityView, find: (key: string) => void) => void
+
 /** One `useFind` query's results so far. */
 export interface FindState {
   ids: EntityId[]
@@ -161,6 +167,8 @@ export class Egdb {
   private readonly stamps = new Map<EntityId, number>()
   private readonly preloads = new Map<string, 'running' | 'done'>()
   private queued: { ids: Set<EntityId>; groups: Map<GroupKey, LinkPair> } | null = null
+  /** What is on screen now (`use`). */
+  private readonly uses = new Set<CacheUse>()
   private pendingId = 0
   /** Inside `batch`: how deep, and the writes held until the outermost one returns. */
   private batchDepth = 0
@@ -792,6 +800,49 @@ export class Egdb {
     } catch (error) {
       this.fail(error)
     }
+  }
+
+  // --- discarding --------------------------------------------------------------
+
+  /** Say what something on screen reads, so that `discardUnused` keeps it. The hooks do. Answers how to stop. */
+  use(use: CacheUse): () => void {
+    this.uses.add(use)
+    return () => void this.uses.delete(use)
+  }
+
+  /**
+   * Forget every cached entity that is not in use, and the results of the finds that are not. In use: what the
+   * mounted `useWalk`, `useFind` and `useEntity` hooks read (`use`), what unsaved writes and the batches that undo
+   * and redo can reach touch, and `keep` (for what is read some other way, such as `view()` or `findLoaded`). What is
+   * forgotten loads again when it is next needed. No request is made. Answers how many entities went.
+   */
+  discardUnused(options: { keep?: Iterable<EntityId> } = {}): number {
+    const state = this.store.get(this.cacheAtom)
+    const view = this.view()
+    const kept = new Set<EntityId>(options.keep)
+    const reader: EntityView = {
+      get: (id) => {
+        kept.add(id)
+        return view.get(id)
+      },
+    }
+    const shown = new Set<string>()
+    for (const use of this.uses) use(reader, (key) => shown.add(key))
+    // A find with a page on its way will add to the rows it has, so it stays too.
+    const finds = new Map([...this.store.get(this.findsAtom)].filter(([key, find]) => shown.has(key) || find.loading))
+    for (const find of finds.values()) {
+      for (const id of find.ids) kept.add(id)
+      // Its rows are corrected for these from the cache.
+      for (const id of this.writtenSince(find.since)) kept.add(id)
+    }
+    for (const { ops } of [...state.pending, ...this.done, ...this.undone]) for (const id of entitiesOf(ops)) kept.add(id)
+
+    const base = new Map([...state.base].filter(([id]) => kept.has(id)))
+    // What a preload brought may be gone: let it run again.
+    this.preloads.clear()
+    this.store.set(this.findsAtom, finds)
+    this.store.set(this.cacheAtom, (now) => ({ ...now, base }))
+    return state.base.size - base.size
   }
 
   // --- the change feed ---------------------------------------------------------

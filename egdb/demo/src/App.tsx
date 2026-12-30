@@ -104,6 +104,12 @@ function Toolbar() {
         </Stat>
         <Stat label="Received" title="Response bodies, after decompression">{Math.round(requests.bytes / 1024).toLocaleString()} KB</Stat>
         <Stat label="Unsaved writes" title="Shown here, but not confirmed by the server yet">{cache.pending.length}</Stat>
+        <button
+          onClick={() => egdb.discardUnused()}
+          title="Forget every cached entity that neither half needs for what it shows now. They load again when needed"
+        >
+          Discard unused
+        </button>
       </StatBar>
     </div>
   )

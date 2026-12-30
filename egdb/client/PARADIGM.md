@@ -23,7 +23,7 @@ Thus each change on the screen is a calculation in memory. Only data that is not
 - An entity can be partly loaded:
   - Values not loaded: the row shows as `loading`.
   - Values loaded, links not loaded: the row shows, and `childrenLoading` is true. Its children show when the links arrive.
-- The cache does not forget entities. A refresh (`Egdb.refresh`) reads all of them again.
+- The cache does not forget entities by itself. A refresh (`Egdb.refresh`) reads all of them again. `Egdb.discardUnused` forgets those that no mounted hook reads and no unsaved or undoable write touches; pass `keep` for entities read some other way. They load again when needed.
 
 ## 3. The walk is calculated in the browser
 

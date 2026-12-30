@@ -29,4 +29,4 @@ export {
   type WalkWindow,
   type WindowRequest,
 } from './walk.js'
-export { Egdb, queryKey, stableJson, type EgdbOptions, type FindQueryOptions, type FindState, type JotaiStore } from './store.js'
+export { Egdb, queryKey, stableJson, type CacheUse, type EgdbOptions, type FindQueryOptions, type FindState, type JotaiStore } from './store.js'

@@ -7,7 +7,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import type { EntityRecord, EntityView } from '../cache.js'
 import { localize, rowsOf, type FindRowView } from '../find.js'
 import { op } from '../ops.js'
-import { stableJson, queryKey, type Egdb, type FindQueryOptions } from '../store.js'
+import { stableJson, queryKey, type CacheUse, type Egdb, type FindQueryOptions } from '../store.js'
 import type { Change, EntityId, Filter, Follow, LinkPair, LogFilter, Op, Path, Sort, Value, WriteResult } from '../types.js'
 import { computeWindow, countBefore, pathKey, type TreeRow, type WalkQuery } from '../walk.js'
 
@@ -31,6 +31,15 @@ export function useEntityView(): EntityView {
   return useAtomValue(egdb.viewAtom, { store: egdb.store })
 }
 
+/** Tells `Egdb.discardUnused` what the calling hook reads, as of its last render. */
+function useCacheUse(egdb: Egdb, use: CacheUse) {
+  const latest = useRef(use)
+  useLayoutEffect(() => {
+    latest.current = use
+  })
+  useEffect(() => egdb.use((view, find) => latest.current(view, find)), [egdb])
+}
+
 // --- entities ----------------------------------------------------------------
 
 /**
@@ -46,6 +55,7 @@ export function useEntity(id: EntityId, groups: readonly LinkPair[] = []): Entit
     if (missing) void egdb.load([id], groups)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [egdb, id, missing, groupsKey])
+  useCacheUse(egdb, (v) => void v.get(id))
   return { ...(record ?? { id, links: {} }), status: record?.values ? 'ready' : 'loading' }
 }
 
@@ -245,12 +255,16 @@ export function useWalk(params: UseWalkParams): UseWalkResult {
   // chunk asks for the same window, so nothing is calculated again.
   const from = Math.floor((visible.start - overscan - anchorIndex) / chunk) * chunk
   const to = Math.ceil((visible.end + overscan - anchorIndex) / chunk) * chunk
+  const request = { root, anchor, query, offset: from, limit: Math.max(0, to - from), lookahead }
   const window = useMemo(
-    () => computeWindow(view, { root, anchor, query, offset: from, limit: Math.max(0, to - from), lookahead }),
+    () => computeWindow(view, request),
     // The keys stand for root, anchor and query, which are often new objects with the same content.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [view, rootKey, anchorKey, key, from, to, lookahead],
   )
+
+  // Calculated again only when the cache is discarded: it reads just what this window needs.
+  useCacheUse(egdb, (v) => void computeWindow(v, request))
 
   // Preload where the cache lacks data.
   const forward = window.missing.forward
@@ -418,6 +432,10 @@ export function useFind(params: UseFindParams): UseFindResult {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, state, key, fromCache])
   const rows = useMemo(() => rowsOf(view, ids.slice(offset, offset + limit)), [view, ids, offset, limit])
+  useCacheUse(egdb, (v, find) => {
+    find(key)
+    for (const row of rows) v.get(row.id)
+  })
   const refresh = useCallback(() => egdb.resetFind(key), [egdb, key])
   return {
     rows,
