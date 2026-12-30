@@ -1,8 +1,10 @@
 import { useVirtualizer, type Virtualizer } from '@tanstack/react-virtual'
 import { f, op, pathKey, type Follow, type Path, type TreeRow } from 'egdb-client'
-import { useFind, useUndo, useWalk, useWrite } from 'egdb-client/react'
-import { useRef, useState, type CSSProperties } from 'react'
+import { EgdbProvider, useEgdb, useFind, useUndo, useWalk, useWrite } from 'egdb-client/react'
+import { useAtomValue } from 'jotai/react'
+import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { roundTrip, setRoundTrip } from './delay'
+import { countReads, Reads, RenderStatItems, Stat, StatBar, useRenderStats, useRequestStats } from './stats'
 
 const ROW = 26
 const FOLLOW: Follow = { list: [['child', 'outbound', 'list'], ['child', 'outbound', 'task']] }
@@ -22,17 +24,27 @@ const CLIP: CSSProperties = { whiteSpace: 'nowrap', overflow: 'hidden', textOver
 export function App() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', font: '14px system-ui', color: '#292929' }}>
-      <DelaySetting />
+      <Toolbar />
       <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gridTemplateRows: 'minmax(0, 1fr)' }}>
         <div style={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-          <Outline />
+          <CountedReads>{(reads) => <Outline reads={reads} />}</CountedReads>
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', minHeight: 0, boxSizing: 'border-box', borderLeft: '1px solid #eee' }}>
-          <Tasks />
+          <CountedReads>{(reads) => <Tasks reads={reads} />}</CountedReads>
         </div>
       </div>
     </div>
   )
+}
+
+/** Gives one half an `Egdb` that counts what that half reads. */
+function CountedReads({ children }: { children: (reads: Reads) => ReactNode }) {
+  const egdb = useEgdb()
+  const { reads, counted } = useMemo(() => {
+    const reads = new Reads()
+    return { reads, counted: countReads(egdb, reads) }
+  }, [egdb])
+  return <EgdbProvider egdb={counted}>{children(reads)}</EgdbProvider>
 }
 
 function Search({ placeholder, text, onChange }: { placeholder: string; text: string; onChange: (text: string) => void }) {
@@ -67,11 +79,38 @@ function Header({ after = 0 }: { after?: number }) {
   )
 }
 
+/** The settings and stats of the whole client. */
+function Toolbar() {
+  const egdb = useEgdb()
+  const cache = useAtomValue(egdb.cacheAtom, { store: egdb.store })
+  const requests = useRequestStats()
+  const endpoints = Object.entries(requests.byEndpoint).sort(([, a], [, b]) => b - a)
+  return (
+    <div style={{ padding: 8, borderBottom: '1px solid #eee' }}>
+      <StatBar>
+        <DelaySetting />
+        <Stat label="Entities in cache">{cache.base.size.toLocaleString()}</Stat>
+        <Stat label="Requests" title="Sent since the page loaded, by endpoint">
+          {requests.sent.toLocaleString()}
+          {endpoints.length > 0 && ` (${endpoints.map(([name, n]) => `${name} ${n}`).join(', ')})`}
+        </Stat>
+        <Stat label="In flight">{requests.inFlight}</Stat>
+        <Stat label="Failed">{requests.failed}</Stat>
+        <Stat label="Last request" title="From sending it to having its whole answer, with the simulated delay">
+          {requests.lastMs === null ? '–' : `${Math.round(requests.lastMs)} ms`}
+        </Stat>
+        <Stat label="Received" title="Response bodies, after decompression">{Math.round(requests.bytes / 1024).toLocaleString()} KB</Stat>
+        <Stat label="Unsaved writes" title="Shown here, but not confirmed by the server yet">{cache.pending.length}</Stat>
+      </StatBar>
+    </div>
+  )
+}
+
 function DelaySetting() {
   const [ms, setMs] = useState(() => String(roundTrip()))
   return (
-    <label style={{ display: 'flex', alignItems: 'center', gap: 6, padding: 8, borderBottom: '1px solid #eee' }}>
-      Simulated network delay (round trip)
+    <label title="A round trip, added to every request">
+      <span style={{ color: '#888' }}>Simulated delay</span>{' '}
       <input
         type="number"
         min={0}
@@ -81,14 +120,25 @@ function DelaySetting() {
           setMs(e.target.value)
           setRoundTrip(Number(e.target.value))
         }}
-        style={{ width: 70, padding: 4 }}
-      />
-      ms, added to every request
+        style={{ width: 60, padding: 4 }}
+      />{' '}
+      ms
     </label>
   )
 }
 
-function Outline() {
+/** The top of each half: its search box, then its stats. */
+function ViewBar({ search, stats }: { search: ReactNode; stats: ReactNode }) {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: 8 }}>
+      <div style={{ display: 'flex', gap: 6, height: 30 }}>{search}</div>
+      <StatBar>{stats}</StatBar>
+    </div>
+  )
+}
+
+function Outline({ reads }: { reads: Reads }) {
+  const measure = useRenderStats(reads)
   const [text, setText] = useState('')
   const writer = useWrite()
   const history = useUndo()
@@ -96,6 +146,7 @@ function Outline() {
   const scroller = useRef<HTMLDivElement>(null)
   const virtualizer = useRef<Virtualizer<HTMLDivElement, Element> | null>(null)
   const [range, setRange] = useState({ start: 0, end: 40 })
+  const started = measure.start()
   const walk = useWalk({
     root: ROOT,
     follow: FOLLOW,
@@ -108,6 +159,7 @@ function Outline() {
       if (v) v.scrollToOffset((v.scrollOffset ?? 0) + shift * ROW)
     },
   })
+  const stats = measure.stop(started)
   virtualizer.current = useVirtualizer({
     count: walk.count,
     getScrollElement: () => scroller.current,
@@ -127,11 +179,26 @@ function Outline() {
 
   return (
     <>
-      <div style={{ display: 'flex', gap: 6, margin: 8 }}>
-        <Search placeholder="Walk: rows whose text contains…" text={text} onChange={setText} />
-        <button disabled={history.undo === 0} onClick={() => void writer.undo()}>Undo</button>
-        <button disabled={history.redo === 0} onClick={() => void writer.redo()}>Redo</button>
-      </div>
+      <ViewBar
+        search={
+          <>
+            <Search placeholder="Walk: rows whose text contains…" text={text} onChange={setText} />
+            <button disabled={history.undo === 0} onClick={() => void writer.undo()}>Undo</button>
+            <button disabled={history.redo === 0} onClick={() => void writer.redo()}>Redo</button>
+          </>
+        }
+        stats={
+          <>
+            <Stat label="Rows" title={`On screen, of those known so far. ${walk.rows.length} are calculated`}>
+              {range.start.toLocaleString()}–{Math.min(range.end, walk.count).toLocaleString()} of {walk.count.toLocaleString()}
+              {walk.atEnd ? '' : '+'}
+            </Stat>
+            <RenderStatItems stats={stats} />
+            <Stat label="Anchor row" title={`Rows are counted from: ${walk.anchor.slice(1).join(' / ') || 'root'}`}>{walk.anchorIndex.toLocaleString()}</Stat>
+            {walk.loading && <span style={{ color: '#888' }}>loading</span>}
+          </>
+        }
+      />
       <Header after={BUTTONS} />
       {/* The hook keeps rows still itself; the browser's scroll anchoring would fight it. */}
       <div ref={scroller} style={{ flex: 1, overflow: 'auto', scrollbarGutter: 'stable', overflowAnchor: 'none' }}>
@@ -142,11 +209,6 @@ function Outline() {
             </div>
           ))}
         </div>
-      </div>
-      <div style={{ padding: '4px 8px', fontSize: 12, color: '#888', borderTop: '1px solid #eee' }}>
-        rows {range.start}–{range.end} of {walk.atEnd ? walk.count : `${walk.count}+`} · anchor row {walk.anchorIndex}:{' '}
-        {walk.anchor.slice(1).join(' / ') || 'root'} · computed {walk.rows.length}
-        {walk.loading ? ' · loading' : ''}
       </div>
     </>
   )
@@ -204,19 +266,29 @@ function Row({ row, onToggle, expand }: { row: TreeRow | undefined; onToggle: (p
   )
 }
 
-function Tasks() {
+function Tasks({ reads }: { reads: Reads }) {
+  const measure = useRenderStats(reads)
   const [text, setText] = useState('')
   const [limit, setLimit] = useState(50)
   const filter = text ? f.and(f.eq('type', 'task'), f.containsIgnoreCase('text', text)) : f.eq('type', 'task')
+  const started = measure.start()
   const find = useFind({ filter, limit, pageSize: 100 })
+  const stats = measure.stop(started)
   return (
     <>
-      <div style={{ display: 'flex', margin: 8 }}>
-        <Search placeholder="Find: tasks whose text contains…" text={text} onChange={setText} />
-      </div>
-      <div style={{ padding: '0 8px 8px', color: '#888' }}>
-        Tasks{text ? ` containing “${text}”` : ''}: {find.done ? find.total : `${find.total}+`}
-      </div>
+      <ViewBar
+        search={<Search placeholder="Find: tasks whose text contains…" text={text} onChange={setText} />}
+        stats={
+          <>
+            <Stat label="Rows" title="Listed below, of the matches known so far">
+              {find.rows.length.toLocaleString()} of {find.total.toLocaleString()}
+              {find.done ? '' : '+'}
+            </Stat>
+            <RenderStatItems stats={stats} />
+            {find.loading && <span style={{ color: '#888' }}>loading</span>}
+          </>
+        }
+      />
       <Header />
       <div style={{ flex: 1, overflow: 'auto', scrollbarGutter: 'stable', padding: '0 8px' }}>
         {find.rows.map((row) => (

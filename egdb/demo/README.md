@@ -23,8 +23,11 @@ Try:
 
 - Set the simulated network delay at the top. It is a round trip in ms, added to
   every request in the browser, and kept in local storage.
-- Scroll far down. The footer shows the anchor (the first row on screen) and
-  how many rows are calculated: always a few dozen.
+- Watch the stats. The toolbar has the client's: entities in the cache, requests
+  by endpoint, time and size. Each half has its own under its search box: rows,
+  and how many entities its last calculation read from the cache and how long it
+  took. Point at a stat to see what it means.
+- Scroll far down. The walk still reads only the entities near the screen.
 - Click ▾ to fold a row: no request is sent.
 - Type in the left box to filter the rows of the walk. The table stays at the same place in the
   tree. Clear the box to go back.
