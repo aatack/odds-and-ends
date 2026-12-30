@@ -1,6 +1,6 @@
 // Fill an egdb server with an outline to try the demo on:
 //   node seed.mjs [url] [depth] [fanout]
-// It makes a branch called "main" (or uses it) and writes a tree under `root`.
+// It makes the demo's branch (or uses it) and writes a tree under `root`.
 
 // It calls the HTTP API directly, so it needs no build of the client.
 
@@ -18,7 +18,9 @@ const op = {
 }
 
 const branches = await call('/branches')
-const branch = branches.find((b) => b.name === 'main')?.id ?? (await call('/create_branch', { name: 'main', parents: [] })).branch
+// The same id as in src/main.tsx.
+const branch = '00000000-0000-4000-8000-000000000001'
+if (!branches.some((b) => b.id === branch)) await call('/create_branch', { id: branch, parents: [] })
 
 const words = ['plan', 'draft', 'review', 'ship', 'fix', 'idea', 'notes', 'budget', 'design', 'test', 'call', 'read']
 let batch = [op.set('root', 'type', 'list'), op.set('root', 'text', 'Everything')]
