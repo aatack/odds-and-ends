@@ -1,13 +1,16 @@
 import { useVirtualizer, type Virtualizer } from '@tanstack/react-virtual'
-import { f, op, pathKey, type Follow, type Path, type TreeRow } from 'egdb-client'
+import { f, groupKey, op, pathKey, type EntityRecord, type Follow, type Path, type TreeRow } from 'egdb-client'
 import { EgdbProvider, useEgdb, useFind, useUndo, useWalk, useWrite } from 'egdb-client/react'
 import { useAtomValue } from 'jotai/react'
 import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { roundTrip, setRoundTrip } from './delay'
-import { countReads, Reads, RenderStatItems, Stat, StatBar, useRenderStats, useRequestStats } from './stats'
+import { countReads, Reads, RenderStatItems, ScanStatItems, Stat, StatBar, useRenderStats, useRequestStats } from './stats'
 
 const ROW = 26
 const FOLLOW: Follow = { list: [['child', 'outbound', 'list'], ['child', 'outbound', 'task']] }
+/** The one link group that `FOLLOW` follows, and only out of lists. */
+const CHILDREN = groupKey('child', 'outbound')
+const lacksChildren = (record: EntityRecord) => record.values?.type === 'list' && !record.links[CHILDREN] && !record.local
 const ROOT: Path = ['root']
 /** The fields shown beside each item's text, in both halves. Few items have them all. */
 const COLUMNS: { key: string; width: number; align?: 'right' }[] = [
@@ -27,7 +30,7 @@ export function App() {
       <Toolbar />
       <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gridTemplateRows: 'minmax(0, 1fr)' }}>
         <div style={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-          <CountedReads>{(reads) => <Outline reads={reads} />}</CountedReads>
+          <CountedReads lacksLinks={lacksChildren}>{(reads) => <Outline reads={reads} />}</CountedReads>
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', minHeight: 0, boxSizing: 'border-box', borderLeft: '1px solid #eee' }}>
           <CountedReads>{(reads) => <Tasks reads={reads} />}</CountedReads>
@@ -38,12 +41,12 @@ export function App() {
 }
 
 /** Gives one half an `Egdb` that counts what that half reads. */
-function CountedReads({ children }: { children: (reads: Reads) => ReactNode }) {
+function CountedReads({ lacksLinks, children }: { lacksLinks?: (record: EntityRecord) => boolean; children: (reads: Reads) => ReactNode }) {
   const egdb = useEgdb()
   const { reads, counted } = useMemo(() => {
-    const reads = new Reads()
+    const reads = new Reads(lacksLinks)
     return { reads, counted: countReads(egdb, reads) }
-  }, [egdb])
+  }, [egdb, lacksLinks])
   return <EgdbProvider egdb={counted}>{children(reads)}</EgdbProvider>
 }
 
@@ -132,17 +135,21 @@ function ViewBar({ search, stats }: { search: ReactNode; stats: ReactNode }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: 8 }}>
       <div style={{ display: 'flex', gap: 6, height: 30 }}>{search}</div>
-      <StatBar>{stats}</StatBar>
+      {/* Room for two lines, so that the halves' columns stay level. */}
+      <div style={{ minHeight: 36 }}>
+        <StatBar>{stats}</StatBar>
+      </div>
     </div>
   )
 }
 
 function Outline({ reads }: { reads: Reads }) {
-  const measure = useRenderStats(reads)
   const [text, setText] = useState('')
   const writer = useWrite()
   const history = useUndo()
   const [collapsed, setCollapsed] = useState<Path[]>([])
+  const folded = new Set(collapsed.map((path) => path[path.length - 1]!))
+  const measure = useRenderStats(reads, folded)
   const scroller = useRef<HTMLDivElement>(null)
   const virtualizer = useRef<Virtualizer<HTMLDivElement, Element> | null>(null)
   const [range, setRange] = useState({ start: 0, end: 40 })
@@ -194,6 +201,7 @@ function Outline({ reads }: { reads: Reads }) {
               {walk.atEnd ? '' : '+'}
             </Stat>
             <RenderStatItems stats={stats} />
+            <ScanStatItems stats={stats} />
             <Stat label="Anchor row" title={`Rows are counted from: ${walk.anchor.slice(1).join(' / ') || 'root'}`}>{walk.anchorIndex.toLocaleString()}</Stat>
             {walk.loading && <span style={{ color: '#888' }}>loading</span>}
           </>
