@@ -135,6 +135,26 @@ function DelaySetting() {
   )
 }
 
+/** A checkbox, kept in local storage under `key`. */
+function useAutoLoad(key: string) {
+  const [auto, setAuto] = useState(() => localStorage.getItem(key) === 'true')
+  const box = (
+    <label title="Load more rows as you scroll near the end of those loaded, with no button">
+      <input
+        type="checkbox"
+        checked={auto}
+        onChange={(e) => {
+          setAuto(e.target.checked)
+          localStorage.setItem(key, String(e.target.checked))
+        }}
+        style={{ margin: 0, verticalAlign: 'middle' }}
+      />{' '}
+      <span style={{ color: '#888' }}>Load automatically</span>
+    </label>
+  )
+  return [auto, box] as const
+}
+
 /** The top of each half: its search box, then its stats. */
 function ViewBar({ search, stats }: { search: ReactNode; stats: ReactNode }) {
   return (
@@ -149,6 +169,10 @@ function ViewBar({ search, stats }: { search: ReactNode; stats: ReactNode }) {
 }
 
 const CHUNK = 'egdb-demo.walk-chunk'
+const AUTO_WALK = 'egdb-demo.walk-auto'
+const AUTO_FIND = 'egdb-demo.find-auto'
+/** Rows the find lists at first, and adds at a time. */
+const FIND_ROWS = 50
 
 function Outline({ reads }: { reads: Reads }) {
   const [text, setText] = useState('')
@@ -157,6 +181,7 @@ function Outline({ reads }: { reads: Reads }) {
   const [collapsed, setCollapsed] = useState<Path[]>([])
   const [chunkText, setChunkText] = useState(() => localStorage.getItem(CHUNK) ?? '1000')
   const chunk = Math.max(1, Math.floor(Number(chunkText)) || 1000)
+  const [auto, autoBox] = useAutoLoad(AUTO_WALK)
   const measure = useRenderStats(reads)
   const scroller = useRef<HTMLDivElement>(null)
   const virtualizer = useRef<Virtualizer<HTMLDivElement, Element> | null>(null)
@@ -168,8 +193,9 @@ function Outline({ reads }: { reads: Reads }) {
     collapsed,
     include: text ? f.containsIgnoreCase('text', text) : undefined,
     range,
-    // Nothing loads until a button asks for it.
+    // Loads a chunk when a button asks for it or, with `auto`, when the rows near the screen reach the end of the data.
     manual: true,
+    autoLoad: auto ? chunk : undefined,
     // Rows appeared or went above the anchor: scroll with them so nothing moves.
     onShift: (shift) => {
       const v = virtualizer.current
@@ -193,6 +219,8 @@ function Outline({ reads }: { reads: Reads }) {
   useEffect(() => {
     if (empty) setRange({ start: 0, end: 40 })
   }, [empty])
+  // A load by itself that got no further (it failed, say) leaves the button, to try again.
+  const buttons = !auto || walk.stalled
   const v = virtualizer.current
   const toggle = (path: Path) => {
     const key = pathKey(path)
@@ -215,7 +243,7 @@ function Outline({ reads }: { reads: Reads }) {
               {Math.min(range.start, walk.count).toLocaleString()}–{Math.min(range.end, walk.count).toLocaleString()} of {walk.count.toLocaleString()}
               {walk.atEnd ? '' : '+'}
             </Stat>
-            <label title="How many entities of the tree one press of the walk's load button asks for, whether or not they match the search">
+            <label title="How many entities of the tree each load of the walk asks for, whether or not they match the search">
               <span style={{ color: '#888' }}>Load</span>{' '}
               <input
                 type="number"
@@ -230,6 +258,7 @@ function Outline({ reads }: { reads: Reads }) {
               />{' '}
               at a time
             </label>
+            {autoBox}
             <RenderStatItems stats={stats} />
             <CachedStat stats={stats} />
             <Stat label="Anchor row" title={`Rows are counted from: ${walk.anchor.slice(1).join(' / ') || 'root'}`}>{walk.anchorIndex.toLocaleString()}</Stat>
@@ -238,7 +267,7 @@ function Outline({ reads }: { reads: Reads }) {
         }
       />
       <Header after={BUTTONS} />
-      {walk.more.backward && (
+      {walk.more.backward && buttons && (
         <div style={{ padding: '4px 8px', borderBottom: '1px solid #eee' }}>
           <button disabled={walk.loading} onClick={() => void walk.loadMore(chunk, 'backward')}>
             {walk.loading ? 'Loading…' : `Load ${chunk.toLocaleString()} above`}
@@ -258,6 +287,8 @@ function Outline({ reads }: { reads: Reads }) {
           <div style={{ padding: 8, color: '#888', fontSize: 12 }}>
             {walk.atEnd ? (
               'End of the tree'
+            ) : !buttons ? (
+              'Loading…'
             ) : (
               <button disabled={walk.loading} onClick={() => void walk.loadMore(chunk)}>
                 {walk.loading ? 'Loading…' : `Load ${chunk.toLocaleString()} more`}
@@ -325,38 +356,78 @@ function Row({ row, onToggle, expand }: { row: TreeRow | undefined; onToggle: (p
 function Tasks({ reads }: { reads: Reads }) {
   const measure = useRenderStats(reads)
   const [text, setText] = useState('')
-  const [limit, setLimit] = useState(50)
+  const [limit, setLimit] = useState(FIND_ROWS)
+  const [auto, autoBox] = useAutoLoad(AUTO_FIND)
+  const scroller = useRef<HTMLDivElement>(null)
   const filter = text ? f.and(f.eq('type', 'task'), f.containsIgnoreCase('text', text)) : f.eq('type', 'task')
   const started = measure.start()
   const find = useFind({ filter, limit, pageSize: 100 })
   const stats = measure.stop(started)
+  const virtualizer = useVirtualizer({
+    count: find.rows.length,
+    getScrollElement: () => scroller.current,
+    estimateSize: () => ROW,
+    overscan: 10,
+  })
+  const more = !find.done || find.total > find.rows.length
+  // Within one step of the last row listed, list (and, if needed, fetch) the next.
+  const near = (virtualizer.range?.endIndex ?? 0) >= find.rows.length - FIND_ROWS
+  const grow = auto && more && near && !find.loading && !find.error
+  useEffect(() => {
+    if (grow) setLimit((l) => l + FIND_ROWS)
+  }, [grow, limit])
+  const search = (text: string) => {
+    setText(text)
+    // A new search starts at its top, not with as many rows as the last one had.
+    setLimit(FIND_ROWS)
+    scroller.current?.scrollTo({ top: 0 })
+  }
   return (
     <>
       <ViewBar
-        search={<Search placeholder="Find: tasks whose text contains…" text={text} onChange={setText} />}
+        search={<Search placeholder="Find: tasks whose text contains…" text={text} onChange={search} />}
         stats={
           <>
             <Stat label="Rows" title="Listed below, of the matches known so far">
               {find.rows.length.toLocaleString()} of {find.total.toLocaleString()}
               {find.done ? '' : '+'}
             </Stat>
+            {autoBox}
             <RenderStatItems stats={stats} />
             {find.loading && <span style={{ color: '#888' }}>loading</span>}
           </>
         }
       />
       <Header />
-      <div style={{ flex: 1, overflow: 'auto', scrollbarGutter: 'stable', padding: '0 8px' }}>
-        {find.rows.map((row) => (
-          <div key={row.id} style={{ display: 'flex', alignItems: 'center', gap: 6, height: ROW }}>
-            <span style={{ ...CLIP, flex: 1, minWidth: 0 }}>{row.status === 'loading' ? '…' : String(row.values?.text ?? '')}</span>
-            <Cells values={row.values} />
+      <div ref={scroller} data-find style={{ flex: 1, overflow: 'auto', scrollbarGutter: 'stable' }}>
+        <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
+          {virtualizer.getVirtualItems().map((item) => {
+            const row = find.rows[item.index]
+            if (!row) return null
+            return (
+              <div
+                key={row.id}
+                className="found"
+                style={{ position: 'absolute', top: item.start, left: 0, right: 0, height: ROW, padding: '0 8px', display: 'flex', alignItems: 'center', gap: 6 }}
+              >
+                <span style={{ ...CLIP, flex: 1, minWidth: 0 }}>{row.status === 'loading' ? '…' : String(row.values?.text ?? '')}</span>
+                <Cells values={row.values} />
+              </div>
+            )
+          })}
+        </div>
+        {more && (
+          <div style={{ padding: 8, color: '#888', fontSize: 12 }}>
+            {find.error ? (
+              <button onClick={() => find.refresh()}>Loading failed: try again</button>
+            ) : auto ? (
+              'Loading…'
+            ) : (
+              <button onClick={() => setLimit((l) => l + FIND_ROWS)} disabled={find.loading}>
+                More
+              </button>
+            )}
           </div>
-        ))}
-        {!find.done && (
-          <button onClick={() => setLimit((l) => l + 50)} disabled={find.loading} style={{ margin: 8 }}>
-            More
-          </button>
         )}
       </div>
     </>

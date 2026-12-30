@@ -73,7 +73,7 @@ egdb.findLoaded(f.eq('type', 'bot'))                 // find, over the cache onl
 
 | Hook | Arguments | Returns |
 | --- | --- | --- |
-| `useWalk` | `{ root: Path; follow: Follow; include?: Filter; includeAncestors?: boolean; descend?: Filter; collapsed?: Path[]; limit?: number }`, plus for a virtualized table `{ range?: { start; end }; overscan?; chunk?; buffer?; reanchorAfter?; maxShift?; initialAnchor?: { path; index }; onShift?(shift); lookahead?; manual? }` | `{ rows: TreeRow[]; first; rowAt(index): TreeRow \| undefined; count; atEnd; loading; anchor; anchorIndex; reanchor(path, index); more: { forward; backward }; loadMore(steps?, direction?) }` |
+| `useWalk` | `{ root: Path; follow: Follow; include?: Filter; includeAncestors?: boolean; descend?: Filter; collapsed?: Path[]; limit?: number }`, plus for a virtualized table `{ range?: { start; end }; overscan?; chunk?; buffer?; reanchorAfter?; maxShift?; initialAnchor?: { path; index }; onShift?(shift); lookahead?; manual?; autoLoad? }` | `{ rows: TreeRow[]; first; rowAt(index): TreeRow \| undefined; count; atEnd; loading; anchor; anchorIndex; reanchor(path, index); more: { forward; backward }; stalled; loadMore(steps?, direction?) }` |
 | `useFind` | `{ filter: Filter; order?: FindOrder; include_archived?; offset?; limit?; pageSize? }` | `{ rows: FindRowView[]; total; done; loading; error?; refresh() }` |
 | `useWrite` | none | `{ write(ops), set(entity, key, value), link(source, destination, type, sort?), unlink(...), archive(entity), undo(), redo() }`, each a `Promise` |
 | `useUndo` | none | `{ undo: number; redo: number }`: how many of this client's batches can be undone and redone |

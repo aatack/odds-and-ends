@@ -411,6 +411,90 @@ describe.skipIf(!haveServer)('hooks', () => {
     await waitFor(() => expect(result.current.walk.rowAt(209)?.path.join('/')).toBe(order[209]))
   })
 
+  it('a manual walk with autoLoad loads by itself near the end of the data, one load at a time, and stops when one fails', async () => {
+    const own = await server.client.createBranch(crypto.randomUUID())
+    await server.client.write({ branch: own, author: 'test', ops: treeOps(5, 6) })
+    const egdb = new Egdb({ client: server.client, branch: own, author: 'test' })
+    const steps: unknown[] = []
+    let running = 0
+    let most = 0
+    let broken = true
+    const walk = egdb.client.walk.bind(egdb.client)
+    egdb.client.walk = async (b, request) => {
+      steps.push(request.options?.steps)
+      most = Math.max(most, ++running)
+      try {
+        if (broken) throw new Error('down')
+        return await walk(b, request)
+      } finally {
+        running--
+      }
+    }
+    try {
+      let range = { start: 0, end: 30 }
+      let include: ReturnType<typeof f.eq> | undefined
+      let autoLoad: number | undefined
+      const { result, rerender } = renderHook(
+        () =>
+          useWalk({
+            root: ['root'],
+            follow: query.follow,
+            range,
+            include,
+            manual: true,
+            autoLoad,
+            onShift: (s) => (range = { start: Math.max(0, range.start + s), end: Math.max(0, range.start + s) + 30 }),
+          }),
+        { wrapper: wrapper(egdb) },
+      )
+      const now = () => result.current
+      const idle = () => act(() => new Promise((r) => setTimeout(r, 60)))
+      await idle()
+      expect(steps).toEqual([])
+
+      // The server is down: one try, then it waits to be asked.
+      autoLoad = 100
+      rerender()
+      await idle()
+      expect(steps).toEqual([100])
+      expect(now()).toMatchObject({ stalled: true, loading: false, more: { forward: true } })
+      broken = false
+      await act(() => now().loadMore(100))
+      await idle()
+
+      // As far as the rows near the screen need, and no further.
+      expect(now()).toMatchObject({ stalled: false, loading: false, more: { forward: false } })
+      const sent = steps.length
+      expect(sent).toBeLessThan(6)
+      const goTo = (start: number) => {
+        range = { start, end: start + 30 }
+        rerender()
+      }
+      for (let start = 40; start <= 400; start += 40) {
+        goTo(start)
+        await waitFor(() => expect(now().rowAt(start + 29)?.path.join('/')).toBe(order[start + 29]))
+      }
+      expect(steps.length).toBeGreaterThan(sent)
+
+      // Upwards too, after a discard.
+      await idle()
+      act(() => void egdb.discardUnused())
+      for (let start = 360; start >= 0; start -= 40) {
+        goTo(start)
+        await waitFor(() => expect(now().rowAt(start)?.path.join('/')).toBe(order[start]))
+      }
+
+      // A search with no match goes through the whole tree, then ends.
+      include = f.eq('text', 'no such text')
+      autoLoad = 1000
+      rerender()
+      await waitFor(() => expect(now()).toMatchObject({ count: 0, atEnd: true, loading: false, stalled: false }), { timeout: 5000 })
+      expect(most).toBe(1)
+    } finally {
+      egdb.client.walk = walk
+    }
+  })
+
   it('a manual walk loads only when asked, a stretch at a time, and ends where the data does', async () => {
     const own = await server.client.createBranch(crypto.randomUUID())
     await server.client.write({ branch: own, author: 'test', ops: treeOps(5, 6) })

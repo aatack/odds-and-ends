@@ -29,8 +29,10 @@ Try:
   took. Point at a stat to see what it means.
 - Press "Discard unused" to forget the cached entities that neither half needs for
   what it shows now. Scroll or search again to see them load.
-- Press "Load … more" at the end of the walk to load the next stretch. The walk loads
-  nothing by itself; "Load … at a time" sets how many entities one press asks for.
+- Press "Load … more" at the end of the walk to load the next stretch; "Load … at a
+  time" sets how many entities one press asks for. The find has "More".
+- Tick "Load automatically" in either half to load as you scroll near the end instead.
+  Each half's choice is kept in local storage.
 - Read the calls to the backend in the panel on the right: what each asked for,
   what came back, and how long it took: the work and the simulated delay apart. It
   collapses.

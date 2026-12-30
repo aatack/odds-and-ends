@@ -189,6 +189,11 @@ export interface UseWalkParams {
    * (`more`), and `loadMore` loads the next stretch. Default false.
    */
   manual?: boolean
+  /**
+   * With `manual`: call `loadMore` with this many nodes whenever the calculated rows (and `lookahead`) reach the end
+   * of the data, one load at a time. A load that gets no further is not repeated (`stalled`). Default: never.
+   */
+  autoLoad?: number
 }
 
 export interface UseWalkResult {
@@ -205,6 +210,8 @@ export interface UseWalkResult {
   loading: boolean
   /** With `manual`: whether the rows end, after or before the calculated ones, because the data past there is not loaded. */
   more: { forward: boolean; backward: boolean }
+  /** With `autoLoad`: the last load got no further (it failed, say). `loadMore` tries again; so does scrolling away and back. */
+  stalled: boolean
   /**
    * Load `steps` nodes of the walk (default `preloadSteps`, and 10 times that with `include`) from where the rows
    * end. Does nothing when `more` is false that way.
@@ -311,6 +318,28 @@ export function useWalk(params: UseWalkParams): UseWalkResult {
       setAsked((n) => n - 1)
     }
   }
+  const autoLoad = manual ? params.autoLoad : undefined
+  // Where the last load by itself started, each way, while the data still ends there.
+  const tried = useRef<{ forward: string | null; backward: string | null }>({ forward: null, backward: null })
+  const gaps = {
+    forward: forwardKey === null ? null : JSON.stringify([rootKey, key, forwardKey]),
+    backward: backwardKey === null ? null : JSON.stringify([rootKey, key, backwardKey]),
+  }
+  useEffect(() => {
+    const directions = ['forward', 'backward'] as const
+    for (const d of directions) if (!autoLoad || tried.current[d] !== gaps[d]) tried.current[d] = null
+    if (!autoLoad || asked > 0) return
+    const direction = directions.find((d) => gaps[d] !== null && tried.current[d] === null)
+    if (!direction) return
+    tried.current[direction] = gaps[direction]
+    void loadMore(autoLoad, direction)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [egdb, autoLoad, asked, gaps.forward, gaps.backward])
+  const stalled =
+    !!autoLoad &&
+    asked === 0 &&
+    ((gaps.forward !== null && tried.current.forward === gaps.forward) ||
+      (gaps.backward !== null && tried.current.backward === gaps.backward))
 
   const first = anchorIndex + window.first
   const known = window.rows.length > 0
@@ -416,6 +445,7 @@ export function useWalk(params: UseWalkParams): UseWalkResult {
     atEnd,
     loading,
     more: { forward: manual && !!forward, backward: manual && !!backward },
+    stalled,
     loadMore,
     anchor: window.anchor,
     anchorIndex,
