@@ -32,7 +32,8 @@ Try:
 - Press "Load … more" at the end of the walk to load the next stretch. The walk loads
   nothing by itself; "Load … at a time" sets how many entities one press asks for.
 - Read the calls to the backend in the panel on the right: what each asked for,
-  what came back and how long it took. It collapses.
+  what came back, and how long it took: the work and the simulated delay apart. It
+  collapses.
 - Scroll far down. The walk still reads only the entities near the screen.
 - Click ▾ to fold a row: no request is sent.
 - Type in the left box to filter the rows of the walk. The table stays at the same place in the

@@ -2,6 +2,7 @@
 
 import type { EgdbClient, Filter, FindOptions, FindPage, LinkGroup, LinkPair, Op, Path, Values, WalkPage, WalkRequest, WriteBatch, WriteResult } from 'egdb-client'
 import { useState, useSyncExternalStore } from 'react'
+import { measureDelay } from './delay'
 
 export interface Call {
   id: number
@@ -11,7 +12,10 @@ export interface Call {
   /** `undefined` until it comes back. */
   answer?: string
   failed?: boolean
+  /** From sending it to having its answer read. */
   ms?: number
+  /** How much of `ms` was the simulated delay. */
+  delayMs?: number
 }
 
 /** The most calls kept. */
@@ -109,12 +113,13 @@ export function logCalls(client: EgdbClient): EgdbClient {
         const id = ++made
         setCalls([{ id, at: new Date(), endpoint: String(key), asked: summary.asked(...(args as never[])) }, ...calls].slice(0, KEPT))
         const start = performance.now()
+        const { result: running, delay } = measureDelay(() => run(...args))
         const finish = (patch: Partial<Call>) => {
           const ms = performance.now() - start
-          setCalls(calls.map((call) => (call.id === id ? { ...call, ...patch, ms } : call)))
+          setCalls(calls.map((call) => (call.id === id ? { ...call, ...patch, ms, delayMs: delay() } : call)))
         }
         try {
-          const result = await run(...args)
+          const result = await running
           finish({ answer: summary.answer(result as never) })
           return result
         } catch (error) {
@@ -127,6 +132,8 @@ export function logCalls(client: EgdbClient): EgdbClient {
 }
 
 // --- the panel ---------------------------------------------------------------
+
+const time = (ms: number) => `${ms.toFixed(ms < 10 ? 1 : 0)} ms`
 
 const OPEN = 'egdb-demo.log-open'
 
@@ -158,10 +165,15 @@ export function LogPanel() {
             <div style={{ display: 'flex', gap: 6, fontVariantNumeric: 'tabular-nums' }}>
               <b style={{ flex: 1 }}>{call.endpoint}</b>
               <span style={{ color: '#888' }}>{call.at.toLocaleTimeString([], { hour12: false })}</span>
-              <span title="From sending it to having its answer read, with the simulated delay" style={{ minWidth: 56, textAlign: 'right' }}>
-                {call.ms === undefined ? '…' : `${call.ms.toFixed(call.ms < 10 ? 1 : 0)} ms`}
+              <span title="In total: from sending it to having its answer read" style={{ minWidth: 56, textAlign: 'right' }}>
+                {call.ms === undefined ? '…' : time(call.ms)}
               </span>
             </div>
+            {call.ms !== undefined && call.delayMs !== undefined && (
+              <div data-split title="Work: the server, the real network and reading the answer. Delay: the simulated round trip, as long as it really took." style={{ color: '#888', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+                {time(call.ms - call.delayMs)} work + {time(call.delayMs)} delay
+              </div>
+            )}
             <div style={{ color: '#666' }}>{call.asked}</div>
             <div style={{ color: call.failed ? '#b00020' : '#292929' }}>{call.answer === undefined ? 'waiting' : `→ ${call.answer}`}</div>
           </div>
