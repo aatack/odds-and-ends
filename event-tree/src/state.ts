@@ -1,11 +1,12 @@
+import type { Egdb } from 'egdb-client'
+import { useSyncExternalStore } from 'react'
 import type { Draft } from './answers'
-import type { Db } from './db'
 import { DAY, dayOf } from './dates'
-import { setNow, startOf, tree } from './model'
+import { last, layerOf, parent, reachable, setNow, startOf, tree } from './model'
 
 export type Look = 'graph' | 'cols'
 
-/** What the page shows. Views read it, and `main` changes it and draws again. */
+/** What the page shows. `actions.ts` changes it and calls `draw`. */
 export const ui = {
   look: (localStorage.getItem('look') === 'graph' ? 'graph' : 'cols') as Look,
   /** The path of the open item, from the top. */
@@ -25,10 +26,17 @@ export const ui = {
   dialing: false,
   /** A column to scroll to its chosen row. */
   seek: null as string | null,
+  /** A decision whose form takes the keyboard when it shows. */
+  asking: null as string | null,
   toast: null as { text: string; undo?: () => void } | null,
   drafts: new Map<string, Draft>(),
+  /** Which page of this tab's history is on screen, and the last one. */
+  page: 0,
+  pages: 0,
+  /** How the last change should show. */
+  how: {} as DrawOptions,
 }
-export const db = { current: null as unknown as Db }
+export const db = { current: null as unknown as Egdb }
 
 export interface DrawOptions {
   /** Move the graph to the open item. */
@@ -37,12 +45,25 @@ export interface DrawOptions {
   /** A card that stays where it is on the screen. */
   anchor?: string
 }
-/** What the views can ask for. `main` fills it in. */
-export const act = {} as {
-  draw(options?: DrawOptions): void
-  go(path: string): void
-  setDay(day: number): void
-  openDial(on: boolean): void
+
+let version = 0
+const listeners = new Set<() => void>()
+const subscribe = (listener: () => void) => {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
+/** Only `App` uses this: one change draws the page once, from the top. */
+export const useVersion = () => useSyncExternalStore(subscribe, () => version)
+
+/** Shows what has changed in `ui` or in the tree. */
+export function draw(options: DrawOptions = {}) {
+  setDays()
+  const { root } = tree()
+  while (ui.focus !== root && !reachable(ui.focus)) ui.focus = parent(ui.focus) || root
+  if (ui.look === 'cols') for (let p = ui.focus; p !== root; p = parent(p)) ui.cursor.set(parent(p), last(p))
+  ui.how = options
+  version++
+  listeners.forEach((listener) => listener())
 }
 
 export const isLive = () => ui.day === ui.today
@@ -61,6 +82,10 @@ export const draftOf = (id: string) => {
   ui.drafts.set(id, draft)
   return draft
 }
-
-export const $ = <T extends Element = HTMLElement>(selector: string, from: ParentNode = document) => from.querySelector<T>(selector)!
+/** The row that is chosen in a column. */
+export const chosen = (path: string) => {
+  const { order } = layerOf(last(path))
+  const id = ui.cursor.get(path)
+  return id && order.includes(id) ? id : order[0]
+}
 export const still = matchMedia('(prefers-reduced-motion: reduce)').matches

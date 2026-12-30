@@ -35,9 +35,9 @@ Everything is an entity on one branch. Times are in ms.
 
 ## Code
 
-It has no UI framework: `egdb-client` keeps the whole tree in memory and current, and the page draws from that.
+It is a React page. `egdb-client` keeps the whole tree in memory and current, so each move draws at once and never waits for the server.
 
 - `model.ts` turns the records into the tree on a day. `order.ts` orders rows and `layout.ts` places cards. None of them touch the page.
-- `columns.ts`, `graph.ts` and `dial.ts` draw the two views and the date strip.
-- `html.ts` escapes everything that comes from the database.
-- `ui.ts` holds what is on screen, and `main.ts` handles clicks, keys and moving about.
+- `state.ts` holds what is on screen. `actions.ts` has everything that a person can do, and the keys. An action changes the state, then calls `draw`.
+- `App.tsx` has the top bar. `Columns.tsx`, `Graph.tsx` and `Dial.tsx` are the two views and the date strip. `Ask.tsx` is the answers to a decision.
+- `canvas.ts` moves the graph's cards. React draws what is in a card, and the canvas sets its place on every frame.

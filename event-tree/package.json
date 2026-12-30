@@ -13,10 +13,15 @@
   "dependencies": {
     "@fontsource-variable/inter": "^5.0.0",
     "egdb-client": "file:../egdb/client",
-    "jotai": "^2.0.0 || ^3.0.0"
+    "jotai": "^2.0.0 || ^3.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
     "typescript": "^5.9.0",
     "vite": "^8.0.0",
     "vitest": "^5.0.0"

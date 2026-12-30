@@ -31,7 +31,7 @@ a{color:inherit}
 .view{position:fixed;inset:52px 0 0;overflow:hidden;cursor:grab;background-image:radial-gradient(rgba(0,0,0,.06) 1px,transparent 1px);background-size:22px 22px;touch-action:none}
 .view.drag{cursor:grabbing}
 .stage{position:absolute;left:0;top:0;transform-origin:0 0}
-.stage>svg{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none}
+.stage>svg{z-index:99;position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none}
 .wire{fill:none;stroke:var(--line);stroke-width:1.6}
 .tip{fill:none;stroke:var(--line);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 
@@ -122,10 +122,11 @@ button.wait:hover{text-decoration:underline;text-underline-offset:3px}
 @media (max-width:700px){.top{gap:8px;padding:0 10px}}
 
 .cols{position:fixed;inset:52px 0 0;overflow:hidden;background:#FDFDFB}
-.strip{position:absolute;inset:0;transition:transform .28s cubic-bezier(.3,.7,.2,1)}
+.strip{position:absolute;inset:0;transition:transform .28s cubic-bezier(.3,.7,.2,1)}.swift,.swift .col{transition:none}
 .col{position:absolute;top:0;bottom:0;display:flex;flex-direction:column;transition:opacity .24s}
 .col.past{opacity:.38;cursor:pointer}.col.past:hover{opacity:.72}
 .col.gone{opacity:0;pointer-events:none}
+@starting-style{.strip .col{opacity:0}}
 .head{flex:none;position:relative;z-index:1;padding:30px 28px 12px 34px}
 .head h1{font-size:17px;line-height:1.4;font-weight:520;letter-spacing:-.01em;text-wrap:balance}
 .head .state{margin:3px 0 0}

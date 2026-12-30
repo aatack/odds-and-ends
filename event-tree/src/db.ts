@@ -1,4 +1,4 @@
-import { Egdb, type EgdbClient, f, op, type LinkPair, type Op } from 'egdb-client'
+import { Egdb, type EgdbClient, f, op, type LinkPair } from 'egdb-client'
 import { modelOf, setModel } from './model'
 import { newId } from './ids'
 
@@ -7,14 +7,8 @@ export const BRANCH = '5b0e6f0c-7a51-4c1b-9d3e-2f6c8a4e1d70'
 export const LINKS: LinkPair[] = [['event', 'outbound'], ['effect', 'outbound'], ['file', 'outbound']]
 const TYPES = ['app', 'item', 'decision', 'file', 'person']
 
-export interface Db {
-  write(ops: Op[]): Promise<unknown>
-  /** A picture's data, which is not loaded with the rest. */
-  blob(id: string): Promise<string | undefined>
-}
-
 /** Loads the whole tree, then keeps it current. `changed` runs after each change, made here or elsewhere. */
-export async function connect(client: EgdbClient, changed: () => void, failed: (error: unknown) => void): Promise<Db> {
+export async function connect(client: EgdbClient, changed: () => void, failed: (error: unknown) => void): Promise<Egdb> {
   if (!(await client.branches()).some((b) => b.id === BRANCH)) {
     await client.createBranch(BRANCH)
     const root = newId()
@@ -54,11 +48,5 @@ export async function connect(client: EgdbClient, changed: () => void, failed: (
   read()
   loaded = true
   egdb.store.sub(egdb.viewAtom, read)
-  return {
-    write: (ops) => egdb.write(ops),
-    blob: async (id) => {
-      const data = (await client.values(BRANCH, [id]))[id]?.data
-      return typeof data === 'string' && data.startsWith('data:image/') ? data : undefined
-    },
-  }
+  return egdb
 }

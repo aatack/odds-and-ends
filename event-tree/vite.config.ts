@@ -3,9 +3,12 @@ import { createServer, type AddressInfo } from 'node:net'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import react from '@vitejs/plugin-react'
 import { defineConfig, type Plugin } from 'vite'
 
 const PORT = 5188
+// egdb-client is a linked folder with its own copies of these
+const dedupe = ['jotai', 'react', 'react-dom']
 const db = process.env.EVENT_TREE_DB ?? join(homedir(), 'pensive-data', 'event-tree.db')
 const bin = process.env.EGDB_SERVER ?? fileURLToPath(new URL('../egdb/target/release/egdb-server', import.meta.url))
 
@@ -38,7 +41,7 @@ function egdb(addr: string): Plugin {
 }
 
 export default defineConfig(async ({ command, mode }) => {
-  if (command === 'build' || mode === 'test') return { resolve: { dedupe: ['jotai'] } }
+  if (command === 'build' || mode === 'test') return { resolve: { dedupe }, plugins: [react()] }
   const addr = `127.0.0.1:${await freePort()}`
   // egdb-server has no CORS headers, so the page reaches it through its own origin.
   const server = {
@@ -47,5 +50,5 @@ export default defineConfig(async ({ command, mode }) => {
     strictPort: true,
     proxy: { '/api': { target: `http://${addr}`, rewrite: (path: string) => path.replace(/^\/api/, '') } },
   }
-  return { resolve: { dedupe: ['jotai'] }, plugins: [egdb(addr)], server, preview: server }
+  return { resolve: { dedupe }, plugins: [react(), egdb(addr)], server, preview: server }
 })
