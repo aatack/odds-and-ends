@@ -161,7 +161,7 @@ function ViewBar({ search, stats }: { search: ReactNode; stats: ReactNode }) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: 8 }}>
       <div style={{ display: 'flex', gap: 6, height: 30 }}>{search}</div>
       {/* Room for two lines, so that the halves' columns stay level. */}
-      <div style={{ minHeight: 36 }}>
+      <div style={{ minHeight: 40 }}>
         <StatBar>{stats}</StatBar>
       </div>
     </div>
