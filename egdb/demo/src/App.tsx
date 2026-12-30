@@ -1,16 +1,14 @@
 import { useVirtualizer, type Virtualizer } from '@tanstack/react-virtual'
-import { f, groupKey, op, pathKey, type EntityRecord, type Follow, type Path, type TreeRow } from 'egdb-client'
+import { f, op, pathKey, type Follow, type Path, type TreeRow } from 'egdb-client'
 import { EgdbProvider, useEgdb, useFind, useUndo, useWalk, useWrite } from 'egdb-client/react'
 import { useAtomValue } from 'jotai/react'
-import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { roundTrip, setRoundTrip } from './delay'
-import { countReads, Reads, RenderStatItems, ScanStatItems, Stat, StatBar, useRenderStats, useRequestStats } from './stats'
+import { LogPanel } from './log'
+import { CachedStat, countReads, Reads, RenderStatItems, Stat, StatBar, useRenderStats, useRequestStats } from './stats'
 
 const ROW = 26
 const FOLLOW: Follow = { list: [['child', 'outbound', 'list'], ['child', 'outbound', 'task']] }
-/** The one link group that `FOLLOW` follows, and only out of lists. */
-const CHILDREN = groupKey('child', 'outbound')
-const lacksChildren = (record: EntityRecord) => record.values?.type === 'list' && !record.links[CHILDREN] && !record.local
 const ROOT: Path = ['root']
 /** The fields shown beside each item's text, in both halves. Few items have them all. */
 const COLUMNS: { key: string; width: number; align?: 'right' }[] = [
@@ -28,25 +26,26 @@ export function App() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', font: '14px system-ui', color: '#292929' }}>
       <Toolbar />
-      <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gridTemplateRows: 'minmax(0, 1fr)' }}>
+      <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr) auto', gridTemplateRows: 'minmax(0, 1fr)' }}>
         <div style={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-          <CountedReads lacksLinks={lacksChildren}>{(reads) => <Outline reads={reads} />}</CountedReads>
+          <CountedReads>{(reads) => <Outline reads={reads} />}</CountedReads>
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', minHeight: 0, boxSizing: 'border-box', borderLeft: '1px solid #eee' }}>
           <CountedReads>{(reads) => <Tasks reads={reads} />}</CountedReads>
         </div>
+        <LogPanel />
       </div>
     </div>
   )
 }
 
 /** Gives one half an `Egdb` that counts what that half reads. */
-function CountedReads({ lacksLinks, children }: { lacksLinks?: (record: EntityRecord) => boolean; children: (reads: Reads) => ReactNode }) {
+function CountedReads({ children }: { children: (reads: Reads) => ReactNode }) {
   const egdb = useEgdb()
   const { reads, counted } = useMemo(() => {
-    const reads = new Reads(lacksLinks)
+    const reads = new Reads()
     return { reads, counted: countReads(egdb, reads) }
-  }, [egdb, lacksLinks])
+  }, [egdb])
   return <EgdbProvider egdb={counted}>{children(reads)}</EgdbProvider>
 }
 
@@ -149,13 +148,16 @@ function ViewBar({ search, stats }: { search: ReactNode; stats: ReactNode }) {
   )
 }
 
+const CHUNK = 'egdb-demo.walk-chunk'
+
 function Outline({ reads }: { reads: Reads }) {
   const [text, setText] = useState('')
   const writer = useWrite()
   const history = useUndo()
   const [collapsed, setCollapsed] = useState<Path[]>([])
-  const folded = new Set(collapsed.map((path) => path[path.length - 1]!))
-  const measure = useRenderStats(reads, folded)
+  const [chunkText, setChunkText] = useState(() => localStorage.getItem(CHUNK) ?? '1000')
+  const chunk = Math.max(1, Math.floor(Number(chunkText)) || 1000)
+  const measure = useRenderStats(reads)
   const scroller = useRef<HTMLDivElement>(null)
   const virtualizer = useRef<Virtualizer<HTMLDivElement, Element> | null>(null)
   const [range, setRange] = useState({ start: 0, end: 40 })
@@ -166,6 +168,8 @@ function Outline({ reads }: { reads: Reads }) {
     collapsed,
     include: text ? f.containsIgnoreCase('text', text) : undefined,
     range,
+    // Nothing loads until a button asks for it.
+    manual: true,
     // Rows appeared or went above the anchor: scroll with them so nothing moves.
     onShift: (shift) => {
       const v = virtualizer.current
@@ -184,6 +188,11 @@ function Outline({ reads }: { reads: Reads }) {
       setRange((p) => (p.start === r.startIndex && p.end === r.endIndex + 1 ? p : { start: r.startIndex, end: r.endIndex + 1 }))
     },
   })
+  // With no rows the virtualizer reports no range, and the table is at its top.
+  const empty = walk.count === 0
+  useEffect(() => {
+    if (empty) setRange({ start: 0, end: 40 })
+  }, [empty])
   const v = virtualizer.current
   const toggle = (path: Path) => {
     const key = pathKey(path)
@@ -203,17 +212,39 @@ function Outline({ reads }: { reads: Reads }) {
         stats={
           <>
             <Stat label="Rows" title={`On screen, of those known so far. ${walk.rows.length} are calculated`}>
-              {range.start.toLocaleString()}–{Math.min(range.end, walk.count).toLocaleString()} of {walk.count.toLocaleString()}
+              {Math.min(range.start, walk.count).toLocaleString()}–{Math.min(range.end, walk.count).toLocaleString()} of {walk.count.toLocaleString()}
               {walk.atEnd ? '' : '+'}
             </Stat>
+            <label title="How many entities of the tree one press of the walk's load button asks for, whether or not they match the search">
+              <span style={{ color: '#888' }}>Load</span>{' '}
+              <input
+                type="number"
+                min={1}
+                step={100}
+                value={chunkText}
+                onChange={(e) => {
+                  setChunkText(e.target.value)
+                  localStorage.setItem(CHUNK, e.target.value)
+                }}
+                style={{ width: 64, padding: 0, font: 'inherit' }}
+              />{' '}
+              at a time
+            </label>
             <RenderStatItems stats={stats} />
-            <ScanStatItems stats={stats} />
+            <CachedStat stats={stats} />
             <Stat label="Anchor row" title={`Rows are counted from: ${walk.anchor.slice(1).join(' / ') || 'root'}`}>{walk.anchorIndex.toLocaleString()}</Stat>
             {walk.loading && <span style={{ color: '#888' }}>loading</span>}
           </>
         }
       />
       <Header after={BUTTONS} />
+      {walk.more.backward && (
+        <div style={{ padding: '4px 8px', borderBottom: '1px solid #eee' }}>
+          <button disabled={walk.loading} onClick={() => void walk.loadMore(chunk, 'backward')}>
+            {walk.loading ? 'Loading…' : `Load ${chunk.toLocaleString()} above`}
+          </button>
+        </div>
+      )}
       {/* The hook keeps rows still itself; the browser's scroll anchoring would fight it. */}
       <div ref={scroller} style={{ flex: 1, overflow: 'auto', scrollbarGutter: 'stable', overflowAnchor: 'none' }}>
         <div style={{ height: v.getTotalSize(), position: 'relative' }}>
@@ -223,6 +254,17 @@ function Outline({ reads }: { reads: Reads }) {
             </div>
           ))}
         </div>
+        {(walk.more.forward || walk.atEnd) && (
+          <div style={{ padding: 8, color: '#888', fontSize: 12 }}>
+            {walk.atEnd ? (
+              'End of the tree'
+            ) : (
+              <button disabled={walk.loading} onClick={() => void walk.loadMore(chunk)}>
+                {walk.loading ? 'Loading…' : `Load ${chunk.toLocaleString()} more`}
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </>
   )

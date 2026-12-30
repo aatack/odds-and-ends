@@ -3,9 +3,10 @@ import { EgdbProvider } from 'egdb-client/react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import { delayedFetch } from './delay'
+import { logCalls } from './log'
 import { countRequests } from './stats'
 
-const client = new EgdbClient({ url: '/api', fetch: countRequests(delayedFetch, '/api') })
+const client = logCalls(new EgdbClient({ url: '/api', fetch: countRequests(delayedFetch, '/api') }))
 const root = createRoot(document.getElementById('root')!)
 
 // The branch that seed.mjs makes.

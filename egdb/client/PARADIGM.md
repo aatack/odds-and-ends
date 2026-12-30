@@ -57,6 +57,8 @@ One request thus fills about the next 200 rows. The calculation also looks 50 ro
 
 The same request is not sent two times. After a write, a preload can be sent again, because the data can be different.
 
+With `manual`, the hook sends no preload by itself. The rows end at the first place where the cache lacks data, `more` says so, and `loadMore(steps)` sends the request for the next stretch. A large scan (a search with few matches) then goes only as far as the user asks.
+
 ## 5. Writes
 
 1. `write(ops)` adds the ops to the cache as a pending write. All views show it immediately.

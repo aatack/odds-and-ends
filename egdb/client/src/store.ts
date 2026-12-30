@@ -218,16 +218,22 @@ export class Egdb {
 
   // --- loading ---------------------------------------------------------------
 
+  /** Nodes that one preload of `query` asks for. A filter hides most nodes, so the browser steps over many per row: more at once. */
+  stepsFor(query: WalkQuery): number {
+    return query.include ? this.preloadSteps * 10 : this.preloadSteps
+  }
+
   /**
    * Load a stretch of a walk into the cache: `steps` nodes from `from`, in
    * `direction`, with the query's follow map, descend filter and collapsed
-   * rows. One call per (path, direction, query) until a write lands.
+   * rows. One call per (path, direction, query) until a write lands; with
+   * `steps` (someone asked for this many nodes), again once the last is done.
    */
-  async preloadWalk(root: Path, query: WalkQuery, from: Path, direction: 'forward' | 'backward') {
+  async preloadWalk(root: Path, query: WalkQuery, from: Path, direction: 'forward' | 'backward', steps?: number) {
     // `include` only picks rows; a preload loads the same entities with or without it.
     // The server returns only the entities on the paths it emits, so it emits them all.
     const key = JSON.stringify([pathKey(root), queryKey({ ...query, include: undefined, includeAncestors: undefined }), pathKey(from), direction])
-    if (this.preloads.has(key)) return
+    if (steps === undefined ? this.preloads.has(key) : this.preloads.get(key) === 'running') return
     this.preloads.set(key, 'running')
     // The server never climbs above `start[0]`, so the start begins at the root's last entity.
     const cut = root.length - 1
@@ -240,8 +246,7 @@ export class Egdb {
         collapsed: (query.collapsed ?? [])
           .filter((p) => p.length >= root.length && root.every((id, i) => p[i] === id))
           .map((p) => p.slice(cut)),
-        // A filter hides most nodes, so the browser steps over many per row: load more at once.
-        options: { steps: query.include ? this.preloadSteps * 10 : this.preloadSteps, direction },
+        options: { steps: steps ?? this.stepsFor(query), direction },
       })
       this.merge(loadedFromWalk(page.cache), since)
       // The linked entities that the walk did not reach (a child type that no

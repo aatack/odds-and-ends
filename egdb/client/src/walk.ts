@@ -70,6 +70,8 @@ export interface WindowRequest {
   lookahead?: number
   /** Most nodes to step over in each direction. Default 100 000. */
   maxSteps?: number
+  /** End the rows where the cache first lacks data, each way, rather than carry on past it. */
+  stopAtMissing?: boolean
 }
 
 export interface WalkWindow {
@@ -284,6 +286,7 @@ export function computeWindow(view: EntityView, request: WindowRequest): WalkWin
   const maxSteps = request.maxSteps ?? 100_000
   const stepper = new TreeStepper(view, root, query)
   const missing: WalkWindow['missing'] = {}
+  const stop = request.stopAtMissing ?? false
   const resolved = stepper.resolve(request.anchor)
   const anchor = resolved.path
   if (resolved.blocked) missing.forward = resolved.blocked
@@ -296,6 +299,11 @@ export function computeWindow(view: EntityView, request: WindowRequest): WalkWin
     let path: EntityId[] | null = anchor
     for (let steps = 0; path && after.length < wantAfter && steps < maxSteps; steps++) {
       if (!missing.forward && stepper.lacks(path)) missing.forward = path
+      if (stop && missing.forward) {
+        // The row itself shows when only what is below it is missing.
+        if (view.get(path[path.length - 1]!)?.values && stepper.emits(path)) after.push(stepper.row(path))
+        break
+      }
       if (stepper.emits(path)) after.push(stepper.row(path))
       const next: ReturnType<TreeStepper['next']> = stepper.next(path)
       if (next && !Array.isArray(next)) {
@@ -325,6 +333,7 @@ export function computeWindow(view: EntityView, request: WindowRequest): WalkWin
         break
       }
       if (!missing.backward && (previous.incomplete || stepper.lacks(previous.path))) missing.backward = path
+      if (stop && missing.backward) break
       if (stepper.emits(previous.path)) before.push(stepper.row(previous.path))
       path = previous.path
     }

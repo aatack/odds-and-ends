@@ -410,4 +410,111 @@ describe.skipIf(!haveServer)('hooks', () => {
     expect(result.current.find.rows.every((r) => r.values?.type === 'list')).toBe(true)
     await waitFor(() => expect(result.current.walk.rowAt(209)?.path.join('/')).toBe(order[209]))
   })
+
+  it('a manual walk loads only when asked, a stretch at a time, and ends where the data does', async () => {
+    const own = await server.client.createBranch(crypto.randomUUID())
+    await server.client.write({ branch: own, author: 'test', ops: treeOps(5, 6) })
+    const egdb = new Egdb({ client: server.client, branch: own, author: 'test' })
+    const steps: unknown[] = []
+    const walk = egdb.client.walk.bind(egdb.client)
+    egdb.client.walk = (b, request) => (steps.push(request.options?.steps), walk(b, request))
+    try {
+      let range = { start: 0, end: 30 }
+      let include: ReturnType<typeof f.eq> | undefined
+      let collapsed: string[][] = []
+      const { result, rerender } = renderHook(
+        () => ({
+          walk: useWalk({
+            root: ['root'],
+            follow: query.follow,
+            range,
+            include,
+            collapsed,
+            manual: true,
+            onShift: (s) => (range = { start: Math.max(0, range.start + s), end: Math.max(0, range.start + s) + 30 }),
+          }),
+          writer: useWrite(),
+        }),
+        { wrapper: wrapper(egdb) },
+      )
+      const now = () => result.current.walk
+      const idle = () => act(() => new Promise((r) => setTimeout(r, 40)))
+      const paths = () => now().rows.map((r) => r.path.join('/'))
+      await idle()
+      expect(steps).toEqual([])
+      expect(now()).toMatchObject({ count: 0, atEnd: false, loading: false, more: { forward: true, backward: false } })
+
+      await act(() => now().loadMore(100))
+      await idle()
+      expect(steps).toEqual([100])
+      expect(now().loading).toBe(false)
+      const goTo = (start: number) => {
+        range = { start, end: start + 30 }
+        rerender()
+      }
+      goTo(80)
+      const loaded = now().count
+      expect(loaded).toBeGreaterThanOrEqual(100)
+      expect(loaded).toBeLessThan(110)
+      expect(now().more.forward).toBe(true)
+      expect(paths()).toEqual(order.slice(now().first, loaded))
+      // Known from anywhere, until the data changes.
+      goTo(0)
+      expect(now().count).toBe(loaded)
+      await idle()
+      expect(steps).toEqual([100])
+
+      // Further, from a scrolled place.
+      goTo(80)
+      await act(() => now().loadMore(300))
+      goTo(350)
+      goTo(370)
+      await idle()
+      expect(steps).toEqual([100, 300])
+      expect(paths()).toEqual(order.slice(now().first, now().first + now().rows.length))
+      expect(now().rowAt(370)?.path.join('/')).toBe(order[370])
+
+      // After a discard, what is above loads only when asked, at the same indexes.
+      act(() => void egdb.discardUnused())
+      goTo(260)
+      goTo(240)
+      expect(now().more.backward).toBe(true)
+      await idle()
+      expect(steps).toHaveLength(2)
+      await act(() => now().loadMore(1000, 'backward'))
+      goTo(200)
+      expect(now().rowAt(200)?.path.join('/')).toBe(order[200])
+
+      // A search with no match so far: no rows, and still nothing by itself.
+      include = f.eq('text', 'no such text')
+      rerender()
+      await idle()
+      expect(now()).toMatchObject({ count: 0, more: { forward: true } })
+      expect(steps).toHaveLength(3)
+      for (let i = 0; i < 50 && now().more.forward; i++) await act(() => now().loadMore(1000))
+      expect(now()).toMatchObject({ count: 0, atEnd: true, more: { forward: false, backward: false } })
+
+      // Rows count from the top again, though the range has not moved.
+      expect(now().anchorIndex).toBe(0)
+
+      // All of it is loaded; a write then leaves no gap.
+      include = undefined
+      goTo(0)
+      await act(() => result.current.writer.write([op.set('new', 'type', 'task'), op.link('root', 'new', 'child', { explicit: -1 })]))
+      await idle()
+      expect(now().rowAt(1)?.id).toBe('new')
+      const sent = steps.length
+      // A task given a child becomes a list, and its links are known.
+      await act(() => result.current.writer.write([op.set('new', 'type', 'list'), op.set('new2', 'type', 'task'), op.link('new', 'new2', 'child')]))
+      await idle()
+      expect(now().rowAt(2)?.id).toBe('new2')
+      expect(now().rowAt(29)).toBeDefined()
+      collapsed = [['root', 'new']]
+      rerender()
+      expect(now().rowAt(2)?.id).not.toBe('new2')
+      expect(steps).toHaveLength(sent)
+    } finally {
+      egdb.client.walk = walk
+    }
+  })
 })

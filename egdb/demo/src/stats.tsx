@@ -70,16 +70,10 @@ export class Reads {
   lookups = 0
   /** What the cache had for each; `undefined` for nothing. */
   readonly records = new Map<EntityId, EntityRecord | undefined>()
-  /** The entities whose links were asked for, but lacked those that `lacksLinks` checks. */
-  readonly lacking = new Set<EntityId>()
-
-  /** `lacksLinks` says whether links that the half follows are not loaded for an entity. */
-  constructor(private readonly lacksLinks: (record: EntityRecord) => boolean = () => false) {}
 
   reset() {
     this.lookups = 0
     this.records.clear()
-    this.lacking.clear()
   }
 
   view(view: EntityView): EntityView {
@@ -88,16 +82,7 @@ export class Reads {
         this.lookups++
         const record = view.get(id)
         this.records.set(id, record)
-        if (!record || !this.lacksLinks(record)) return record
-        // Many entities are read only for their values: note those whose links are too.
-        const { lacking } = this
-        return {
-          ...record,
-          get links() {
-            lacking.add(id)
-            return record.links
-          },
-        }
+        return record
       },
     }
   }
@@ -128,18 +113,13 @@ export interface RenderStats {
   entities: number
   /** Those of `entities` whose values were in the cache. */
   cached: number
-  /** Those whose children were asked for, but were not in the cache. */
-  childless: number
   lookups: number
   ms: number
 }
 
-/**
- * Measures the hooks called between `start` and `stop` in one render.
- * `folded` are entities whose children are not needed.
- */
-export function useRenderStats(reads: Reads, folded?: ReadonlySet<EntityId>) {
-  const stats = useRef<RenderStats>({ renders: 0, entities: 0, cached: 0, childless: 0, lookups: 0, ms: 0 })
+/** Measures the hooks called between `start` and `stop` in one render. */
+export function useRenderStats(reads: Reads) {
+  const stats = useRef<RenderStats>({ renders: 0, entities: 0, cached: 0, lookups: 0, ms: 0 })
   return {
     start() {
       reads.reset()
@@ -153,7 +133,6 @@ export function useRenderStats(reads: Reads, folded?: ReadonlySet<EntityId>) {
         renders,
         entities: reads.records.size,
         cached: [...reads.records.values()].filter((record) => record?.values).length,
-        childless: [...reads.lacking].filter((id) => !folded?.has(id)).length,
         lookups: reads.lookups,
         ms,
       }
@@ -180,23 +159,14 @@ export function Stat({ label, title, children }: { label: string; title?: string
   )
 }
 
-/** How far the walk's scan has got: how much of what it read was loaded, and what it still waits for. */
-export function ScanStatItems({ stats }: { stats: RenderStats }) {
+/** How much of what the walk read was loaded. */
+export function CachedStat({ stats }: { stats: RenderStats }) {
   // Rounded down, so that 100% means all of them.
   const percent = stats.entities > 0 ? Math.floor((100 * stats.cached) / stats.entities) : 100
-  const toLoad = stats.entities - stats.cached + stats.childless
   return (
-    <>
-      <Stat label="In cache" title="Of the entities read, those already loaded. What loads can lead to more entities to read, so this can go down">
-        {stats.cached.toLocaleString()} ({percent}%)
-      </Stat>
-      <Stat
-        label="Still to load"
-        title={`${(stats.entities - stats.cached).toLocaleString()} entities read but not in the cache, and ${stats.childless.toLocaleString()} lists reached whose children are not. At 0, the scan for the rows on screen is finished. It is not the number of entities left: each list can hold many more`}
-      >
-        {toLoad.toLocaleString()}
-      </Stat>
-    </>
+    <Stat label="In cache" title="Of the entities read, those already loaded">
+      {stats.cached.toLocaleString()} ({percent}%)
+    </Stat>
   )
 }
 

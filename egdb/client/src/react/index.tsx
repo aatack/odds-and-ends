@@ -184,6 +184,11 @@ export interface UseWalkParams {
   onShift?: (shift: number) => void
   /** Rows past each end of the window to check for missing data. Default 50. */
   lookahead?: number
+  /**
+   * Load nothing by itself: the rows end where the cache first lacks data
+   * (`more`), and `loadMore` loads the next stretch. Default false.
+   */
+  manual?: boolean
 }
 
 export interface UseWalkResult {
@@ -196,8 +201,15 @@ export interface UseWalkResult {
   count: number
   /** The walk has no rows after the last of `rows`. */
   atEnd: boolean
-  /** Some row is loading, or has children loading. */
+  /** Some row is loading, or has children loading. With `manual`: a `loadMore` is under way. */
   loading: boolean
+  /** With `manual`: whether the rows end, after or before the calculated ones, because the data past there is not loaded. */
+  more: { forward: boolean; backward: boolean }
+  /**
+   * Load `steps` nodes of the walk (default `preloadSteps`, and 10 times that with `include`) from where the rows
+   * end. Does nothing when `more` is false that way.
+   */
+  loadMore(steps?: number, direction?: 'forward' | 'backward'): Promise<void>
   /** The anchor path (as it resolves now) and its absolute index. */
   anchor: EntityId[]
   anchorIndex: number
@@ -224,6 +236,7 @@ export function useWalk(params: UseWalkParams): UseWalkResult {
   const lookahead = params.lookahead ?? 50
   const buffer = params.buffer ?? 200
   const maxShift = params.maxShift ?? 1000
+  const manual = params.manual ?? false
   const visible = range ?? { start: 0, end: params.limit ?? 500 }
 
   const query: WalkQuery = { follow, include, includeAncestors, descend, collapsed }
@@ -248,19 +261,29 @@ export function useWalk(params: UseWalkParams): UseWalkResult {
   if (current !== state) setState(current)
   const { anchor, anchorIndex } = current
   const anchorKey = pathKey(anchor)
-  const high = useRef({ rootKey, count: 0 })
+  // `exact`: with `manual`, the view and query for which `count` is where the rows end.
+  const high = useRef<{ rootKey: string; count: number; exact?: { view: EntityView; key: string } }>({ rootKey, count: 0 })
   if (high.current.rootKey !== rootKey) high.current = { rootKey, count: 0 }
 
   // The window, relative to the anchor, in whole chunks: scrolling inside a
   // chunk asks for the same window, so nothing is calculated again.
   const from = Math.floor((visible.start - overscan - anchorIndex) / chunk) * chunk
   const to = Math.ceil((visible.end + overscan - anchorIndex) / chunk) * chunk
-  const request = { root, anchor, query, offset: from, limit: Math.max(0, to - from), lookahead }
+  const request = {
+    root,
+    anchor,
+    query,
+    offset: from,
+    limit: Math.max(0, to - from),
+    lookahead,
+    // A manual scan goes as far as what was loaded for it.
+    ...(manual && { stopAtMissing: true, maxSteps: Infinity }),
+  }
   const window = useMemo(
     () => computeWindow(view, request),
     // The keys stand for root, anchor and query, which are often new objects with the same content.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [view, rootKey, anchorKey, key, from, to, lookahead],
+    [view, rootKey, anchorKey, key, from, to, lookahead, manual],
   )
 
   // Calculated again only when the cache is discarded: it reads just what this window needs.
@@ -272,14 +295,33 @@ export function useWalk(params: UseWalkParams): UseWalkResult {
   const forwardKey = forward ? pathKey(forward) : null
   const backwardKey = backward ? pathKey(backward) : null
   useEffect(() => {
+    if (manual) return
     if (forward) void egdb.preloadWalk(root, query, forward, 'forward')
     if (backward) void egdb.preloadWalk(root, query, backward, 'backward')
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [egdb, rootKey, key, forwardKey, backwardKey])
+  }, [egdb, rootKey, key, forwardKey, backwardKey, manual])
+  const [asked, setAsked] = useState(0)
+  const loadMore = async (steps?: number, direction: 'forward' | 'backward' = 'forward') => {
+    const start = window.missing[direction]
+    if (!start) return
+    setAsked((n) => n + 1)
+    try {
+      await egdb.preloadWalk(root, query, start, direction, steps ?? egdb.stepsFor(query))
+    } finally {
+      setAsked((n) => n - 1)
+    }
+  }
 
   const first = anchorIndex + window.first
   const known = window.rows.length > 0
   last.current = { key, rows: window.rows, first }
+
+  // A manual walk with no rows at all: count from the top again, where the table now is.
+  const none = manual && virtual && window.counted.before + window.counted.after === 0 && (anchorIndex === 0 || window.atStart)
+  useLayoutEffect(() => {
+    if (none && anchorIndex !== 0) setState({ rootKey, anchor: [...root], anchorIndex: 0 })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [none, anchorIndex])
 
   // Rows above index 0, or a gap above the first row of the tree: move every
   // index so that the tree's first row is row 0.
@@ -303,7 +345,7 @@ export function useWalk(params: UseWalkParams): UseWalkResult {
   useLayoutEffect(() => {
     if (reset) {
       setState({ rootKey, anchor: [...root], anchorIndex: 0 })
-      high.current.count = 0
+      high.current = { rootKey, count: 0 }
     } else if (shift !== 0) {
       setState((s) => ({ ...s, anchorIndex: s.anchorIndex + shift }))
       high.current.count += shift
@@ -349,13 +391,23 @@ export function useWalk(params: UseWalkParams): UseWalkResult {
   // While the end is not known, it grows in whole steps of `buffer` rows.
   let count = atEnd || !virtual ? end : Math.ceil((Math.max(end, visible.end) + buffer) / buffer) * buffer
   if (virtual && !atEnd) count = Math.max(count, high.current.count)
+  if (manual && virtual) {
+    // Where the rows end is known once the calculation reaches it, and until the data or the query changes.
+    const ended = to > 0 && (window.atEnd || !!forward)
+    const { exact } = high.current
+    if (ended) {
+      count = none ? 0 : anchorIndex + window.counted.after
+      high.current.exact = { view, key }
+    } else if (exact?.view === view && exact.key === key) count = high.current.count
+    else high.current.exact = undefined
+  }
   high.current.count = count
   const rowAt = useCallback((index: number) => rows[index - rowsFirst], [rows, rowsFirst])
   const reanchor = useCallback(
     (path: Path, index: number) => setState((s) => ({ ...s, anchor: [...path], anchorIndex: index })),
     [],
   )
-  const loading = rows.some((row) => row.status === 'loading' || row.childrenLoading)
+  const loading = manual ? asked > 0 : rows.some((row) => row.status === 'loading' || row.childrenLoading)
   return {
     rows,
     first: rowsFirst,
@@ -363,6 +415,8 @@ export function useWalk(params: UseWalkParams): UseWalkResult {
     count: Math.max(0, count),
     atEnd,
     loading,
+    more: { forward: manual && !!forward, backward: manual && !!backward },
+    loadMore,
     anchor: window.anchor,
     anchorIndex,
     reanchor,
