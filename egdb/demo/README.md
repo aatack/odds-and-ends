@@ -11,6 +11,7 @@ cargo run --release --features server --bin egdb-server -- demo.db
 # 2. the demo (from egdb/demo/); this also builds ../client
 npm install
 npm run seed          # 200k entities: node seed.mjs [url] [entities]
+                      # --add: that many more, in a database already seeded
 npm run dev           # proxies /api to EGDB_URL (default http://127.0.0.1:7878)
 ```
 
@@ -24,8 +25,9 @@ Try:
 - Scroll far down. The footer shows the anchor (the first row on screen) and
   how many rows are calculated: always a few dozen.
 - Click ▾ to fold a row: no request is sent.
-- Type in the box to filter the rows. The table stays at the same place in the
+- Type in the left box to filter the rows of the walk. The table stays at the same place in the
   tree. Clear the box to go back.
 - Double-click a row's text to edit it; ＋ adds a child, × archives the row.
   Each shows before the server answers.
-- The right panel is `useFind`: tasks whose text contains the filter.
+- The right half is `useFind`, with a search box of its own: tasks whose text
+  contains it.

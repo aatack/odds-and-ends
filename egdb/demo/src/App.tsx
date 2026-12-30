@@ -9,31 +9,24 @@ const FOLLOW: Follow = { list: [['child', 'outbound', 'list'], ['child', 'outbou
 const ROOT: Path = ['root']
 
 export function App() {
-  const [text, setText] = useState('')
-  const writer = useWrite()
-  const history = useUndo()
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', font: '14px system-ui', color: '#292929' }}>
       <DelaySetting />
-      <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
-        <div style={{ flex: 2, display: 'flex', flexDirection: 'column', borderRight: '1px solid #eee' }}>
-          <div style={{ display: 'flex', gap: 6, margin: 8 }}>
-            <input
-              placeholder="Show rows whose text contains…"
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              style={{ flex: 1, padding: 6 }}
-            />
-            <button disabled={history.undo === 0} onClick={() => void writer.undo()}>Undo</button>
-            <button disabled={history.redo === 0} onClick={() => void writer.redo()}>Redo</button>
-          </div>
-          <Outline text={text} />
+      <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gridTemplateRows: 'minmax(0, 1fr)' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+          <Outline />
         </div>
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
-          <Tasks text={text} />
+        <div style={{ display: 'flex', flexDirection: 'column', minHeight: 0, boxSizing: 'border-box', borderLeft: '1px solid #eee' }}>
+          <Tasks />
         </div>
       </div>
     </div>
+  )
+}
+
+function Search({ placeholder, text, onChange }: { placeholder: string; text: string; onChange: (text: string) => void }) {
+  return (
+    <input placeholder={placeholder} value={text} onChange={(e) => onChange(e.target.value)} style={{ flex: 1, minWidth: 0, padding: 6 }} />
   )
 }
 
@@ -58,7 +51,10 @@ function DelaySetting() {
   )
 }
 
-function Outline({ text }: { text: string }) {
+function Outline() {
+  const [text, setText] = useState('')
+  const writer = useWrite()
+  const history = useUndo()
   const [collapsed, setCollapsed] = useState<Path[]>([])
   const scroller = useRef<HTMLDivElement>(null)
   const virtualizer = useRef<Virtualizer<HTMLDivElement, Element> | null>(null)
@@ -94,6 +90,11 @@ function Outline({ text }: { text: string }) {
 
   return (
     <>
+      <div style={{ display: 'flex', gap: 6, margin: 8 }}>
+        <Search placeholder="Walk: rows whose text contains…" text={text} onChange={setText} />
+        <button disabled={history.undo === 0} onClick={() => void writer.undo()}>Undo</button>
+        <button disabled={history.redo === 0} onClick={() => void writer.redo()}>Redo</button>
+      </div>
       {/* The hook keeps rows still itself; the browser's scroll anchoring would fight it. */}
       <div ref={scroller} style={{ flex: 1, overflow: 'auto', overflowAnchor: 'none' }}>
         <div style={{ height: v.getTotalSize(), position: 'relative' }}>
@@ -161,18 +162,22 @@ function Row({ row, onToggle, expand }: { row: TreeRow | undefined; onToggle: (p
   )
 }
 
-function Tasks({ text }: { text: string }) {
+function Tasks() {
+  const [text, setText] = useState('')
   const [limit, setLimit] = useState(50)
   const filter = text ? f.and(f.eq('type', 'task'), f.containsIgnoreCase('text', text)) : f.eq('type', 'task')
   const find = useFind({ filter, limit, pageSize: 100 })
   return (
     <>
-      <div style={{ padding: 8, color: '#888' }}>
+      <div style={{ display: 'flex', margin: 8 }}>
+        <Search placeholder="Find: tasks whose text contains…" text={text} onChange={setText} />
+      </div>
+      <div style={{ padding: '0 8px 8px', color: '#888' }}>
         Tasks{text ? ` containing “${text}”` : ''}: {find.done ? find.total : `${find.total}+`}
       </div>
       <div style={{ flex: 1, overflow: 'auto', padding: '0 8px' }}>
         {find.rows.map((row) => (
-          <div key={row.id} style={{ height: ROW }}>
+          <div key={row.id} style={{ height: ROW, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
             {row.status === 'loading' ? '…' : String(row.values?.text ?? '')}
           </div>
         ))}
