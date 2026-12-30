@@ -5,6 +5,7 @@ import { dateText, timeText } from './dates'
 import { decision, isGroup, last, layerOf, nodeOf, openUnder, textOf, tree } from './model'
 import { AlsoIn, filesOf, Glyph, Icon, isPlain, nameOf, otherPlaces, Picture, safe, sinceText, sourceOf } from './parts'
 import { chosen, isLive, still, ui } from './state'
+import { useGlide } from './useGlide'
 import { useLeaving } from './useLeaving'
 
 // The open item is in the middle column, with its rows under it. Opening a
@@ -46,13 +47,14 @@ function Column({ path, room, swift }: { path: string; room?: number; swift: boo
   const d = decision(id)
   const box = useRef<HTMLDivElement>(null)
   const fresh = useRef(true)
+  const glide = useGlide(box)
   // The chosen row stays near the top, with the end of the row before it still in view
   useLayoutEffect(() => {
     const { current } = box
     const on = current!.querySelector('.on')
     if (on && (fresh.current || ui.seek === path)) {
       const top = on.getBoundingClientRect().top - current!.getBoundingClientRect().top + current!.scrollTop - 70
-      current!.scrollTo({ top, behavior: fresh.current || swift ? 'auto' : 'smooth' })
+      glide(top, fresh.current || swift)
     }
     fresh.current = false
   })

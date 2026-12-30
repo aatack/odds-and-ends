@@ -133,8 +133,8 @@ button.wait:hover{text-decoration:underline;text-underline-offset:3px}
 .scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;padding:14px 20px 0 34px;mask-image:linear-gradient(transparent,#000 14px)}
 .scroll:after{content:'';display:block;height:55vh}
 .cols .item{position:relative;transition:opacity .2s}
-.cols .item:before{content:'';position:absolute;inset:1px -5px;border-radius:9px;background:#e6eafd;filter:blur(2.5px);opacity:0;transition:opacity .15s;pointer-events:none}
-.cols .item:hover:before{background:#efeee9;opacity:1}.cols .item.on:before{background:#e6eafd;opacity:1}
+.cols .item:before{content:'';position:absolute;inset:1px -5px;border-radius:9px;background:#e6eafd;filter:blur(2.5px);opacity:0;transition:opacity .1s;pointer-events:none}
+.cols .item:hover:before{background:#efeee9;opacity:1}.cols .item.on:before{background:#e6eafd;opacity:1;transition:none}
 .cols .line{position:relative}.cols .line:hover{background:none}
 .cols .above{opacity:.45}.cols .past .above{opacity:1}.cols .above:hover{opacity:1}
 .cols .line{padding-block:9px}.cols .turn.needs{color:#c98a12}
