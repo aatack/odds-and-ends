@@ -51,6 +51,7 @@ export function localize(view: EntityView, input: LocalizeInput): EntityId[] {
   const compare = comparer(view, order)
   const last = ids[ids.length - 1]
   const seen = new Set<EntityId>()
+  const added: EntityId[] = []
   for (const id of [...written, ...loaded]) {
     if (seen.has(id)) continue
     seen.add(id)
@@ -61,15 +62,20 @@ export function localize(view: EntityView, input: LocalizeInput): EntityId[] {
     // brings it in.
     const ahead = !done && (order === 'insertion' || last === undefined || compare(id, last) > 0)
     if (ahead ? !fromCache.has(id) : !written.has(id)) continue
-    if (order === 'insertion') {
-      out.push(id)
-      continue
-    }
-    let at = out.findIndex((other) => compare(id, other) < 0)
-    if (at < 0) at = out.length
-    out.splice(at, 0, id)
+    added.push(id)
   }
-  return out
+  if (order === 'insertion') return [...out, ...added]
+  // Each goes before the first listed row that sorts after it. In order, so that one pass places them all:
+  // there can be as many as the cache has entities, and this runs on every change to the cache.
+  added.sort(compare)
+  const merged: EntityId[] = []
+  let at = 0
+  for (const id of added) {
+    while (at < out.length && compare(id, out[at]!) >= 0) merged.push(out[at++]!)
+    merged.push(id)
+  }
+  while (at < out.length) merged.push(out[at++]!)
+  return merged
 }
 
 /** The server's order on IDs, as far as the browser can know it. */
