@@ -105,6 +105,8 @@ interface Children {
   /** The walk would go below this node but cannot: values or links are missing. */
   missing: boolean
   collapsed: boolean
+  /** Linked entities that no rule follows (by their type now), by the index in `all` that each comes before. */
+  skipped?: Map<number, EntityId[]>
 }
 
 /** One computation over a fixed view of the cache. */
@@ -139,6 +141,7 @@ export class TreeStepper {
     const values = record.values
     const goes = !collapsed && passes(this.query.descend, id, values)
     const all: EntityId[] = []
+    let skipped: Map<number, EntityId[]> | undefined
     const seen = new Set<EntityId>()
     // Link group by link group, in the order the rules first name each; a
     // link is followed when a rule of its group accepts the child's type.
@@ -160,12 +163,18 @@ export class TreeStepper {
         // types; the cache knows an entity's type only when it is loaded, so
         // an unloaded one is shown (and loads).
         const values = this.view.get(other)?.values
-        if (values && (!isTyped(values) || !(any || types.has(values[TYPE_KEY] as string)))) continue
+        if (values && (!isTyped(values) || !(any || types.has(values[TYPE_KEY] as string)))) {
+          skipped ??= new Map()
+          const before = skipped.get(all.length)
+          if (before) before.push(other)
+          else skipped.set(all.length, [other])
+          continue
+        }
         seen.add(other)
         all.push(other)
       }
     }
-    return { kids: goes ? all : [], all, missing: false, collapsed }
+    return { kids: goes ? all : [], all, missing: false, collapsed, skipped }
   }
 
   row(path: Path): TreeRow {

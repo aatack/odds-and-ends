@@ -86,6 +86,8 @@ export const emptyCache: CacheState = { base: new Map(), pending: [] }
 /** A read-only view of the cache: `base` with the pending writes on top. */
 export interface EntityView {
   get(id: EntityId): EntityRecord | undefined
+  /** As `get`, to see whether a record changed. A view that counts its reads can leave these out. */
+  peek?(id: EntityId): EntityRecord | undefined
 }
 
 export function viewOf(state: CacheState): EntityView {

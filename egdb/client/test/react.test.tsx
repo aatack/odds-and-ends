@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { f } from '../src/filter.js'
 import { op } from '../src/ops.js'
-import { EgdbProvider, useFind, useUndo, useWalk, useWrite } from '../src/react/index.js'
+import { EgdbProvider, useFind, useUndo, useWalk, useWalkList, useWrite } from '../src/react/index.js'
 import { Egdb } from '../src/store.js'
 import type { WalkQuery } from '../src/walk.js'
 import { haveServer, startServer, treeOps, type Running } from './server.js'
@@ -489,6 +489,116 @@ describe.skipIf(!haveServer)('hooks', () => {
       autoLoad = 1000
       rerender()
       await waitFor(() => expect(now()).toMatchObject({ count: 0, atEnd: true, loading: false, stalled: false }), { timeout: 5000 })
+      expect(most).toBe(1)
+    } finally {
+      egdb.client.walk = walk
+    }
+  })
+
+  it('useWalkList: a window that moves over the walk, loads, searches, folds and survives a discard', async () => {
+    const own = await server.client.createBranch(crypto.randomUUID())
+    await server.client.write({ branch: own, author: 'test', ops: treeOps(5, 6) })
+    const egdb = new Egdb({ client: server.client, branch: own, author: 'test' })
+    let most = 0
+    let running = 0
+    let calls = 0
+    let broken = false
+    const walk = egdb.client.walk.bind(egdb.client)
+    egdb.client.walk = async (...args) => {
+      calls++
+      most = Math.max(most, ++running)
+      try {
+        if (broken) throw new Error('down')
+        return await walk(...args)
+      } finally {
+        running--
+      }
+    }
+    try {
+      let params: Partial<Parameters<typeof useWalkList>[0]> = { load: 'manual', chunk: 100 }
+      let scrolled = 0
+      const { result, rerender } = renderHook(
+        () => useWalkList({ root: ['root'], follow: query.follow, size: 30, margin: 10, onShift: (by) => (scrolled += by), ...params }),
+        { wrapper: wrapper(egdb) },
+      )
+      const now = () => result.current
+      const set = (next: typeof params) => ((params = { ...params, ...next }), rerender())
+      const at = (index: number) => now().rowAt(index)?.path.join('/')
+      const idle = () => act(() => new Promise((r) => setTimeout(r, 60)))
+
+      await idle()
+      expect(calls).toBe(0)
+      expect(now()).toMatchObject({ count: 0, before: 'end', after: 'missing' })
+      await act(() => now().load('after'))
+      await idle()
+      expect(calls).toBe(1)
+      // Loaded, but only worked out as far as the window needs.
+      expect(now().after).toBe('more')
+      act(() => now().moveTo(50))
+      expect(now().after).toBe('missing')
+      expect(now().count).toBeGreaterThanOrEqual(100)
+      act(() => now().moveTo(0))
+      expect(now().rows.map((r) => r.path.join('/'))).toEqual(order.slice(0, now().rows.length))
+
+      // A failed load is not repeated until asked.
+      broken = true
+      set({ load: 'auto' })
+      act(() => now().moveTo(70))
+      await idle()
+      expect(calls).toBe(2)
+      expect(now().after).toBe('failed')
+      broken = false
+      await act(() => now().load('after'))
+      await idle()
+
+      for (let index = 100; index <= 400; index += 50) {
+        act(() => (index % 100 ? now().move(50) : now().moveTo(index)))
+        await waitFor(() => expect([at(index), at(index + 29)]).toEqual([order[index], order[index + 29]]))
+      }
+
+      // A discard keeps the rows on screen; the ones above load again.
+      await idle()
+      scrolled = 0
+      act(() => void egdb.discardUnused())
+      expect(scrolled).toBeLessThan(0)
+      expect(at(400 + scrolled)).toBe(order[400])
+      for (let i = 0; i < 40 && now().before !== 'end'; i++) {
+        scrolled = 0
+        act(() => now().moveTo(1))
+        await idle()
+        // As a table does once it has scrolled.
+        act(() => now().moveTo(1 + scrolled))
+      }
+      act(() => now().moveTo(0))
+      await waitFor(() => expect(at(0)).toBe('root'))
+      expect(now().rows.map((r) => r.path.join('/'))).toEqual(order.slice(0, now().rows.length))
+
+      // Folding needs no load, and keeps what follows.
+      const fold = ['root', 'root.0']
+      set({ collapsed: [fold] })
+      expect([at(1), at(2)]).toEqual(['root/root.0', 'root/root.1'])
+      set({ collapsed: [] })
+      expect(at(2)).toBe(order[2])
+
+      // A search starts at the top; taking it off keeps the first row's place.
+      const match = order[300]!.split('/')
+      set({ include: f.eq('text', `item ${match[match.length - 1]}`), chunk: 1000 })
+      await waitFor(() => expect(now()).toMatchObject({ count: 1, before: 'end', after: 'end' }))
+      expect(at(0)).toBe(order[300])
+      // An entity that the search passed over shows as soon as it matches.
+      const hidden = order[500]!.split('/')
+      act(() => void egdb.write(op.set(hidden[hidden.length - 1]!, 'text', `item ${match[match.length - 1]}`)))
+      expect(now().count).toBe(2)
+      expect(at(1)).toBe(order[500])
+      act(() => now().moveTo(1))
+      scrolled = 0
+      set({ include: undefined })
+      await idle()
+      expect(at(1 + scrolled)).toBe(order[500])
+
+      set({ include: f.eq('text', 'never') })
+      await waitFor(() => expect(now()).toMatchObject({ count: 0, after: 'end' }))
+      expect(now().size.checkpoints).toBeGreaterThan(10)
       expect(most).toBe(1)
     } finally {
       egdb.client.walk = walk

@@ -6,6 +6,7 @@ import { useAtomValue } from 'jotai/react'
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { EntityRecord, EntityView } from '../cache.js'
 import { localize, rowsOf, type FindRowView } from '../find.js'
+import { WalkList, type WalkGap, type WalkListOptions } from '../list.js'
 import { op } from '../ops.js'
 import { stableJson, queryKey, type CacheUse, type Egdb, type FindQueryOptions } from '../store.js'
 import type { Change, EntityId, Filter, Follow, LinkPair, LogFilter, Op, Path, Sort, Value, WriteResult } from '../types.js'
@@ -450,6 +451,173 @@ export function useWalk(params: UseWalkParams): UseWalkResult {
     anchor: window.anchor,
     anchorIndex,
     reanchor,
+  }
+}
+
+// --- walk, as a list ----------------------------------------------------------
+
+export interface UseWalkListParams extends WalkListOptions {
+  /** The walk's root path. Rows are its last entity and that entity's subtree. */
+  root: Path
+  follow: Follow
+  /** A node is a row only when it matches. A new one starts again at the top; taking it off keeps the first row's place. */
+  include?: Filter
+  /** The walk goes below a node only when it matches. */
+  descend?: Filter
+  /** Rows not to go below (folded rows), by path. */
+  collapsed?: readonly Path[]
+  /** Rows in the window (on screen). Default 100. */
+  size?: number
+  /** Rows to give past each end of the window. Default 50. */
+  margin?: number
+  /** `auto` loads when the rows near the window reach the end of the data; `manual` only when `load` is called. Default `auto`. */
+  load?: 'auto' | 'manual'
+  /** Entities that one load asks for. Default: `preloadSteps`, and 10 times that with `include`. */
+  chunk?: number
+  /**
+   * Every index moved by `by`, as rows came or went above the window: scroll by as many rows, in the same frame. The
+   * window's first row is now `top`.
+   */
+  onShift?: (by: number, top: number) => void
+}
+
+/**
+ * What is past the rows known: `more` of the walk, not worked out yet; data that is not loaded (`missing`), or is on
+ * its way (`loading`), or that the last load did not bring (`failed`); or nothing (`end`).
+ */
+export type WalkEdge = 'more' | 'missing' | 'loading' | 'failed' | 'end'
+
+export interface UseWalkListResult {
+  /** The rows in the window and its margins, in order, from index `start`. */
+  rows: TreeRow[]
+  start: number
+  rowAt(index: number): TreeRow | undefined
+  /** Rows known so far. */
+  count: number
+  before: WalkEdge
+  after: WalkEdge
+  /** Move the window by this many rows: down, or up when negative. */
+  move(by: number): void
+  /** Make row `index` the window's first. */
+  moveTo(index: number): void
+  /** Load the next `chunk` entities where the data ends. */
+  load(edge: 'before' | 'after'): Promise<void>
+  /** What the list holds besides its rows: checkpoints, and ids of entities that the walk passed over. */
+  size: { checkpoints: number; passed: number }
+}
+
+/** Rows past the window's margins that are worked out too, so that a load starts before they are needed. */
+const LOOKAHEAD = 50
+
+/**
+ * A walk of the tree under `root`, as a window that moves over the list of its rows. The list is kept (`WalkList`), so
+ * a change costs only the steps it touches, also where a filter leaves few rows among many entities.
+ */
+export function useWalkList(params: UseWalkListParams): UseWalkListResult {
+  const egdb = useEgdb()
+  const view = useEntityView()
+  const { root, follow, include, descend, onShift, checkpointEvery, maxPassed } = params
+  const collapsed = params.collapsed ?? []
+  const size = params.size ?? 100
+  const above = (params.margin ?? 50) + LOOKAHEAD
+  const below = size + above
+  const auto = (params.load ?? 'auto') === 'auto'
+  const [, render] = useState(0)
+
+  const rootKey = pathKey(root)
+  const includeKey = stableJson(include ?? null)
+  const key = JSON.stringify([rootKey, queryKey({ follow, descend, include }), checkpointEvery, maxPassed])
+  const held = useRef<{ key: string; rootKey: string; includeKey: string; list: WalkList } | null>(null)
+  if (held.current?.key !== key) {
+    const old = held.current
+    // A new search starts at the top. Otherwise, the first row on screen keeps its place.
+    const stays = old && old.rootKey === rootKey && (!include || old.includeKey === includeKey) && old.list.top > 0
+    const anchor = stays ? old.list.path(old.list.top) : undefined
+    const list = new WalkList(root, { follow, descend, include }, { checkpointEvery, maxPassed }, anchor)
+    if (old) list.shift = old.list.shift - old.list.top
+    held.current = { key, rootKey, includeKey, list }
+  }
+  const list = held.current!.list
+  list.refresh(view, collapsed, above, below)
+
+  // In whole blocks, so that most scrolling gives the same rows.
+  const start = Math.max(0, Math.floor((list.top - above + LOOKAHEAD) / 50) * 50)
+  const end = Math.ceil((list.top + below - LOOKAHEAD) / 50) * 50
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const rows = useMemo(() => list.rows(start, end), [list, list.version, start, end])
+
+  // Discarding also forgets the rows far from the window, as the cache then lacks them.
+  useCacheUse(egdb, (v) => {
+    for (const id of list.trim(above, below)) v.get(id)
+  })
+
+  // The index the table last had before a shift: until it has scrolled, it may still report it.
+  const stale = useRef<number | null>(null)
+  useLayoutEffect(() => {
+    if (list.shift === 0) return
+    const by = list.shift
+    list.shift = 0
+    stale.current = list.top - by
+    onShift?.(by, list.top)
+  })
+
+  // Loading. `tried`: where the last load started, while the data still ends there.
+  const query: WalkQuery = { follow, include, descend, collapsed }
+  const loadKey = JSON.stringify([rootKey, queryKey(query)])
+  const keyOf = (gap: WalkGap | 'more' | 'end') =>
+    typeof gap === 'string' ? null : JSON.stringify([loadKey, gap.direction, gap.at])
+  const edges = { after: list.after, before: list.before }
+  const keys = { after: keyOf(edges.after), before: keyOf(edges.before) }
+  const [busy, setBusy] = useState<string | null>(null)
+  const tried = useRef<{ after: string | null; before: string | null }>({ after: null, before: null })
+  const loadEdge = async (edge: 'before' | 'after') => {
+    const gap = edges[edge]
+    if (typeof gap === 'string' || busy !== null) return
+    setBusy(keys[edge])
+    try {
+      await egdb.preloadWalk(root, query, gap.at, gap.direction, params.chunk ?? egdb.stepsFor(query))
+    } finally {
+      tried.current[edge] = keys[edge]
+      setBusy(null)
+    }
+  }
+  const near = {
+    after: list.count < list.top + below,
+    before: typeof edges.before !== 'string' && (edges.before.direction === 'forward' || list.top < above),
+  }
+  useEffect(() => {
+    for (const edge of ['after', 'before'] as const) if (tried.current[edge] !== keys[edge]) tried.current[edge] = null
+    if (!auto || busy !== null) return
+    const edge = (['after', 'before'] as const).find((e) => keys[e] !== null && near[e] && tried.current[e] === null)
+    if (edge) void loadEdge(edge)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [egdb, auto, busy, keys.after, keys.before, near.after, near.before])
+  const edgeOf = (edge: 'before' | 'after'): WalkEdge => {
+    const gap = edges[edge]
+    if (typeof gap === 'string') return gap
+    return busy === keys[edge] ? 'loading' : tried.current[edge] === keys[edge] ? 'failed' : 'missing'
+  }
+
+  const go = (index: number) => {
+    const top = list.top
+    list.moveTo(index)
+    if (list.top !== top) render((n) => n + 1)
+  }
+  return {
+    rows,
+    start,
+    rowAt: (index) => rows[index - start],
+    count: list.count,
+    before: edgeOf('before'),
+    after: edgeOf('after'),
+    move: (by) => go(list.top + by),
+    moveTo: (index) => {
+      if (index === stale.current) return
+      stale.current = null
+      go(index)
+    },
+    load: loadEdge,
+    size: list.size,
   }
 }
 

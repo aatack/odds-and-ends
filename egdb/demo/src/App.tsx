@@ -1,6 +1,6 @@
 import { useVirtualizer, type Virtualizer } from '@tanstack/react-virtual'
 import { f, op, pathKey, type Follow, type Path, type TreeRow } from 'egdb-client'
-import { EgdbProvider, useEgdb, useFind, useUndo, useWalk, useWrite } from 'egdb-client/react'
+import { EgdbProvider, useEgdb, useFind, useUndo, useWalkList, useWrite } from 'egdb-client/react'
 import { useAtomValue } from 'jotai/react'
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { roundTrip, setRoundTrip } from './delay'
@@ -155,6 +155,27 @@ function useAutoLoad(key: string) {
   return [auto, box] as const
 }
 
+/** A whole number with its input, kept in local storage under `key`. */
+function useNumber(key: string, initial: number, min: number, step: number) {
+  const [text, setText] = useState(() => localStorage.getItem(key) ?? String(initial))
+  const number = Number(text)
+  const value = text.trim() === '' || !Number.isFinite(number) ? initial : Math.max(min, Math.floor(number))
+  const input = (
+    <input
+      type="number"
+      min={min}
+      step={step}
+      value={text}
+      onChange={(e) => {
+        setText(e.target.value)
+        localStorage.setItem(key, e.target.value)
+      }}
+      style={{ width: 64, padding: 0, font: 'inherit' }}
+    />
+  )
+  return [value, input] as const
+}
+
 /** The top of each half: its search box, then its stats. */
 function ViewBar({ search, stats }: { search: ReactNode; stats: ReactNode }) {
   return (
@@ -169,6 +190,8 @@ function ViewBar({ search, stats }: { search: ReactNode; stats: ReactNode }) {
 }
 
 const CHUNK = 'egdb-demo.walk-chunk'
+const CHECKPOINTS = 'egdb-demo.walk-checkpoint-every'
+const PASSED = 'egdb-demo.walk-max-skipped'
 const AUTO_WALK = 'egdb-demo.walk-auto'
 const AUTO_FIND = 'egdb-demo.find-auto'
 /** Rows the find lists at first, and adds at a time. */
@@ -179,27 +202,28 @@ function Outline({ reads }: { reads: Reads }) {
   const writer = useWrite()
   const history = useUndo()
   const [collapsed, setCollapsed] = useState<Path[]>([])
-  const [chunkText, setChunkText] = useState(() => localStorage.getItem(CHUNK) ?? '1000')
-  const chunk = Math.max(1, Math.floor(Number(chunkText)) || 1000)
+  const [chunk, chunkBox] = useNumber(CHUNK, 1000, 1, 100)
+  const [checkpointEvery, checkpointBox] = useNumber(CHECKPOINTS, 25, 1, 25)
+  const [maxPassed, passedBox] = useNumber(PASSED, 20_000, 0, 1000)
   const [auto, autoBox] = useAutoLoad(AUTO_WALK)
   const measure = useRenderStats(reads)
   const scroller = useRef<HTMLDivElement>(null)
   const virtualizer = useRef<Virtualizer<HTMLDivElement, Element> | null>(null)
-  const [range, setRange] = useState({ start: 0, end: 40 })
   const started = measure.start()
-  const walk = useWalk({
+  const walk = useWalkList({
     root: ROOT,
     follow: FOLLOW,
     collapsed,
     include: text ? f.containsIgnoreCase('text', text) : undefined,
-    range,
-    // Loads a chunk when a button asks for it or, with `auto`, when the rows near the screen reach the end of the data.
-    manual: true,
-    autoLoad: auto ? chunk : undefined,
-    // Rows appeared or went above the anchor: scroll with them so nothing moves.
-    onShift: (shift) => {
+    size: 50,
+    load: auto ? 'auto' : 'manual',
+    chunk,
+    checkpointEvery,
+    maxPassed,
+    // Rows came or went above the screen: scroll with them so nothing moves.
+    onShift: (by, top) => {
       const v = virtualizer.current
-      if (v) v.scrollToOffset((v.scrollOffset ?? 0) + shift * ROW)
+      if (v) v.scrollToOffset(top === 0 ? 0 : (v.scrollOffset ?? 0) + by * ROW)
     },
   })
   const stats = measure.stop(started)
@@ -209,18 +233,14 @@ function Outline({ reads }: { reads: Reads }) {
     estimateSize: () => ROW,
     overscan: 10,
     onChange: (v) => {
-      const r = v.range
-      if (!r) return
-      setRange((p) => (p.start === r.startIndex && p.end === r.endIndex + 1 ? p : { start: r.startIndex, end: r.endIndex + 1 }))
+      if (v.range) walk.moveTo(v.range.startIndex)
     },
   })
-  // With no rows the virtualizer reports no range, and the table is at its top.
-  const empty = walk.count === 0
-  useEffect(() => {
-    if (empty) setRange({ start: 0, end: 40 })
-  }, [empty])
   // A load by itself that got no further (it failed, say) leaves the button, to try again.
-  const buttons = !auto || walk.stalled
+  const buttons = !auto || walk.before === 'failed' || walk.after === 'failed'
+  const loading = walk.before === 'loading' || walk.after === 'loading'
+  const first = virtualizer.current.range?.startIndex ?? 0
+  const end = Math.min((virtualizer.current.range?.endIndex ?? -1) + 1, walk.count)
   const v = virtualizer.current
   const toggle = (path: Path) => {
     const key = pathKey(path)
@@ -240,37 +260,33 @@ function Outline({ reads }: { reads: Reads }) {
         stats={
           <>
             <Stat label="Rows" title={`On screen, of those known so far. ${walk.rows.length} are calculated`}>
-              {Math.min(range.start, walk.count).toLocaleString()}–{Math.min(range.end, walk.count).toLocaleString()} of {walk.count.toLocaleString()}
-              {walk.atEnd ? '' : '+'}
+              {Math.min(first, walk.count).toLocaleString()}–{end.toLocaleString()} of {walk.count.toLocaleString()}
+              {walk.after === 'end' ? '' : '+'}
             </Stat>
             <label title="How many entities of the tree each load of the walk asks for, whether or not they match the search">
-              <span style={{ color: '#888' }}>Load</span>{' '}
-              <input
-                type="number"
-                min={1}
-                step={100}
-                value={chunkText}
-                onChange={(e) => {
-                  setChunkText(e.target.value)
-                  localStorage.setItem(CHUNK, e.target.value)
-                }}
-                style={{ width: 64, padding: 0, font: 'inherit' }}
-              />{' '}
-              at a time
+              <span style={{ color: '#888' }}>Load</span> {chunkBox} at a time
             </label>
             {autoBox}
             <RenderStatItems stats={stats} />
             <CachedStat stats={stats} />
-            <Stat label="Anchor row" title={`Rows are counted from: ${walk.anchor.slice(1).join(' / ') || 'root'}`}>{walk.anchorIndex.toLocaleString()}</Stat>
-            {walk.loading && <span style={{ color: '#888' }}>loading</span>}
+            <Stat label="Checkpoints" title="Hidden places the walk can carry on from, between the rows">
+              {walk.size.checkpoints.toLocaleString()}
+            </Stat>
+            <label title="The most entities the walk passes over before it leaves a checkpoint">
+              <span style={{ color: '#888' }}>every</span> {checkpointBox}
+            </label>
+            <label title="Ids of entities that the search hides, kept so that a row appears at once when one of them comes to match. 0 keeps none">
+              <span style={{ color: '#888' }}>Skipped IDs</span> <span data-skipped>{walk.size.passed.toLocaleString()}</span> of at most {passedBox}
+            </label>
+            {loading && <span style={{ color: '#888' }}>loading</span>}
           </>
         }
       />
       <Header after={BUTTONS} />
-      {walk.more.backward && buttons && (
+      {['missing', 'loading', 'failed'].includes(walk.before) && buttons && (
         <div style={{ padding: '4px 8px', borderBottom: '1px solid #eee' }}>
-          <button disabled={walk.loading} onClick={() => void walk.loadMore(chunk, 'backward')}>
-            {walk.loading ? 'Loading…' : `Load ${chunk.toLocaleString()} above`}
+          <button disabled={loading} onClick={() => void walk.load('before')}>
+            {loading ? 'Loading…' : `Load ${chunk.toLocaleString()} above`}
           </button>
         </div>
       )}
@@ -283,15 +299,15 @@ function Outline({ reads }: { reads: Reads }) {
             </div>
           ))}
         </div>
-        {(walk.more.forward || walk.atEnd) && (
+        {walk.after !== 'more' && (
           <div style={{ padding: 8, color: '#888', fontSize: 12 }}>
-            {walk.atEnd ? (
+            {walk.after === 'end' ? (
               'End of the tree'
             ) : !buttons ? (
               'Loading…'
             ) : (
-              <button disabled={walk.loading} onClick={() => void walk.loadMore(chunk)}>
-                {walk.loading ? 'Loading…' : `Load ${chunk.toLocaleString()} more`}
+              <button disabled={loading} onClick={() => void walk.load('after')}>
+                {loading ? 'Loading…' : `Load ${chunk.toLocaleString()} more`}
               </button>
             )}
           </div>

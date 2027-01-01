@@ -59,6 +59,20 @@ The same request is not sent two times. After a write, a preload can be sent aga
 
 With `manual`, the hook sends no preload by itself. The rows end at the first place where the cache lacks data, `more` says so, and `loadMore(steps)` sends the request for the next stretch. A large scan (a search with few matches) then goes only as far as the user asks. With `autoLoad` as well, the hook calls `loadMore` itself when the calculated rows reach that place, one load at a time.
 
+### The walk as a list (`useWalkList`)
+
+`useWalk` walks the cache again from its anchor at each change. When a filter hides most entities, that is thousands of steps for a few rows. `useWalkList` keeps the walk instead (`WalkList`, in `list.ts`):
+
+1. The list holds the paths of the rows found so far, in order. For each it knows the step to the next path: `known`, `stale` (to be worked out), `missing` (the cache lacks data) or `end`. With each step it keeps the ids of the entities that the step read.
+2. When an entity changes, the steps that read it become `stale`. Folding a row does the same to the steps that read that row.
+3. Before the rows are drawn, each stale step near the window is walked again, until it meets a path that the list already has. What lies between them in the list is no longer in the walk, and goes.
+4. After `checkpointEvery` entities with no row, the walk leaves a **checkpoint**: a path that is kept but not drawn. A later scan starts from the nearest one, so a load costs about what it brought.
+5. `maxPassed` limits the ids kept of entities that the filter hides, over the whole list. Past it, an entity that comes to match shows only when its step is worked out again for another reason. Changes to the rows themselves always show.
+6. The rows end at the first `missing` step below the top of the window. What the list had past it is kept, and shows again when the data is there. A `missing` step above the window does not hide rows.
+7. Data reaches the list only through the cache: the hook asks for a preload from the `missing` path (section 4), the cache changes, and the step is stale.
+
+The window moves with `moveTo(index)` (a virtualized table, from its scroll position) or `move(by)`. When rows come or go above it, `onShift` says by how many the indices moved. `Egdb.discardUnused` also cuts the list down to the rows near the window. It has no `includeAncestors`.
+
 ## 5. Writes
 
 1. `write(ops)` adds the ops to the cache as a pending write. All views show it immediately.

@@ -29,4 +29,5 @@ export {
   type WalkWindow,
   type WindowRequest,
 } from './walk.js'
+export { WalkList, type WalkEntry, type WalkGap, type WalkListOptions } from './list.js'
 export { Egdb, queryKey, stableJson, type CacheUse, type EgdbOptions, type FindQueryOptions, type FindState, type JotaiStore } from './store.js'

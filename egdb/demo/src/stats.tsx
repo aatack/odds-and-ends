@@ -84,6 +84,8 @@ export class Reads {
         this.records.set(id, record)
         return record
       },
+      // Checks for changes are not counted: they are not what the rows are worked out from.
+      peek: (id) => view.get(id),
     }
   }
 }
